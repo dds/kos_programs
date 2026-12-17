@@ -527,6 +527,27 @@ sample count; `STATS deorbit fixed-pass` reports ranked epochs and unburned
 misses. These are provisional seeds; native footprint admission still applies.
 Zero disables the survey; positive values are capped at two surface rotations.
 Picker-provided automatic pass context bypasses this fixed-site survey.
+
+The two Espoir Minmus landers survey two rotations. For a fixed airless
+site in a nearly circular orbit (eccentricity at most 0.03), powered lead,
+a positive reserve and a normal cap above 20 m/s enable wide turns. A
+light/radio preview ranks favorable epochs first, then smaller ground-track
+misses. The solver still checks the full time window at measured impact.
+
+For a pass over five degrees off track with enough lead time, the first
+50-degree trial is replaced by a burn a quarter parking orbit before the
+pass. A small plane tilt produces cross-track displacement proportional to
+the sine of the arc since the burn. Maximum leverage is near 90 degrees.
+The new plane intersects the old one again 180 degrees from ignition.
+
+`STATS deorbit wide` gives the turn and impulse estimate. The seed rotates
+the tangent toward the future site and reduces speed for a surface
+intersection beyond it. The solver measures the resulting Trajectories
+footprint, trying the opposite normal sign if needed. It keeps the same
+64-trial ceiling and powered capture tolerance. The total impulse must fit
+the active stage with 1 m/s left. The post-braking reserve must fit both
+the total remaining budget and the modeled landing engine's remaining fuel.
+An unsupported stack stops the search before trial nodes.
 The search permits up to four windows by default, or
 `TARGET_DEORBIT_SCAN_ORBITS` when configured. In `LANDING_SIM_MODE`, this is
 capped at two. Subsequent windows span one orbit. The current
@@ -1336,7 +1357,8 @@ These values come from `landing_config.ks`, `landing_main.ks`, and
 | deorbit | retro dV search | 2-120 m/s | Range searched for the deorbit node |
 | deorbit | seed retro dV | 15 m/s | Initial dV trial |
 | deorbit | `TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM` | 0 km | Preferred max cross-track before waiting for a later orbit; 0 disables |
-| deorbit | `TARGET_DEORBIT_NORMAL_DV_CAP` | 0 m/s | Normal correction cap; economy/recovery profiles enable 10 m/s |
+| deorbit | `TARGET_DEORBIT_NORMAL_DV_CAP` | 0 m/s | Normal correction cap, 110 m/s for Espoir Minmus landers |
+| deorbit | `TARGET_DEORBIT_RESERVE_DV` | 0 m/s | Retained fuel at modeled approach entry, 700 m/s on Espoir Minmus and 900 m/s on the return variant for the first descent |
 | deorbit | `TARGET_DEORBIT_MAX_EVALUATIONS` | 64 | Trial-node prediction limit across the entire search |
 | terrain | `TERRAIN_CHECK_RADIUS` | 100 m | Initial flat-spot search radius |
 | terrain | `TERRAIN_CHECK_STEP` | 20 m | Initial flat-spot grid step |

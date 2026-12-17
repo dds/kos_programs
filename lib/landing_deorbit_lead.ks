@@ -173,6 +173,25 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     LOCAL targetPosition IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
     LOCAL forecast IS landingPredictBrake(lmGroundPositionAt(hi),lmGroundVelocityAt(hi),stack,elevation,1,targetPosition).
     IF NOT forecast["VALID"] { SET policy["REASON"] TO forecast["REASON"]. RETURN policy. }
+    // Count only propellant still on the modeled landing engine at capture.
+    // SHIP:DELTAV alone would credit fuel jettisoned with the transfer stage.
+    LOCAL retainedDv IS -1.
+    IF TARGET_DEORBIT_RESERVE_DV > 0 {
+        IF forecast["STAGES_USED"] <> stack["STAGES"]:LENGTH {
+            SET policy["REASON"] TO "unconfirmed-retained-stage". RETURN policy.
+        }
+        LOCAL engine_ IS stack["STAGES"][forecast["STAGES_USED"]-1].
+        SET retainedDv TO 0.
+        IF forecast["MASS"] > forecast["FUEL_LEFT"] AND forecast["FUEL_LEFT"] > 0 {
+            SET retainedDv TO engine_["EXHAUST"]*LN(forecast["MASS"]/(forecast["MASS"]-forecast["FUEL_LEFT"])).
+        }
+        IF NOT (retainedDv >= TARGET_DEORBIT_RESERVE_DV AND retainedDv < 1e30
+                AND SHIP:DELTAV:VACUUM-nd:DELTAV:MAG-forecast["IMPULSE"] >= TARGET_DEORBIT_RESERVE_DV) {
+            SET policy["REASON"] TO "approach-reserve".
+            mLogWarn("STATS deorbit retainedDv=" + retainedDv + " reserveDv=" + TARGET_DEORBIT_RESERVE_DV).
+            RETURN policy.
+        }
+    }
     LOCAL capturedGeo IS SHIP:BODY:GEOPOSITIONOF(forecast["POSITION"]+SHIP:BODY:POSITION).
     LOCAL travel IS lmSurfaceTrackOffset(ignition["LAT"],ignition["LNG"],capturedGeo:LAT,capturedGeo:LNG,
         lmGroundVelocityAt(hi)).
@@ -223,6 +242,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         + " captureHs=" + ROUND(forecast["HS"],2) + " captureVs=" + ROUND(forecast["VS"],2)
         + " poweredSeconds=" + ROUND(forecast["SECONDS"],1)
         + " impulseDv=" + ROUND(forecast["IMPULSE"],1) + " endMass=" + ROUND(forecast["MASS"],4)
+        + " retainedDv=" + ROUND(retainedDv,1)
         + " startMass=" + ROUND(stack["MASS"],6) + " stages=" + stack["STAGES"]:LENGTH
         + " firstThrust=" + ROUND(firstEngine["THRUST"],4)
         + " firstExhaust=" + ROUND(firstEngine["EXHAUST"],4)

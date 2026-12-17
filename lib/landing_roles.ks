@@ -147,7 +147,21 @@ GLOBAL FUNCTION vesselLandingReleaseInfo {
             FOR moduleName IN part:MODULES {
                 LOCAL allowed IS passive:CONTAINS(moduleName).
                 IF arrivals:CONTAINS(part:UID) AND (moduleName = "ModuleEngines" OR moduleName = "ModuleEnginesFX"
-                        OR moduleName = "ModuleJettison") { SET allowed TO TRUE. }
+                        OR moduleName = "ModuleJettison" OR moduleName = "ModuleGimbal"
+                        OR moduleName = "FXModuleLookAtConstraint") { SET allowed TO TRUE. }
+                // Espoir retains the already deployed fairing base and spent
+                // engine plate on the transfer side until this separation.
+                IF NOT allowed AND part:DECOUPLEDIN = nextStage {
+                    IF moduleName = "ModuleProceduralFairing" AND part:TAG = "main_fairing"
+                            AND NOT part:GETMODULE(moduleName):HASEVENT("Deploy") {
+                        SET allowed TO TRUE.
+                    }
+                    IF (moduleName = "ModuleDynamicNodes" OR moduleName = "ModuleDecouple"
+                            OR moduleName = "ModuleJettison") AND part:HASMODULE("ModuleDynamicNodes")
+                            AND part:ISTYPE("Separator") AND part:ISDECOUPLED AND NOT part:STAGED {
+                        SET allowed TO moduleName <> "ModuleJettison" OR NOT part:GETMODULE(moduleName):HASEVENT("Jettison").
+                    }
+                }
                 IF part:UID = separator:UID AND (moduleName = "ModuleDecouple" OR moduleName = "ModuleAnchoredDecoupler"
                         OR moduleName = "ModuleToggleCrossfeed") { SET allowed TO TRUE. }
                 IF NOT allowed {

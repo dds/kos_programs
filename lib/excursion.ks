@@ -160,6 +160,11 @@ GLOBAL FUNCTION excursionSelect {
     }
     LOCAL visitId IS stateGetNum("surface_visit",0).
     IF visit {
+        // An explicit surface relaunch spends the first landing's reserve.
+        // Protect this leg's own budget after its descent instead.
+        IF surface AND TARGET_DEORBIT_RESERVE_DV > 0 AND EXCURSION_RESERVE_DV > 0 {
+            SET values["TARGET_DEORBIT_RESERVE_DV"] TO EXCURSION_RESERVE_DV.
+        }
         SET visitId TO visitId+1.
         SET values["TARGET_LAT"] TO lat. SET values["TARGET_LNG"] TO lng.
         SET values["TARGET_LOCK"] TO 1. SET values["TARGET_WAYPOINT"] TO "".

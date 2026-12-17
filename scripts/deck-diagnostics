@@ -26,7 +26,12 @@ def arguments(argv=None):
     logs.add_argument('--count', type=int, default=12)
     fetch = commands.add_parser('fetch', help='Copy one archived log into a new local /tmp report')
     fetch.add_argument('path', help='For example RO9_4214328/boot_011_core.log')
+    vessel = commands.add_parser('vessel', aliases=['lander'],
+        help='Read latest saved orbit, kOS mission/policy overrides and staging/tag inventory')
+    vessel.add_argument('--craft', required=True, help='Exact in-game vessel name')
     request = vars(parser.parse_args(argv))
+    if request['action'] == 'lander':
+        request['action'] = 'vessel'
     try:
         return validate(request)
     except ValueError as error:
@@ -36,7 +41,8 @@ def arguments(argv=None):
 def ssh_command():
     return ['ssh', '-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
         '-i', str(Path.home() / '.ssh/id_ed25519'),
-        '-o', 'UserKnownHostsFile=/tmp/ksp-deck-known_hosts', '-o', 'StrictHostKeyChecking=yes',
+        '-o', 'UserKnownHostsFile=' + str(Path.home() / '.ssh/known_hosts'),
+        '-o', 'HostKeyAlias=steamdeck', '-o', 'StrictHostKeyChecking=yes',
         '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2',
         HOST, 'python3 -']
 
@@ -58,6 +64,23 @@ def summary(report, directory):
     print('Saved diagnostics: ' + str(directory))
     if report['action'] == 'status':
         print(report['commands']['memory'].get('stdout', '').strip())
+    for snapshot in report.get('vessels', []):
+        print('Saved vessel: ' + snapshot['name'] + '  UT=' + snapshot.get('ut', '?')
+            + '  save=' + snapshot['save'])
+        for part in snapshot['parts']:
+            if any(m.get('name') in ('ModuleDecouple', 'ModuleAnchoredDecoupler')
+                   and m.get('isDecoupled') == 'False' for m in part['modules']):
+                tags = [t.get('nameTag') or t.get('tag') for t in part['tags']]
+                print('  Separator ' + part.get('name', '?') + ' stage=' + part.get('istg', '?')
+                      + ' tag=' + (', '.join(filter(None, tags)) or '(untagged)'))
+        for core in snapshot.get('cores', []):
+            state = core.get('state', {})
+            print('  Core ' + core['part_uid'] + ': mission=' + str(state.get('mission_id', '?'))
+                + ' phase=' + str(state.get('phase', '?')))
+            for error in core.get('errors', []):
+                print('  Core read error: ' + error)
+    for warning in report.get('warnings', []):
+        print('Note: ' + warning)
     for log in report.get('logs', []):
         print(f"{log['bytes']:>9}  {log['path']}")
     for name, record in report['commands'].items():

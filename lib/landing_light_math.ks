@@ -29,7 +29,7 @@ GLOBAL FUNCTION landingLightActive {
 }
 
 // Inverse of lmGroundGeoAt's rotation correction, in current RAW axes.
-LOCAL FUNCTION _landingSurfaceOffsetAt {
+GLOBAL FUNCTION landingSurfaceOffsetAt {
     PARAMETER lat.
     PARAMETER lng.
     PARAMETER ut.
@@ -144,13 +144,13 @@ GLOBAL FUNCTION landingLightAt {
             OR LANDING_KERBIN_MIN_ELEV < 0 OR LANDING_KERBIN_MIN_ELEV > 90 {
         RETURN out.
     }
-    LOCAL offset IS _landingSurfaceOffsetAt(lat, lng, ut).
+    LOCAL offset IS landingSurfaceOffsetAt(lat, lng, ut).
     IF offset:MAG < 1 { RETURN out. }
     LOCAL sitePos IS landingBodyOffsetAt(SHIP:BODY, ut) + offset.
     LOCAL toSun IS landingBodyOffsetAt(SUN, ut) - sitePos.
     IF toSun:MAG < 1 { RETURN out. }
     LOCAL sunElev IS _landingElevation(offset:NORMALIZED, toSun).
-    LOCAL nextOffset IS _landingSurfaceOffsetAt(lat, lng, ut + 60).
+    LOCAL nextOffset IS landingSurfaceOffsetAt(lat, lng, ut + 60).
     LOCAL nextSun IS landingBodyOffsetAt(SUN, ut + 60)
         - landingBodyOffsetAt(SHIP:BODY, ut + 60) - nextOffset.
     SET out["SUN"] TO sunElev.

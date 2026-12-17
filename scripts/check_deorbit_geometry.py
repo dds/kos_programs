@@ -214,7 +214,7 @@ def rejection(solved, minimum_fpa=0):
     gates = re.findall(r'IF (.*?) \{\s*RETURN (.*?)\.\s*\}', source, re.S)
     env = dict(solved=solved, minDownfield=10000, maxDownfield=20000,
                SHIP=NS(DELTAV=NS(VACUUM=2000)),
-               TARGET_DEORBIT_NORMAL_DV_CAP=10,
+               TARGET_DEORBIT_NORMAL_DV_CAP=10, _targetDeorbitBudget=lambda:2000,
                DEORBIT_MIN_FPA=minimum_fpa, _targetCrossTrackFromSolved=lambda s: s['CROSS'],
                _targetDeorbitCrossAuthority=lambda s: 610)
     for condition, result in gates:

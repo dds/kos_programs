@@ -15,6 +15,8 @@ GLOBAL LANDING_SITE_MAX_SLOPE IS 12.
 GLOBAL LANDING_ASSIST_IMPACT_LIMIT IS 20000.
 // Opt-in coupled deorbit/ignition range model. Vertical safety stays reserved.
 GLOBAL LANDING_POWERED_LEAD IS 0.
+// Minimum usable dV at modeled approach entry after braking and any release.
+GLOBAL TARGET_DEORBIT_RESERVE_DV IS 0.
 GLOBAL LANDING_ASSIST_CROSSTRACK_LIMIT IS 100000.
 // Precision missions retain their site. Economy profiles may divert to a
 // nearby ballistic landing site, subject to terrain and light/radio checks.

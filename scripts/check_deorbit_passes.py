@@ -9,15 +9,15 @@ import check_deorbit_solver as solver
 import check_espoir_fleet as fleet
 from check_codebase import ROOT, function_body
 from check_runtime_contracts import run, KList
-from check_deorbit_geometry import evaluate
+from check_deorbit_geometry import evaluate, Geo, Vec
 
 
 class PassList(KList):
     def REMOVE(self,index):self.pop(index)
 
 
-def fixture(mun=True):
-    oracle=solver.kepler_oracle(mun=mun,inclination=90)
+def fixture(mun=True, **orbit):
+    oracle=solver.kepler_oracle(mun=mun,inclination=orbit.pop('inclination',90),**orbit)
     now=math.radians(44.593)*oracle.period/(2*math.pi)
     # Start exactly over the chosen latitude. A rotation of all axes puts
     # this synthetic meridian at any desired longitude without changing range.
@@ -28,7 +28,12 @@ def fixture(mun=True):
     env.update(fixture_reset=lambda:setattr(count,'value',0),landingLightActive=lambda:False)
     env['TIME'].SECONDS=now
     env['SHIP'].BODY=NS(NAME='Mun' if mun else 'Minmus',RADIUS=200000 if mun else 60000,
-                        ROTATIONPERIOD=138984 if mun else 40400)
+                        ROTATIONPERIOD=138984 if mun else 40400,POSITION=Vec((0,0,0)),
+                        ATM=NS(EXISTS=False),MU=6.5138398e10 if mun else 1.7658e9)
+    env.update(STAGE=NS(DELTAV=NS(VACUUM=1040)),POSITIONAT=lambda ship,t:Vec(oracle.position(t)),
+               COS=lambda x:math.cos(math.radians(x)),SIN=lambda x:math.sin(math.radians(x)),
+               VANG=lambda a,b:math.degrees(math.acos(np.clip(a.NORMALIZED@b.NORMALIZED,-1,1))))
+    env['SHIP'].DELTAV.VACUUM=2137.86
     env['SHIP'].STATUS='ORBITING'
     env['SHIP'].PERIAPSIS=15000
     def ground(ut,*args):
@@ -91,9 +96,133 @@ def check_minmus_waypoint_horizon():
         assert env['acceptedSolution'] and count.value<=64,(profile,solved,count.value)
         assert 10000+4*oracle.period<solved['UT']<10000+2*40400
         assert solved['CROSS']<=250 and 10000<=solved['DOWNFIELD']<=20000
-        assert all(abs(trial.get('NORMAL',0))<=10 for trial in trials)
+        assert all(abs(trial.get('NORMAL',0))<=cfg['TARGET_DEORBIT_NORMAL_DV_CAP'] for trial in trials)
+        assert abs(solved['NORMAL'])<=10
         assert cfg['TARGET_TOLERANCE']==1500 and cfg['TARGET_DEORBIT_MIN_LEAD']==120
-    print('PASS: fixed Minmus A waypoint exhausts the old four-orbit horizon; both actual lander profiles select a later geometrically ranked pass with <250m cross-track inside64 trials and the original10m/s lateral cap')
+    print('PASS: fixed Minmus A waypoint exhausts the old four-orbit horizon; both lander profiles still find a later <250m cross-track solution spending at most 10 m/s normal')
+
+
+def staged_forecast(env,oracle,geo):
+    # Use the real two-stage brake predictor on the post-maneuver conic.
+    # Saved dry masses and LF/O amounts, with assumed engine performance,
+    # successful tagged separation, ideal steering and level terrain.
+    from check_landing_range import lead_environment
+    from check_landing_release import fixture as engines_fixture
+    lead,_,_=lead_environment()
+    engines,*_=engines_fixture(mass=2.960392,retained=1.186465,transfer_fuel=.935677,lander_fuel=.36)
+    stack=engines['landingBrakeStack']()
+    ship=engines['SHIP']
+    ship.BODY=env['SHIP'].BODY
+    ship.ALTITUDE=lead['ALT'].RADAR=15142
+    ship.POSITION=Vec((0,0,0))
+    ship.BOUNDS=NS(ABSCENTER=ship.POSITION,EXTENTS=Vec((1,1,5)),BOTTOMALTRADAR=15137)
+    def geo_at(pos):
+        return geo(math.degrees(math.asin(pos[2]/pos.MAG)),math.degrees(math.atan2(pos[1],pos[0])))
+    ship.BODY.GEOPOSITIONOF=geo_at
+    lead.update(SHIP=ship,LATLNG=geo,LANDING_FLEXIBLE_SITE=0,LANDING_RELEASE_AFTER_BRAKE=1,
+                lmReleaseBrakeEnvelope=engines['lmReleaseBrakeEnvelope'],
+                TARGET_DEORBIT_RESERVE_DV=env['TARGET_DEORBIT_RESERVE_DV'],
+                landingBrakeStack=lambda:stack,vesselLandingBrakeStageDv=lambda:1040,
+                vesselLandingReserveAcc=lambda:stack['RESERVE_ACC'])
+    nodes=[]
+    def plan(t,retro,normal):
+        node=NS(TIME=t,retro=retro,normal=normal,DELTAV=NS(MAG=math.hypot(retro,normal)))
+        nodes.append(node)
+        return node
+    def read(node,*args):
+        return oracle(node.TIME,node.retro,node.normal)
+    def forecast(node,la,lo):
+        ground=oracle.postburn(node.TIME,node.retro,node.normal)
+        def pos(t):return Vec(ground(t))
+        lead.update(lmGroundPositionAt=pos,lmGroundVelocityAt=lambda t:(pos(t)-pos(t-.5))/.5,
+                    lmGroundGeoAt=lambda t:geo_at(pos(t)))
+        impact=node.TIME+read(node)['TTI']
+        lead['ADDONS'].TR.TIMETILLIMPACT=impact
+        lead['ADDONS'].TR.IMPACTPOS=geo_at(pos(impact))
+        return lead['landingDeorbitLeadPolicy'](node,la,lo)
+    env.update(LANDING_POWERED_LEAD=1,landingBrakeStack=lambda:stack,_targetDeorbitCrossAuthority=lambda _:3121,
+               landingDeorbitLeadPolicy=forecast,_planRetroNode=plan,_readGeometricDeorbitNode=read,
+               fixture_remove_probe=nodes.remove)
+    return nodes,lead
+
+
+def check_daylight_turn():
+    # Lander2 UT5827431, circularized at the saved SMA. Rotate longitude into
+    # the fixture's LAN frame. Reconstruct circular ephemerides from the
+    # first measured rising Sun / Kerbin elevations, with no latitude drift.
+    from check_landing_light import hierarchy_environment
+    lat,lng=12.16655,-45.22197-120.10433
+    def phase(elev,period):
+        hour_angle=-math.degrees(math.acos(math.sin(math.radians(elev))/math.cos(math.radians(lat))))
+        return hour_angle-360*(5845618-5827431)*(1/40400-1/period)
+    sun=phase(-60.36,9203545)
+    kerbin=phase(25.18,1077310)
+    light,_=hierarchy_environment(moon_name='Minmus',moon_phase=sun-kerbin-180)
+    for mirror in (-1,1):
+        env,oracle,count,trials=fixture(False,parking_radius=75142.23,initial_phase=math.radians(46.596),
+                                         inclination=90.25489,mirror=mirror)
+        world=env['SHIP'].BODY
+        def geo(la,lo):
+            point=Geo(la,lo,world)
+            point.TERRAINHEIGHT=0
+            return point
+        oracle.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
+        env['TIME'].SECONDS=0
+        cfg=fleet.profile('minmus_lander' if mirror==1 else 'minmus_contract_lander_return')
+        for key in ('TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS','TARGET_DEORBIT_RESERVE_DV',
+                    'TARGET_DEORBIT_NORMAL_DV_CAP'):
+            env[key]=cfg[key]
+        for key in ('LANDING_LIGHT_MODE','LANDING_SUN_MIN_ELEV','LANDING_REQUIRE_KERBIN','LANDING_KERBIN_MIN_ELEV'):
+            light[key]=cfg[key]
+        checks=[]
+        def visibility(la,lo,t,window=False):
+            assert (la,lo)==(lat,lng)
+            if window:checks.append(t)
+            return light['landingPlanningLight'](la,lo-lng+sun,t+light['TIME'].SECONDS,window)
+        for ut,reason in [(5845618,'sun-below-margin'),(5885660,'sun-below-margin'),(5865431,'kerbin-below-margin')]:
+            assert visibility(lat,lng,ut-5827431)['REASON']==reason
+        env.update(landingLightActive=light['landingLightActive'],landingPlanningLight=visibility,
+                   landingSurfaceOffsetAt=lambda la,lo,t:light['landingSurfaceOffsetAt'](la,lo,t+light['TIME'].SECONDS))
+        env['fixture_geo']=geo
+        nodes,lead=staged_forecast(env,oracle,geo)
+        result=solver.planner_prefix(env,oracle.period,target_lat=lat,target_lng=lng)
+        solved=env['solved']
+        assert env['acceptedSolution'] and count.value<=64,(result,solved,count.value,env['rankedPasses'])
+        assert env['poweredAccepted'] and not nodes and env['leadPolicy']['CAPTURE_DIST']<=750
+        assert abs(env['rankedPasses'][0]['UT']-74957)<4
+        assert abs(env['rankedPasses'][0]['UT']-solved['UT']-oracle.period/4)<1
+        assert 75<abs(solved['NORMAL'])<90 and 85<solved['DV']<100,solved
+        assert 10000<=solved['DOWNFIELD']<=20000 and solved['CROSS']<=env['_targetDeorbitCrossAuthority'](solved),solved
+        assert checks and abs(checks[-1]-solved['UT']-solved['TTI'])<.01
+        assert visibility(lat,lng,checks[-1],True)['OK']
+        # Even with ample total fuel, unused transfer propellant cannot
+        # substitute for reserves on the stage that will finish landing.
+        lead['landingPredictBrake']=lambda *args:dict(VALID=True,STAGES_USED=2,MASS=1.5,FUEL_LEFT=.01,IMPULSE=200)
+        node=NS(TIME=solved['UT'],DELTAV=NS(MAG=solved['DV']))
+        assert lead['landingDeorbitLeadPolicy'](node,lat,lng)['REASON']=='approach-reserve'
+        assert all(abs(t['NORMAL'])<=110 for t in trials)
+        assert 180<env['leadPolicy']['CAPTURE_DIST']<200
+        lead['landingPredictBrake']=lambda *args:dict(VALID=True,STAGES_USED=1)
+        assert lead['landingDeorbitLeadPolicy'](node,lat,lng)['REASON']=='unconfirmed-retained-stage'
+        check=env['_targetDeorbitRejection']
+        env['TARGET_DEORBIT_NORMAL_DV_CAP']=20
+        assert check(solved,10000,20000)=='normal-cap'
+        env['TARGET_DEORBIT_NORMAL_DV_CAP']=110
+        env['STAGE'].DELTAV.VACUUM=90
+        assert check(solved,10000,20000)=='fuel'
+        env['STAGE'].DELTAV.VACUUM=1040
+        env['SHIP'].DELTAV.VACUUM=780
+        assert check(solved,10000,20000)=='fuel'
+    print('PASS: Lander2 circularized polar reconstruction selects a daylight pass outside the eight closest, solves both normal signs in %d trials, and rejects old cap or insufficient stage/reserve'%count.value)
+
+
+def check_no_release_tag():
+    env,oracle,count,_=fixture(False)
+    env.update(TARGET_DEORBIT_RESERVE_DV=700,LANDING_POWERED_LEAD=1,
+               landingBrakeStack=lambda:dict(VALID=False,REASON='release-tag-unavailable'))
+    assert solver.planner_prefix(env,oracle.period) is False
+    assert count.value==0 and 'rankedPasses' not in env
+    print('PASS: an unsupported release stack holds before the pass survey or trial nodes')
 
 
 def check_forecast_bounds_and_cancel():
@@ -231,6 +360,8 @@ def check_long_coast_admission():
 if __name__=='__main__':
     check_missed_polar_pass()
     check_minmus_waypoint_horizon()
+    check_no_release_tag()
+    check_daylight_turn()
     check_forecast_bounds_and_cancel()
     check_ranked_pass_windows()
     check_range_seed_limits()

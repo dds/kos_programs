@@ -550,10 +550,12 @@ reboot just to select the new leg. Focused real-writer case covers ordering.
 2026-10-28 operational diagnostics: use the stable executable
 /home/dds/code/kos_programs/scripts/deck-diagnostics instead of repeated inline
 SSH/Python commands. Its exact prefix is approved for status, crash, logs,
-fetch. Fixed unprivileged read-only collectors, no arbitrary remote command
+fetch and vessel (alias lander). For saved orbit, tags, resources, kOS phase
+and overrides use scripts/deck-diagnostics lander --craft Espoir-Minmus-Lander2.
+Fixed unprivileged read-only collectors, no arbitrary remote command
 or settings/game actions; keep that approval boundary when extending it.
 Reports are private /tmp/ksp-deck-<UTC>-<action>-*/ with report.json plus raw
-logs. Pinned host key /tmp/ksp-deck-known_hosts, key ~/.ssh/id_ed25519,
+logs. Strict HostKeyAlias=steamdeck in ~/.ssh/known_hosts, key ~/.ssh/id_ed25519,
 deck@10.200.26.154. No password/automatic host enrollment. See README.
 Latest18:33:16CET crash differs from earlier pure TTM lock hang: previous-boot
 kernel explicitly logged amdgpu_vm_validate failed / Not enough memory for

@@ -116,6 +116,8 @@ def check_surface_relaunch_and_visit_checkpoint():
             assert updates['SEQUENCE']==expected
             assert not {'XING','CAPTURE','FAIR','ANTS','RETURN_SETUP','SURFACE_RETURN_SETUP'} & set(expected)
             assert updates['SHAPE_PE']==updates['SHAPE_AP']==15000 and updates['SHAPE_INC']==90
+            if surface:assert updates['TARGET_DEORBIT_RESERVE_DV']==300
+            else:assert 'TARGET_DEORBIT_RESERVE_DV' not in updates
             assert updates['TARGET_LOCK']==1 and updates['TARGET_LAT']==-29.189 and updates['TARGET_LNG']==17.465
             assert updates['LANDING_AUTO_TARGET']==updates['LANDING_USE_WAYPOINTS']==updates['LANDING_FLEXIBLE_SITE']==0
             assert not events and state['mission_id']==original['mission_id'] and state['launch_time']==1000
@@ -309,6 +311,7 @@ def check_contract_two_sites_return():
         state.update(phase='SURFACE_REVIEW',surface_visit=visit-1)
         assert env['excursionSelect'](fleet.native(dict(lat=-10*visit,lng=20*visit)),True)
         assert updates['SEQUENCE'][-3:]==['SURFACE_SCIENCE','SURFACE_REVIEW','SURFACE_RETURN_SETUP']
+        assert updates['TARGET_DEORBIT_RESERVE_DV']==500
         assert state['shape_budget_spent']==70 and not events
         fresh=read_settings('\n'.join('SET '+key+' TO '+str(fleet.literal(value))+'.' for key,value in updates.items()),dict(cfg))
         for key in ('RETURN_PE','RETURN_PE_MIN','RETURN_ARM_CHUTES','AEROBRAKE_AP_BURN','AEROBRAKE_AP_RESERVE_DV','COAST_AUTO_WARP'):

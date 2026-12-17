@@ -9,11 +9,10 @@ from check_landing_stage_brake import Mixture
 from check_runtime_contracts import KList
 
 
-def fixture():
+def fixture(mass=2.90062952041626,retained=1.5,transfer_fuel=.875914480065912,lander_fuel=.4):
     env=environment();events=[]
     # Logged starting mass/thrust/exhaust. Retained1.5t and next-stage0.4t
     # propellant are explicit fixture assumptions, NOT recovered native data.
-    mass=2.90062952041626;retained=1.5
     fuels=[NS(NAME=n,RATIO=k,DENSITY=.005) for n,k in [('LiquidFuel',.45),('Oxidizer',.55)]]
     def resources(amount):return KList(NS(NAME=f.NAME,AMOUNT=amount*f.RATIO/.005,ENABLED=True) for f in fuels)
     def part(uid,stage,group,mass,modules):
@@ -34,8 +33,8 @@ def fixture():
     core=part('core',-1,-1,.1,['kOSProcessor'])
     legs=[part('leg-'+str(n),-1,-1,.01,['ModuleWheelBase']) for n in range(4)]
     separator=part('lander_decoupler',0,-1,.01,['ModuleDecouple']);separator.STAGED=True;separator.ISDECOUPLED=False
-    tank=part('lander-tank',-1,-1,retained-.19,[]);tank.RESOURCES=resources(.4)
-    departing=part('transfer-tank',-1,0,mass-retained-.25,[]);departing.RESOURCES=resources(.875914480065912)
+    tank=part('lander-tank',-1,-1,retained-.19,[]);tank.RESOURCES=resources(lander_fuel)
+    departing=part('transfer-tank',-1,0,mass-retained-.25,[]);departing.RESOURCES=resources(transfer_fuel)
     parts=KList([active,*pair,core,*legs,separator,tank,departing])
     bdy=NS(NAME='Minmus',RADIUS=60000,MU=1765800026.31247,ATM=NS(EXISTS=False),ROTATIONPERIOD=40400,POSITION=Vec((0,0,0)))
     ship=NS(NAME='fixture',MASS=mass,BODY=bdy,ALTITUDE=1500,THRUST=55,
@@ -91,6 +90,33 @@ def check_handoff_and_shared_snapshot():
     assert after['VALID'] and len(after['STAGES'])==1 and after['STAGES'][0]['THRUST']==4
     assert abs(after['STAGES'][0]['FUEL']-.4)<1e-10
     print('PASS: actual tagged1->0 release waits for zero, stays pending across publishers, retains core/legs, activates both engines once; shared fuel counted once before/after separation')
+
+
+def check_espoir_release_slot():
+    env,_,_,pair,*_=fixture()
+    for engine in pair:
+        engine.MODULES.extend(['ModuleGimbal','FXModuleLookAtConstraint'])
+    def accessory(name,modules):
+        part=NS(UID=name,TAG=name,STAGE=0,DECOUPLEDIN=0,MODULES=KList(modules),live=False)
+        part.HASMODULE=lambda module:module in modules
+        part.GETMODULE=lambda _:NS(HASEVENT=lambda _:part.live)
+        env['SHIP'].PARTS.ADD(part)
+        return part
+    fairing=accessory('main_fairing',['ModuleProceduralFairing'])
+    plate=accessory('plate',['ModuleDynamicNodes','ModuleDecouple','ModuleJettison'])
+    plate.ISTYPE=lambda kind:kind=='Separator'
+    plate.ISDECOUPLED=True
+    plate.STAGED=False
+    audit=env['vesselLandingReleaseInfo']
+    assert audit()['OK'],audit()
+    for part,key,bad in [(fairing,'live',True),(fairing,'TAG','other'),(fairing,'DECOUPLEDIN',-1),
+                         (plate,'ISDECOUPLED',False),(plate,'STAGED',True),(plate,'DECOUPLEDIN',-1),
+                         (plate,'live',True)]:
+        old=getattr(part,key)
+        setattr(part,key,bad)
+        assert not audit()['OK'],(part.UID,key)
+        setattr(part,key,old)
+    print('PASS: paired gimbals and inactive departing Espoir accessories pass, live or retained accessories block release')
 
 
 def check_refusals():
@@ -173,6 +199,7 @@ def check_wreck_rejection():
 
 if __name__=='__main__':
     check_handoff_and_shared_snapshot()
+    check_espoir_release_slot()
     check_refusals()
     check_gate_reserves_weak_flare()
     check_complete_release_forecast()

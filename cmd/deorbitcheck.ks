@@ -119,6 +119,23 @@ LOCAL FUNCTION _cmdDeorbitcheck {
         + " reserveAcc=" + vesselLandingReserveAcc()
         + " currentStage=" + STAGE:NUMBER + " nextEngine=" + vesselLandingNextEngineStage()
         + " stageDv=" + STAGE:DELTAV:VACUUM).
+    IF LANDING_POWERED_LEAD > 0 {
+        LOCAL rolesReady IS vesselLandingPrepareRoles().
+        LOCAL stackCheck IS landingBrakeStack().
+        report("STATS deorbit-check stack roles=" + rolesReady + " valid=" + stackCheck["VALID"]
+            + " reason=" + stackCheck["REASON"] + " releaseTag=" + LANDING_RELEASE_DECOUPLER_TAG).
+        FOR hardware IN SHIP:PARTS {
+            IF hardware:STAGE = STAGE:NUMBER-1 AND (hardware:HASMODULE("ModuleDecouple")
+                    OR hardware:HASMODULE("ModuleProceduralFairing")) {
+                LOCAL slotInfo IS "STATS deorbit-check slot name=" + hardware:NAME
+                    + " tag=" + hardware:TAG + " decoupledIn=" + hardware:DECOUPLEDIN.
+                IF hardware:ISTYPE("Separator") {
+                    SET slotInfo TO slotInfo + " staged=" + hardware:STAGED + " spent=" + hardware:ISDECOUPLED.
+                }
+                report(slotInfo).
+            }
+        }
+    }
     FOR eng IN SHIP:ENGINES {
         report("STATS deorbit-check engine name=" + eng:NAME + " stage=" + eng:STAGE
             + " decoupledIn=" + eng:DECOUPLEDIN + " ignition=" + eng:IGNITION
@@ -132,6 +149,7 @@ LOCAL FUNCTION _cmdDeorbitcheck {
         + " minKerbin=" + LANDING_KERBIN_MIN_ELEV + " preferredKerbin=" + LANDING_KERBIN_PREFERRED_ELEV
         + " siteRadius=" + landingPlanningRadius()
         + " normalCap=" + TARGET_DEORBIT_NORMAL_DV_CAP
+        + " approachReserve=" + TARGET_DEORBIT_RESERVE_DV
         + " crossCapKm=" + DEORBIT_CROSSTRACK_AUTHORITY_KM
         + " maxTrials=" + TARGET_DEORBIT_MAX_EVALUATIONS
         + " requireSite=" + LANDING_REQUIRE_SITE + " scan=" + LANDING_SITE_SCAN_ENABLE).

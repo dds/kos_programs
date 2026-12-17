@@ -2,6 +2,8 @@
 import json
 import runpy
 import tempfile
+import base64
+import gzip
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,7 +17,8 @@ def check_rejected_requests():
     invalid = [dict(action='shell'), dict(action='reboot'), dict(action='status', command='id'),
                dict(action='crash', boot='-1; reboot'), dict(action='logs', count=0),
                dict(action='logs', count=51), dict(action='logs', count=True),
-               dict(action='logs', craft='$(reboot)')]
+               dict(action='logs', craft='$(reboot)'), dict(action='vessel'),
+               dict(action='vessel', craft='RO9', path='career/persistent.sfs')]
     for path in ('../../etc/passwd', '/etc/passwd', 'flight/../../etc/passwd',
                  'flight/state.json', 'flight/file.log;reboot', 'flight/../a.log', 'file.log'):
         invalid.append(dict(action='fetch', path=path))
@@ -79,6 +82,9 @@ def check_fixed_collectors_and_transport():
     ssh = WRAPPER['ssh_command']()
     assert ssh[-2:] == ['deck@10.200.26.154', 'python3 -']
     assert 'StrictHostKeyChecking=yes' in ssh and 'BatchMode=yes' in ssh
+    assert 'HostKeyAlias=steamdeck' in ssh
+    assert 'UserKnownHostsFile=' + str(Path.home()/'.ssh/known_hosts') in ssh
+    assert not any('/tmp/' in argument for argument in ssh)
     # Exercise actual CLI transport/report creation without SSH or filesystem
     # changes on the Deck; the remote shell receives no interpolated request.
     done = type('Result', (), dict(returncode=0, stdout=json.dumps(report), stderr=''))()
@@ -94,7 +100,166 @@ def check_fixed_collectors_and_transport():
     print('PASS: collectors use fixed read-only argv, strict pinned SSH, data on stdin and bounded locally saved reports; no settings, sudo, reboot or flight actions')
 
 
+def core_file(text):
+    return base64.b64encode(gzip.compress(text.encode())).decode().replace('/', ',')
+
+
+def saved_craft(name='Espoir-Minmus-Lander2', damaged=False):
+    fields = dict(vehicle='Espoir', mission_id='minmus_lander', phase='LAND_DEORBIT',
+                  landing_state='COAST', irrelevant='omit this')
+    entries = [{'$type': 'kOS.Safe.Encapsulation.StringValue', 'value': x}
+               for pair in fields.items() for x in pair]
+    state = core_file(json.dumps({'$type': 'kOS.Safe.Encapsulation.Lexicon', 'entries': entries}))
+    overrides = core_file('SET LANDING_LIGHT_MODE TO "SUNLIT".\nSET LANDING_STAGE_LIMIT TO 0.\nRUNPATH("never execute").\n')
+    if damaged:
+        overrides = 'bad base64'
+    return f'''VESSEL
+{{
+name = {name}
+pid = vessel-id
+sit = ORBITING
+stg = 1
+ORBIT
+{{
+SMA = 75142
+INC = 90.25
+}}
+PART
+{{
+name = probeCore
+uid = 42
+istg = -1
+parent = 0
+MODULE
+{{
+name = kOSProcessor
+harddisk
+{{
+directory
+{{
+name = /
+directory
+{{
+dirname = run
+file
+{{
+filename = state.json
+binary = {state}
+}}
+file
+{{
+filename = mission_overrides.ks
+binary = {overrides}
+}}
+}}
+directory
+{{
+name = unrelated
+file
+{{
+filename = state.json
+binary = must-not-decode
+}}
+}}
+}}
+}}
+}}
+}}
+PART
+{{
+name = decoupler
+uid = 43
+istg = 0
+parent = 0
+MODULE
+{{
+name = KOSNameTag
+nameTag = lander_decoupler
+}}
+MODULE
+{{
+name = ModuleDecouple
+isDecoupled = False
+stagingEnabled = True
+}}
+}}
+}}'''
+
+
+def save_file(home, text):
+    path=home/'Kerbal Space Program/saves/career/persistent.sfs'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('GAME\n{\nFLIGHTSTATE\n{\nUT = 5826741\n'+text+'\n}\n}\n')
+    return path
+
+
+def check_saved_vessel_capture():
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder)
+        text=saved_craft('Espoir-Minmus-Lander20')+'\n'+saved_craft()
+        path=save_file(home,text)
+        before=path.read_bytes()
+        no_command=lambda _: (_ for _ in ()).throw(AssertionError('remote command executed'))
+        report=remote.collect(dict(action='vessel', craft='Espoir-Minmus-Lander2'),home,no_command)
+        assert path.read_bytes()==before and len(report['vessels'])==1
+        vessel=report['vessels'][0]
+        assert vessel['ut']=='5826741' and vessel['orbit']==dict(SMA='75142',INC='90.25')
+        assert vessel['parts'][1]['tags']==[dict(nameTag='lander_decoupler')]
+        assert vessel['cores'][0]['state']==dict(vehicle='Espoir',mission_id='minmus_lander',phase='LAND_DEORBIT',landing_state='COAST')
+        assert vessel['cores'][0]['overrides']==dict(LANDING_LIGHT_MODE='"SUNLIT"',LANDING_STAGE_LIMIT='0')
+        assert not vessel['cores'][0]['errors']
+        assert 'Saved snapshots only' in report['warnings'][0]
+        path.write_text(path.read_text()[:-3])
+        assert not remote.collect(dict(action='vessel',craft='Espoir-Minmus-Lander2'),home)['vessels']
+        save_file(home,saved_craft(damaged=True))
+        bad=remote.collect(dict(action='vessel',craft='Espoir-Minmus-Lander2'),home)
+        assert bad['vessels'][0]['cores'][0]['errors'] and not bad['vessels'][0]['cores'][0]['overrides']
+        # Both CLI names must use the same fixed transport, never a new shell.
+        done=type('Result',(),dict(returncode=0,stdout=json.dumps(report),stderr=''))()
+        with patch('subprocess.run',return_value=done) as invoked:
+            assert WRAPPER['main'](['lander','--craft','Espoir-Minmus-Lander2'])==0
+        assert invoked.call_args.args[0]==WRAPPER['ssh_command']()
+    print('PASS: exact vessel snapshots stream orbit/tags and bounded compressed kOS state, parse overrides without executing code, ignore unrelated files, detect incomplete saves and share the approved transport for vessel/lander aliases')
+
+
+def check_saved_vessel_limits():
+    assert remote._mission_state('{"phase":"SHAPE","burn_info":{}}') == {'phase': 'SHAPE'}
+    for entries in ([{}], [1, 2], [{'value': []}, {}]):
+        try:
+            remote._mission_state(json.dumps({'$type': 'kOS.Safe.Encapsulation.Lexicon', 'entries': entries}))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('malformed kOS state accepted')
+    with tempfile.TemporaryDirectory() as folder:
+        home=Path(folder);path=save_file(home,saved_craft())
+        with patch.object(remote,'SAVE_LIMIT',32):
+            assert not remote.saved_vessel_report(home,'Espoir-Minmus-Lander2')['vessels']
+        original=remote._saved_vessels
+        def changed(*args):
+            result=original(*args)
+            path.write_text(path.read_text()+'\n')
+            return result
+        with patch.object(remote,'_saved_vessels',side_effect=changed):
+            assert not remote.saved_vessel_report(home,'Espoir-Minmus-Lander2')['vessels']
+        with patch.object(remote.time,'monotonic',side_effect=[0,21]):
+            assert not remote.saved_vessel_report(home,'Espoir-Minmus-Lander2')['vessels']
+        path.unlink()
+        # No quicksave fallback or symlink escape may impersonate current state.
+        (path.parent/'quicksave.sfs').write_text('not current')
+        outside=home/'outside.sfs';outside.write_text('not in the game save tree')
+        path.symlink_to(outside)
+        assert not remote.saved_vessel_report(home,'Espoir-Minmus-Lander2')['vessels']
+    for packed in (core_file('x'*(remote.CORE_FILE_LIMIT+1)),core_file('ok')[:-8]):
+        try:remote._core_file(packed)
+        except ValueError:pass
+        else:raise AssertionError('oversized or incomplete gzip accepted')
+    print('PASS: save/decode/time limits, changing saves, quicksave exclusion and symlink boundaries refuse incomplete/stale/unbounded vessel captures')
+
+
 if __name__ == '__main__':
     check_rejected_requests()
     check_archive_reads()
     check_fixed_collectors_and_transport()
+    check_saved_vessel_capture()
+    check_saved_vessel_limits()

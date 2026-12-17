@@ -108,7 +108,8 @@ GLOBAL FUNCTION landingPredictBrake {
         IF height <= TERMINAL_ALT AND hs <= TERMINAL_HSPEED AND ABS(vs-desiredVs) <= 5 {
             RETURN LEXICON("VALID",TRUE,"REASON","brake-capture","POSITION",pos,
                 "VELOCITY",vel,"SECONDS",elapsed,"IMPULSE",impulse,"MASS",massNow,
-                "HEIGHT",height,"HS",hs,"VS",vs,"STEPS",iteration,"STAGES_USED",stageIndex+1).
+                "HEIGHT",height,"HS",hs,"VS",vs,"STEPS",iteration,"STAGES_USED",stageIndex+1,
+                "FUEL_LEFT",fuelLeft).
         }
         IF height <= MAX(1,UPRIGHT_ALT) { SET failure["REASON"] TO "uncaptured-at-surface". RETURN failure. }
         LOCAL maxAcc IS item["THRUST"]/massNow.

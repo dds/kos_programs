@@ -1,16 +1,22 @@
 """Fixed read-only Deck collectors; sent over SSH, never installed remotely."""
+import base64
+import json
 import re
 import subprocess
+import time
+import zlib
 from pathlib import Path, PurePosixPath
 
 TEXT_LIMIT = 8 * 1024 * 1024
 LOG_LIMIT = 2 * 1024 * 1024
+SAVE_LIMIT = 128 * 1024 * 1024
+CORE_FILE_LIMIT = 256 * 1024
 
 
 def validate(request):
     if not isinstance(request, dict) or set(request) - {'action', 'boot', 'count', 'craft', 'path'}:
         raise ValueError('Unknown diagnostic request fields')
-    if request.get('action') not in ('status', 'crash', 'logs', 'fetch'):
+    if request.get('action') not in ('status', 'crash', 'logs', 'fetch', 'vessel'):
         raise ValueError('Unknown diagnostic action')
     if request.get('boot', 'previous') not in ('previous', 'current'):
         raise ValueError('Boot must be previous or current')
@@ -19,6 +25,8 @@ def validate(request):
         raise ValueError('Log count must be between 1 and 50')
     if not re.fullmatch(r'[A-Za-z0-9_.-]{0,80}', request.get('craft', '')):
         raise ValueError('Craft filter must be a filename slug')
+    if request['action'] == 'vessel' and not request.get('craft'):
+        raise ValueError('Vessel diagnostics require an exact craft name')
     path = request.get('path', '')
     if request['action'] == 'fetch':
         parts = path.split('/')
@@ -63,6 +71,188 @@ def archive_log(root, relative):
     return path
 
 
+def _core_file(encoded):
+    """kOS persists gzip/base64, with commas replacing slashes. Never execute it."""
+    if len(encoded) > 2 * CORE_FILE_LIMIT:
+        raise ValueError('encoded core file exceeds diagnostic limit')
+    packed = base64.b64decode(encoded.replace(',', '/'), validate=True)
+    reader = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    decoded = reader.decompress(packed, CORE_FILE_LIMIT + 1)
+    if len(decoded) > CORE_FILE_LIMIT or not reader.eof or reader.unused_data:
+        raise ValueError('oversized, incomplete or concatenated core file')
+    return decoded.decode('utf-8-sig')
+
+
+def _walk(node):
+    yield node
+    for child in node['children']:
+        yield from _walk(child)
+
+
+def _mission_state(text):
+    state = json.loads(text)
+    if not isinstance(state, dict):
+        raise ValueError('state is not a JSON object')
+    # kOS serializes a Lexicon as alternating wrapped keys and values.
+    # Only scalar mission fields are useful here. Never instantiate $type.
+    if '$type' in state or 'entries' in state:
+        entries = state.get('entries')
+        if (state.get('$type') != 'kOS.Safe.Encapsulation.Lexicon'
+                or not isinstance(entries, list) or len(entries) % 2):
+            raise ValueError('invalid kOS state lexicon')
+        state = {}
+        for key, value in zip(entries[::2], entries[1::2]):
+            if not isinstance(key, dict) or not isinstance(key.get('value'), str) or not isinstance(value, dict):
+                raise ValueError('invalid kOS state entry')
+            state[key['value']] = value.get('value')
+    return {key: val for key, val in state.items() if isinstance(val, (str, int, float))
+            and (key in ('vehicle', 'vessel_name', 'mission_id', 'mission_name', 'phase', 'target', 'lib_band', 'launch_time')
+                 or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_')))}
+
+
+def _vessel_summary(node):
+    values = node['values']
+    result = {key: values[key] for key in ('name', 'pid', 'persistentId', 'sit', 'lat', 'lon', 'alt', 'stg')
+              if key in values}
+    result.update(orbit={}, parts=[], cores=[])
+    for child in node['children']:
+        if child['kind'] == 'ORBIT':
+            result['orbit'] = child['values']
+        if child['kind'] != 'PART':
+            continue
+        part = child['values']
+        item = {key: part[key] for key in ('name', 'uid', 'istg', 'parent', 'mass', 'fuelCrossFeed') if key in part}
+        item['index'] = len(result['parts'])
+        item.update(tags=[], modules=[], resources=[])
+        for module in child['children']:
+            fields = module['values']
+            if module['kind'] == 'RESOURCE':
+                item['resources'].append({key: fields[key] for key in ('name', 'amount', 'maxAmount', 'flowState') if key in fields})
+            if module['kind'] != 'MODULE':
+                continue
+            item['modules'].append({key: fields[key] for key in
+                ('name', 'EngineIgnited', 'flameout', 'thrustPercentage', 'engineID', 'isDecoupled', 'stagingEnabled') if key in fields})
+            if fields.get('name', '').lower() == 'kosnametag':
+                item['tags'].append({key: fields[key] for key in ('nameTag', 'tag') if key in fields})
+            if fields.get('name') != 'kOSProcessor':
+                continue
+            core = dict(part_uid=part.get('uid', '?'), state={}, overrides={}, errors=[])
+            result['cores'].append(core)
+            for record in _walk(module):
+                entry = record['values']
+                # Only the run directory owns these two files. Library/source
+                # caches and similarly named files in other dirs stay opaque.
+                if (record['kind'].lower() != 'file' or record.get('parent_kind', '').lower() != 'directory'
+                        or record.get('parent_name') != 'run'
+                        or entry.get('filename') not in ('state.json', 'mission_overrides.ks')):
+                    continue
+                try:
+                    text = _core_file(entry['binary'])
+                    if entry['filename'] == 'state.json':
+                        core['state'] = _mission_state(text)
+                    else:
+                        for name, value in re.findall(r'^\s*SET\s+([A-Z0-9_]+)\s+TO\s+([^\n]+)\.\s*$', text, re.I | re.M):
+                            core['overrides'][name.upper()] = value
+                except (ValueError, KeyError, UnicodeError, zlib.error, RecursionError) as error:
+                    core['errors'].append(entry['filename'] + ': ' + str(error))
+        result['parts'].append(item)
+    return result
+
+
+def _saved_vessels(path, craft, deadline):
+    """Stream one save; keep only exact matching FLIGHTSTATE vessels in memory."""
+    kinds, pending, selected, nodes = [], '', None, []
+    ut, kept_bytes, read_bytes, records = '?', 0, 0, []
+    with path.open('r', errors='replace') as source:
+        for number, raw in enumerate(iter(lambda: source.readline(2 * 1024 * 1024 + 1), '')):
+            if number % 256 == 0 and time.monotonic() >= deadline:
+                raise ValueError('saved-vessel diagnostic time limit')
+            if len(raw) > 2 * 1024 * 1024:
+                raise ValueError('save line exceeds diagnostic limit')
+            read_bytes += len(raw)
+            if read_bytes > SAVE_LIMIT:
+                raise ValueError('save exceeds diagnostic byte limit')
+            line = raw.strip()
+            if not line or line.startswith('//'):
+                continue
+            if line == '{':
+                kind = pending
+                if kind == 'VESSEL' and kinds[-1:] == ['FLIGHTSTATE']:
+                    selected, nodes, kept_bytes = True, [], 0
+                if selected:
+                    parent = nodes[-1] if nodes else dict(kind='', values={})
+                    child = dict(kind=kind, values={}, children=[], parent_kind=parent['kind'],
+                        parent_name=parent['values'].get('dirname', parent['values'].get('name', '')))
+                    if nodes:
+                        nodes[-1]['children'].append(child)
+                    nodes.append(child)
+                kinds.append(kind)
+                if len(kinds) > 64:
+                    raise ValueError('save nesting exceeds diagnostic limit')
+                pending = ''
+            elif line == '}':
+                if not kinds:
+                    raise ValueError('unbalanced save')
+                kind = kinds.pop()
+                if selected:
+                    item = nodes.pop()
+                    if kind == 'VESSEL' and kinds[-1:] == ['FLIGHTSTATE']:
+                        if item['values'].get('name', '').casefold() == craft.casefold() and len(records) < 8:
+                            records.append(dict(_vessel_summary(item), ut=ut))
+                if kind == 'VESSEL' and kinds[-1:] == ['FLIGHTSTATE']:
+                    selected, nodes = None, []
+            elif '=' in line:
+                key, value = (piece.strip() for piece in line.split('=', 1))
+                if kinds[-1:] == ['FLIGHTSTATE'] and key == 'UT':
+                    ut = value
+                if selected:
+                    if kinds[-1:] == ['VESSEL'] and key == 'name' and value.casefold() != craft.casefold():
+                        selected, nodes = False, []
+                        continue
+                    kept_bytes += len(raw)
+                    if kept_bytes > 8 * 1024 * 1024:
+                        raise ValueError('vessel exceeds diagnostic limit')
+                    nodes[-1]['values'][key] = value
+            else:
+                pending = line
+    if kinds:
+        raise ValueError('save is incomplete')
+    return records
+
+
+def saved_vessel_report(home, craft):
+    root = (home / 'Kerbal Space Program/saves').resolve()
+    report = dict(vessels=[], warnings=['Saved snapshots only; in-flight changes since the last save are not visible.'])
+    # Persistent saves only: don't accidentally diagnose an old quicksave as
+    # the current flight. No user-provided remote path is accepted.
+    candidates = []
+    for path in root.glob('*/persistent.sfs'):
+        try:
+            if path.resolve().is_relative_to(root) and path.is_file():
+                candidates.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    deadline = time.monotonic() + 20
+    for _, path in sorted(candidates, key=lambda item: item[0], reverse=True)[:8]:
+        try:
+            before = path.stat()
+            if before.st_size > SAVE_LIMIT:
+                raise ValueError('save exceeds diagnostic byte limit')
+            records = _saved_vessels(path, craft, deadline)
+            after = path.stat()
+            if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                raise ValueError('save changed during capture; retry after saving finishes')
+            for record in records:
+                record.update(save=str(path.relative_to(root)), save_mtime=before.st_mtime)
+            if records:
+                report['vessels'] = records
+                return report
+        except (OSError, ValueError, RecursionError) as error:
+            report['warnings'].append(path.name + ': ' + str(error))
+    report['warnings'].append('No complete matching vessel snapshot found in recent persistent saves.')
+    return report
+
+
 def collect(request, home=None, run=run_command):
     validate(request)
     home = Path.home() if home is None else Path(home)
@@ -101,6 +291,8 @@ def collect(request, home=None, run=run_command):
         }
         for name, path in paths.items():
             files[name] = read_tail(path, 256 * 1024)
+    elif action == 'vessel':
+        result.update(saved_vessel_report(home, request['craft']))
     else:
         root = home / 'code/kos_programs/logs/archive'
         if action == 'fetch':

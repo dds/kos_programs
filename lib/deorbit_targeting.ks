@@ -18,7 +18,7 @@ GLOBAL TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM IS 0.
 GLOBAL LANDING_SIM_MODE IS 0.
 GLOBAL DEORBIT_CROSSTRACK_AUTHORITY_KM IS 0.
 GLOBAL DEORBIT_MIN_FPA IS 0.
-// Opt-in small lateral correction combined with the retrograde burn.
+// Opt-in lateral correction combined with the retrograde burn.
 GLOBAL TARGET_DEORBIT_NORMAL_DV_CAP IS 0.
 GLOBAL TARGET_DEORBIT_MAX_EVALUATIONS IS 64.
 // Fixed sites may need to rotate back under the orbit after a missed pass.
@@ -27,6 +27,24 @@ GLOBAL TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS IS 0.
 LOCAL _deorbitEvaluations IS 0.
 LOCAL _deorbitLastCheck IS LEXICON("VALID",FALSE).
 LOCAL _deorbitPoweredCrossAim IS 0.
+
+// Large turns are opt-in and require a fueled, powered landing forecast.
+LOCAL FUNCTION _targetWidePassEnabled {
+    RETURN TARGET_DEORBIT_NORMAL_DV_CAP > 20 AND TARGET_DEORBIT_RESERVE_DV > 0
+        AND LANDING_POWERED_LEAD > 0 AND LANDING_FLEXIBLE_SITE <= 0
+        AND SHIP:ORBIT:ECCENTRICITY <= 0.03 AND NOT SHIP:BODY:ATM:EXISTS.
+}
+
+LOCAL FUNCTION _targetDeorbitBudget {
+    LOCAL available IS SHIP:DELTAV:VACUUM.
+    IF NOT (available > 0 AND available < 1e30) { RETURN 0. }
+    IF TARGET_DEORBIT_RESERVE_DV = 0 { RETURN available. }
+    IF NOT (TARGET_DEORBIT_RESERVE_DV > 0 AND TARGET_DEORBIT_RESERVE_DV < 1e30
+            AND LANDING_POWERED_LEAD > 0) { RETURN 0. }
+    LOCAL activeDv IS STAGE:DELTAV:VACUUM.
+    IF NOT (activeDv > 0 AND activeDv < 1e30) { RETURN 0. }
+    RETURN MAX(0,MIN(activeDv-1,available-TARGET_DEORBIT_RESERVE_DV)).
+}
 
 GLOBAL FUNCTION targetedDeorbit {
     LOCAL targetInfo IS targetResolveDeorbitTarget().
@@ -94,6 +112,17 @@ GLOBAL FUNCTION targetedDeorbitAt {
     }
 
     IF NOT vesselLandingPrepareRoles() { RETURN FALSE. }
+    IF TARGET_DEORBIT_RESERVE_DV > 0 {
+        IF LANDING_POWERED_LEAD <= 0 {
+            mLogError("STATS deorbit result=hold reason=reserve-requires-powered-model"). RETURN FALSE.
+        }
+        LOCAL stackCheck IS landingBrakeStack().
+        IF NOT stackCheck["VALID"] {
+            mLogError("STATS deorbit result=hold reason=" + stackCheck["REASON"]
+                + " releaseTag=" + LANDING_RELEASE_DECOUPLER_TAG + " stage=" + STAGE:NUMBER).
+            RETURN FALSE.
+        }
+    }
     IF NOT targetReachable(targetLat) {
         mLogError("Target latitude is not reachable from this orbit inclination.").
         RETURN FALSE.
@@ -119,7 +148,10 @@ GLOBAL FUNCTION targetedDeorbitAt {
     LOCAL maxDownfield IS seedPolicy["MAX"].
     LOCAL minRetroDv IS 2.
     LOCAL seedRetroDv IS 15.
-    LOCAL maxRetroDv IS 120.
+    LOCAL maxRetroDv IS MIN(120,_targetDeorbitBudget()).
+    IF maxRetroDv < minRetroDv {
+        mLogError("STATS deorbit result=hold reason=stage-or-reserve-budget"). RETURN FALSE.
+    }
     ADDONS:TR:SETTARGET(targetGeo).
 
     mLog("Targeted deorbit: target=" + ROUND(targetLat,4) + ","
@@ -130,6 +162,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
         + "-" + ROUND(maxDownfield/1000,1) + "km.").
     HUDTEXT("Solving geometric deorbit...", 3, 2, 13, CYAN, FALSE).
     mLog("STATS deorbit policy normalCap=" + TARGET_DEORBIT_NORMAL_DV_CAP
+        + " burnBudget=" + ROUND(_targetDeorbitBudget(),1) + " approachReserve=" + TARGET_DEORBIT_RESERVE_DV
         + " preferredCrossKm=" + TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM
         + " crossCapKm=" + DEORBIT_CROSSTRACK_AUTHORITY_KM
         + " maxTrials=" + TARGET_DEORBIT_MAX_EVALUATIONS + " ipu=" + CONFIG:IPU
@@ -231,8 +264,19 @@ GLOBAL FUNCTION targetedDeorbitAt {
             }
             LOCAL window_ IS _targetDeorbitScanWindow(nowUt, period,
                 minLead, planningMargin, windowIndex, passUT).
-            SET geometry TO _findDeorbitGeometryNode(targetLat, targetLng,
-                window_["START"], window_["END"], stepA, candidateAngle).
+            // Far off the unburned track, put the first impulse a quarter
+            // orbit upstream. A half-orbit lead crosses the old plane again.
+            LOCAL wide IS FALSE.
+            IF rankedPasses:LENGTH > 0 AND candidateAngle = 50 AND _targetWidePassEnabled() {
+                SET wide TO rankedPasses[orbitScan]["ANGLE"] > 5
+                    AND passUT-period/4 >= window_["START"].
+            }
+            IF wide {
+                SET geometry TO _targetGroundAngleAt(passUT-period/4,targetLat,targetLng).
+            } ELSE {
+                SET geometry TO _findDeorbitGeometryNode(targetLat, targetLng,
+                    window_["START"], window_["END"], stepA, candidateAngle).
+            }
 
             IF geometry["VALID"] {
                 SET foundGeometry TO TRUE.
@@ -248,10 +292,15 @@ GLOBAL FUNCTION targetedDeorbitAt {
                     + " subpoint=" + ROUND(geometry["LAT"],4)
                     + "," + ROUND(geometry["LNG"],4) + ".").
 
-                SET solved TO _solveGeometricDeorbitDv(candidateUT,
-                    targetLat, targetLng,
-                    minLead, minRetroDv, maxRetroDv, seedRetroDv,
-                    desiredDownfield, minDownfield, maxDownfield).
+                IF wide {
+                    SET solved TO _targetDeorbitWideSeed(candidateUT,passUT,targetLat,targetLng,
+                        minLead,desiredDownfield,minDownfield,maxDownfield,minRetroDv,maxRetroDv).
+                } ELSE {
+                    SET solved TO _solveGeometricDeorbitDv(candidateUT,
+                        targetLat, targetLng,
+                        minLead, minRetroDv, maxRetroDv, seedRetroDv,
+                        desiredDownfield, minDownfield, maxDownfield).
+                }
                 LOCAL newClosest IS FALSE.
                 LOCAL merit IS _targetDeorbitMerit(solved, minDownfield, maxDownfield).
                 IF merit < closestMerit {
@@ -259,7 +308,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
                     SET closestRejected TO solved.
                     SET closestMerit TO merit.
                     SET closestWindow TO orbitScan + 1.
-                    SET closestNodeAngle TO candidateAngle.
+                    SET closestNodeAngle TO geometry["ANGLE"].
                     SET closestLight TO "not-checked".
                 }
                 IF NOT solved["VALID"] {
@@ -310,7 +359,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
                     LOCAL crossTrack IS _targetCrossTrackFromSolved(solved).
                     LOCAL crossAuth IS _targetDeorbitCrossAuthority(solved).
                     mLogDetail("STATS deorbit candidate window=" + (orbitScan + 1)
-                        + " nodeAngle=" + candidateAngle
+                        + " nodeAngle=" + ROUND(geometry["ANGLE"],2)
                         + " dv=" + ROUND(solved["DV"],2)
                         + " reason=" + _targetDeorbitRejection(solved, minDownfield, maxDownfield)
                         + " solution outside deorbit band: dist="
@@ -675,6 +724,7 @@ LOCAL FUNCTION _targetDeorbitFixedPasses {
     LOCAL endUT IS earliestPass + span.
     LOCAL passes IS LIST().
     LOCAL surveyStart IS TIME:SECONDS.
+    LOCAL previewLight IS _targetWidePassEnabled() AND landingLightActive().
     LOCAL previous IS _targetGroundAngleAt(earliestPass,targetLat,targetLng).
     LOCAL beforeUT IS earliestPass.
     LOCAL beforeAngle IS previous["ANGLE"].
@@ -701,12 +751,20 @@ LOCAL FUNCTION _targetDeorbitFixedPasses {
                     SET iter TO iter + 1.
                 }
                 LOCAL passInfo IS _targetGroundAngleAt((lo+hi)/2,targetLat,targetLng).
+                // Rank before trimming the list. This epoch is approximate,
+                // so demote poor lighting rather than vetoing a pass. The
+                // measured impact still has to pass the entire time window.
+                SET passInfo["RANK"] TO passInfo["ANGLE"].
+                IF previewLight {
+                    LOCAL preview IS landingPlanningLight(targetLat,targetLng,passInfo["UT"]).
+                    IF NOT preview["OK"] { SET passInfo["RANK"] TO passInfo["RANK"]+180. }
+                }
                 passes:ADD(passInfo).
                 IF passes:LENGTH > keepCount {
                     LOCAL worst IS 0.
                     LOCAL i IS 1.
                     UNTIL i >= passes:LENGTH {
-                        IF passes[i]["ANGLE"] > passes[worst]["ANGLE"] { SET worst TO i. }
+                        IF passes[i]["RANK"] > passes[worst]["RANK"] { SET worst TO i. }
                         SET i TO i+1.
                     }
                     passes:REMOVE(worst).
@@ -725,7 +783,7 @@ LOCAL FUNCTION _targetDeorbitFixedPasses {
         LOCAL best IS 0.
         LOCAL i IS 1.
         UNTIL i >= passes:LENGTH {
-            IF passes[i]["ANGLE"] < passes[best]["ANGLE"] { SET best TO i. }
+            IF passes[i]["RANK"] < passes[best]["RANK"] { SET best TO i. }
             SET i TO i+1.
         }
         LOCAL passInfo IS passes[best].
@@ -733,6 +791,7 @@ LOCAL FUNCTION _targetDeorbitFixedPasses {
         passes:REMOVE(best).
         LOCAL rankLine IS "STATS deorbit fixed-pass rank=" + ordered:LENGTH
             + " passUT=" + passInfo["UT"] + " eta=" + (passInfo["UT"]-TIME:SECONDS)
+            + " previewPriority=" + (passInfo["RANK"] = passInfo["ANGLE"])
             + " unburnedMissKm=" + passInfo["ANGLE"]*SHIP:BODY:RADIUS*CONSTANT:PI/180000.
         IF ordered:LENGTH <= 3 { mLog(rankLine). }
         ELSE { mLogDetail(rankLine). }
@@ -872,7 +931,7 @@ LOCAL FUNCTION _targetDeorbitPoweredFallback {
             OR solved["UT"] <= TIME:SECONDS+minLead
             OR solved["RETRO"] < 2 OR solved["RETRO"] > 120
             OR ABS(solved["NORMAL"]) > MAX(0,TARGET_DEORBIT_NORMAL_DV_CAP)
-            OR solved["DV"] > SHIP:DELTAV:VACUUM
+            OR solved["DV"] > _targetDeorbitBudget()
             OR stateGet("deorbit_burn_started","false") = "true"
             OR (stateGet("burn_pending","false") = "true" AND stateGet("burn_started","false") = "true") {
         RETURN result.
@@ -951,8 +1010,8 @@ LOCAL FUNCTION _targetDeorbitRejection {
             AND minDownfield >= 0 AND maxDownfield >= minDownfield AND maxDownfield < 1e30
             AND solved["CROSS"] >= 0 AND solved["CROSS"] < 1e30
             AND solved["DV"] >= 0 AND solved["DV"] < 1e30) { RETURN "invalid-impact-geometry". }
-    IF solved["DV"] > SHIP:DELTAV:VACUUM { RETURN "fuel". }
-    IF ABS(solved["NORMAL"]) > MAX(0, TARGET_DEORBIT_NORMAL_DV_CAP) + 0.001 { RETURN "normal-cap". }
+    IF solved["DV"] > _targetDeorbitBudget() { RETURN "fuel". }
+    IF NOT (ABS(solved["NORMAL"]) <= MAX(0, TARGET_DEORBIT_NORMAL_DV_CAP) + 0.001) { RETURN "normal-cap". }
     IF solved["DOWNFIELD"] < minDownfield { RETURN "insufficient-braking-lead". }
     IF solved["DOWNFIELD"] > maxDownfield { RETURN "excessive-braking-lead". }
     IF DEORBIT_MIN_FPA > 0
@@ -1171,6 +1230,61 @@ LOCAL FUNCTION _targetDownfieldDistance {
     RETURN offset["DOWNFIELD"].
 }
 
+// Near-circular airless parking orbit. Rotate the post-burn tangent toward
+// the future site while decreasing its magnitude to intersect the surface.
+// A normal impulse alone adds speed and can prevent an impact.
+// This two-body estimate only proposes nodes. Measure both normal signs in
+// TR and refine the better actual footprint inside the ordinary trial cap.
+LOCAL FUNCTION _targetDeorbitWideSeed {
+    PARAMETER burnUT.
+    PARAMETER passUT.
+    PARAMETER targetLat.
+    PARAMETER targetLng.
+    PARAMETER minLead.
+    PARAMETER desiredDownfield.
+    PARAMETER minDownfield.
+    PARAMETER maxDownfield.
+    PARAMETER minDv.
+    PARAMETER maxDv.
+    LOCAL best IS LEXICON("VALID",FALSE,"HAS_IMPACT",FALSE).
+    LOCAL world IS SHIP:BODY.
+    IF ABORT OR SHIP:ORBIT:ECCENTRICITY > 0.03 OR world:ATM:EXISTS
+            OR ABS(world:ROTATIONPERIOD) < 0.01 OR world:RADIUS <= 0 { RETURN best. }
+    LOCAL radialVec IS POSITIONAT(SHIP,burnUT)-world:POSITION.
+    LOCAL speedVec IS POSITIONAT(SHIP,burnUT+0.5)-POSITIONAT(SHIP,burnUT-0.5).
+    LOCAL aimVec IS landingSurfaceOffsetAt(targetLat,targetLng,passUT).
+    LOCAL surfaceRadius IS world:RADIUS+LATLNG(targetLat,targetLng):TERRAINHEIGHT.
+    IF NOT (radialVec:MAG > surfaceRadius AND surfaceRadius > 0 AND world:MU > 0
+            AND aimVec:MAG > 0 AND speedVec:MAG > 0) { RETURN best. }
+    LOCAL tangent IS VXCL(radialVec,aimVec).
+    LOCAL forwardVec IS VXCL(radialVec,speedVec).
+    IF tangent:MAG < 1 OR forwardVec:MAG < 1 { RETURN best. }
+    LOCAL arcDeg IS VANG(radialVec,aimVec)+desiredDownfield*180/(CONSTANT:PI*world:RADIUS).
+    IF NOT (arcDeg > 0 AND arcDeg < 180) { RETURN best. }
+    // r(theta) = r_apo * (1-e) / (1-e*cos(theta)).
+    LOCAL ecc IS (radialVec:MAG-surfaceRadius)/(radialVec:MAG-surfaceRadius*COS(arcDeg)).
+    IF NOT (ecc > 0 AND ecc < 1) { RETURN best. }
+    LOCAL speed IS SQRT(world:MU*(1-ecc)/radialVec:MAG).
+    LOCAL turn IS VANG(forwardVec,tangent).
+    LOCAL retro IS speedVec:MAG-speed*COS(turn).
+    LOCAL lateral IS speed*SIN(turn).
+    LOCAL cost IS SQRT(retro^2+lateral^2).
+    mLog("STATS deorbit wide passUT=" + ROUND(passUT,1) + " leadSec=" + ROUND(passUT-burnUT,1)
+        + " turnDeg=" + ROUND(turn,2) + " retro=" + ROUND(retro,2) + " normalAbs=" + ROUND(lateral,2)
+        + " dv=" + ROUND(cost,2)).
+    IF NOT (retro >= minDv AND retro <= maxDv AND lateral <= TARGET_DEORBIT_NORMAL_DV_CAP
+            AND cost <= _targetDeorbitBudget()) { RETURN best. }
+    FOR direction_ IN LIST(1,-1) {
+        LOCAL trial IS _evalGeometricDeorbitNode(burnUT,retro,targetLat,targetLng,
+            minLead,desiredDownfield,lateral*direction_).
+        IF _targetDeorbitImproves(trial,best,minDownfield,maxDownfield) { SET best TO trial. }
+        IF _targetDeorbitRefineDone(best,minDownfield,maxDownfield) { RETURN best. }
+    }
+    IF NOT best["VALID"] { RETURN best. }
+    RETURN _refineDeorbitFootprint(best,targetLat,targetLng,minLead,
+        desiredDownfield,minDownfield,maxDownfield,minDv,maxDv).
+}
+
 LOCAL FUNCTION _solveGeometricDeorbitDv {
     PARAMETER burnUT.
     PARAMETER targetLat.
@@ -1182,7 +1296,7 @@ LOCAL FUNCTION _solveGeometricDeorbitDv {
     PARAMETER desiredDownfield.
     PARAMETER minDownfield.
     PARAMETER maxDownfield.
-    LOCAL maxAllowed IS MIN(maxDv, SHIP:DELTAV:VACUUM).
+    LOCAL maxAllowed IS MIN(maxDv, _targetDeorbitBudget()).
     IF maxAllowed < minDv { RETURN LEXICON("VALID", FALSE, "HAS_IMPACT", FALSE). }
     LOCAL currentDv IS MAX(minDv, MIN(maxAllowed, seedDv)).
     LOCAL iter IS 0.
@@ -1470,7 +1584,9 @@ LOCAL FUNCTION _refineDeorbitFootprint {
     IF _targetDeorbitSolutionAccepted(base, minDownfield, maxDownfield) { SET admissible TO base. }
     LOCAL originalUT IS base["UT"].
     LOCAL acceptedSteps IS 0.
-    LOCAL capDv IS MAX(0, TARGET_DEORBIT_NORMAL_DV_CAP).
+    LOCAL capDv IS MAX(0,MIN(TARGET_DEORBIT_NORMAL_DV_CAP,_targetDeorbitBudget())).
+    LOCAL normalLimit IS 5.
+    IF capDv > 20 AND best["CROSS"] > 5000 { SET normalLimit TO capDv/3. }
     // Try free timing changes before spending normal dV. Native finite
     // differences measure both residuals and the game's normal sign.
     FOR mode IN LIST("TIME", "NORMAL") {
@@ -1530,7 +1646,7 @@ LOCAL FUNCTION _refineDeorbitFootprint {
                 LOCAL deltaOther IS correction["OTHER"].
                 IF ABS(deltaRetro) < 0.001 AND ABS(deltaOther) < 0.001 { BREAK. }
                 LOCAL otherLimit IS 60.
-                IF mode = "NORMAL" { SET otherLimit TO 5. }
+                IF mode = "NORMAL" { SET otherLimit TO normalLimit. }
                 // Scale the complete Newton direction to the trust region
                 // and original bounds without changing its direction.
                 LOCAL scale IS MIN(1, MIN(10 / MAX(0.001, ABS(deltaRetro)), otherLimit / MAX(0.001, ABS(deltaOther)))).
@@ -1570,7 +1686,7 @@ LOCAL FUNCTION _refineDeorbitFootprint {
                     IF normalCorrection["VALID"] {
                         SET stepMethod TO "normal-only".
                         LOCAL normalStep IS MAX(-capDv-best["NORMAL"],MIN(capDv-best["NORMAL"],
-                            MAX(-5,MIN(5,normalCorrection["OTHER"])))).
+                            MAX(-normalLimit,MIN(normalLimit,normalCorrection["OTHER"])))).
                         IF ABS(normalStep) >= 0.001 {
                             FOR fraction IN LIST(1,0.5,0.25) {
                                 IF ABORT OR _deorbitEvaluations >= trialLimit { BREAK. }
@@ -1644,7 +1760,8 @@ LOCAL FUNCTION _evalGeometricDeorbitNode {
     PARAMETER normalDv IS 0.
 
     IF ABORT OR burnUT <= TIME:SECONDS + minLead
-            OR SQRT(retroDv ^ 2 + normalDv ^ 2) > SHIP:DELTAV:VACUUM
+            OR NOT (ABS(normalDv) <= MAX(0,TARGET_DEORBIT_NORMAL_DV_CAP)+0.001
+                AND SQRT(retroDv ^ 2 + normalDv ^ 2) <= _targetDeorbitBudget())
             OR _deorbitEvaluations >= TARGET_DEORBIT_MAX_EVALUATIONS {
         RETURN LEXICON("VALID", FALSE, "HAS_IMPACT", FALSE).
     }

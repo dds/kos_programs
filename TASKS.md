@@ -6,6 +6,25 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Minmus-Lander2, 2026-12-17. Boot 028 ended at UT 5826740.9
+  after 64 trials. Three good footprints failed policy, two dark and one
+  with Kerbin below the horizon. The saved fixed site is 12.16655,-45.22197.
+  Use `scripts/deck-diagnostics lander --craft Espoir-Minmus-Lander2` for
+  read-only persistent-save diagnostics. At UT 5828631 the unspent stage-0
+  Decoupler.0 still needs the lander_decoupler tag. Check the spent engine
+  plate and deployed fairing on the departing side with cmd/deorbitcheck.
+  First descent now ranks light and radio before truncating the pass list,
+  seeds a combined plane turn and deorbit a quarter orbit upstream and
+  checks retained fuel. Both Espoir profiles allow 110 m/s normal. The
+  first approach reserves 700 or 900 m/s, subsequent surface-launched visits
+  use their own excursion reserves. Numerical replay with saved tank loads,
+  assumed engine performance, circularized orbit, reconstructed ephemerides
+  and level terrain finds about 93 m/s near UT 5901618 and approach within
+  200 m. Full uncached suite passed 115/115 in 59.72 s. One existing
+  warning remains for the unused KSC_DEORBIT handler.
+  NEXT verify native tags and slot, TR footprint, powered prediction,
+  pre-burn revalidation and actual separation. No save or flight edits.
+
 - Minmus return departure investigation(2026-12-17): new craft is
   Espoir-Minmus-Lander3; saved log slug still Espoir-Minmus-Lander1_5810572.
   boot003 atUT5811037..5811079:85km Kerbin parking/inc0.05, all initial
@@ -57,7 +76,7 @@ record remaining uncertainty before closing a task.
   while orbital. Existing flexible-site search remains. Powered forecast had
   accepted212m along/2235m cross despite1500m tolerance: now full capture
   footprint is checked, bounded normal fitting uses the powered cross residual,
-  tolerance is capped by approach radius(default750m), profile normal cap20m/s.
+  tolerance is capped by approach radius(default750m), original profile normal cap20m/s (superseded above).
   Source tests solve both normal signs without moving the waypoint, preserve
   64trials/caps and refuse a saturated cap. Hardware losses no longer count
   a settled surviving CPU as successful touchdown. Small shared power provider

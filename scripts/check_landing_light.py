@@ -166,7 +166,7 @@ def check_nested_radio_frame():
         rejected = env['landingLightAt'](0, -75, 5000)
         assert not rejected['OK'] and rejected['REASON'] == 'kerbin-below-margin', rejected
         # Prove this fixture would have accepted a false positive previously.
-        offset = env['_landingSurfaceOffsetAt'](0, -75, 1900)
+        offset = env['landingSurfaceOffsetAt'](0, -75, 1900)
         legacy = env['POSITIONAT'](parent, 1900) - env['POSITIONAT'](env['SHIP'].BODY, 1900) - offset
         legacy_elevation = math.degrees(math.asin(np.dot(offset.NORMALIZED, legacy.NORMALIZED)))
         assert legacy_elevation > 18 and oracle(0, -75, parent, 1900) < -15

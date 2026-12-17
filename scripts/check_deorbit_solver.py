@@ -33,7 +33,7 @@ def environment(oracle, cap=10, budget=64):
     counter, trials = Counter(), []
     env = dict(LEXICON=lambda *xs:Lex(zip(xs[::2],xs[1::2])),TIME=NS(SECONDS=0), ABORT=False,
                SHIP=NS(DELTAV=NS(VACUUM=1000),STATUS='UNKNOWN'),HASNODE=False,
-               TARGET_DEORBIT_NORMAL_DV_CAP=cap, TARGET_DEORBIT_MAX_EVALUATIONS=budget,
+               TARGET_DEORBIT_NORMAL_DV_CAP=cap, TARGET_DEORBIT_MAX_EVALUATIONS=budget, TARGET_DEORBIT_RESERVE_DV=0,
                TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS=0, LANDING_POWERED_LEAD=0, LANDING_FLEXIBLE_SITE=0,
                _deorbitPoweredCrossAim=0,
                TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM=.25, DEORBIT_MIN_FPA=0,
@@ -48,9 +48,11 @@ def environment(oracle, cap=10, budget=64):
     def evaluate(ut, retro, lat, lng, lead, desired, normal=0):
         if counter.value >= budget or ut <= env['TIME'].SECONDS+lead:
             return Lex(VALID=False,HAS_IMPACT=False)
-        assert 2-1e-8 <= retro <= 120+1e-8 and abs(normal) <= cap+1e-8
+        assert 2-1e-8 <= retro <= 120+1e-8 and abs(normal) <= env['TARGET_DEORBIT_NORMAL_DV_CAP']+1e-8
         counter.value += 1
         result = oracle(ut,retro,normal)
+        if result['VALID']:
+            result['ERR'] = result['DOWNFIELD']-desired
         trials.append(result)
         return result
     env['_evalGeometricDeorbitNode'] = evaluate
@@ -68,21 +70,23 @@ def solve(env, base):
     return env['_refineDeorbitFootprint'](base,19.,129.,120,15000,10000,20000,2,120)
 
 
-def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=False, inclination=None):
+def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=False, inclination=None,
+                  parking_radius=None, initial_phase=0):
     """Independent inclined circular orbit, instantaneous deorbit.
 
     Exact ellipse intersection with the surface, including Minmus rotation.
     Target is 15 km upstream of one known reachable ballistic footprint.
     """
     mu, orbital_radius, radius = (6.5138398e10,215000.,200000.) if mun else (1.7658e9,75000.,60000.)
+    if parking_radius is not None: orbital_radius=parking_radius
     inc, spin = (math.pi/2,2*math.pi/138984.) if mun else (math.radians(20),2*math.pi/40400.)
     if inclination is not None:inc=math.radians(inclination)
     rate = math.sqrt(mu/orbital_radius**3)
     def rotation(angle):
         return np.array(((math.cos(angle),-math.sin(angle),0),
                          (math.sin(angle), math.cos(angle),0),(0,0,1)))
-    def trajectory(ut, retro, normal):
-        phase = rate*ut
+    def trajectory(ut, retro, normal, propagate=False):
+        phase = rate*ut+initial_phase
         pos = orbital_radius*np.array((math.cos(phase),math.sin(phase)*math.cos(inc),math.sin(phase)*math.sin(inc)))
         velocity = orbital_radius*rate*np.array((-math.sin(phase),math.cos(phase)*math.cos(inc),math.cos(phase)*math.sin(inc)))
         velocity = velocity-retro*velocity/np.linalg.norm(velocity)+normal*mirror*np.array((0,-math.sin(inc),math.cos(inc)))
@@ -102,6 +106,15 @@ def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=Fa
         if coast <= 0: return None
         peri = eccentric/ecc
         transverse = np.cross(hvec/np.linalg.norm(hvec),peri)
+        if propagate:
+            def ground_position(t):
+                mean = math.pi+(t-ut)*math.sqrt(mu/semi**3)
+                anomaly = mean
+                for _ in range(7):
+                    anomaly -= (anomaly-ecc*math.sin(anomaly)-mean)/(1-ecc*math.cos(anomaly))
+                p = semi*((math.cos(anomaly)-ecc)*peri+math.sqrt(1-ecc**2)*math.sin(anomaly)*transverse)
+                return rotation(-spin*t)@p
+            return ground_position
         contact = radius*(math.cos(nu)*peri+math.sin(nu)*transverse)
         contact_vel = math.sqrt(mu/latus)*(-math.sin(nu)*peri+(ecc+math.cos(nu))*transverse)
         world_to_surface = rotation(-spin*(ut+coast))
@@ -125,7 +138,12 @@ def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=Fa
         return prediction
     oracle.period = 2*math.pi/rate
     oracle.target = target
-    oracle.ground = lambda ut: rotation(-spin*ut)@np.array((math.cos(rate*ut),math.sin(rate*ut)*math.cos(inc),math.sin(rate*ut)*math.sin(inc)))
+    def unit(ut):
+        phase=rate*ut+initial_phase
+        return np.array((math.cos(phase),math.sin(phase)*math.cos(inc),math.sin(phase)*math.sin(inc)))
+    oracle.ground = lambda ut: rotation(-spin*ut)@unit(ut)
+    oracle.position = lambda ut: orbital_radius*unit(ut)
+    oracle.postburn = lambda *args: trajectory(*args,propagate=True)
     return oracle
 
 
@@ -424,6 +442,7 @@ def check_actual_trial_budget():
         env = dict(burnUT=ut,retroDv=15,targetLat=19,targetLng=129,minLead=120,ABORT=aborted,
                    desiredDownfield=15000,normalDv=0,_deorbitEvaluations=used,
                    TARGET_DEORBIT_MAX_EVALUATIONS=64,TIME=NS(SECONDS=0),SQRT=math.sqrt,
+                   TARGET_DEORBIT_NORMAL_DV_CAP=10,_targetDeorbitBudget=lambda:available,
                    SHIP=NS(DELTAV=NS(VACUUM=available)),HASNODE=not allowed,NEXTNODE=object(),
                    fixture_wait=lambda _: None)
         def plan(*args):
@@ -466,7 +485,7 @@ def planner_prefix(env, period=1000, target_pass=0,target_lat=19,target_lng=129,
     env.update(targetLat=target_lat,targetLng=target_lng,overrideTolerance=0,overrideOvershoot=0,
                refineSite=False,targetPassUT=target_pass,ADDONS=NS(TR=NS(AVAILABLE=True,ISVERTWOTWO=True,
                    SETTARGET=lambda _:None)),targetReachable=lambda _:True,
-               LATLNG=lambda lat,lng:None,HUDTEXT=lambda *args:None,CYAN='cyan',
+               LATLNG=env.get("fixture_geo",lambda lat,lng:None),HUDTEXT=lambda *args:None,CYAN='cyan',
                CONFIG=NS(IPU=2000),TARGET_TOLERANCE=1500,TARGET_DEORBIT_MIN_LEAD=120,
                TARGET_DEORBIT_SCAN_ORBITS=scan_orbits,TARGET_DEORBIT_SCAN_SAMPLES=scan_samples,
                TARGET_DEORBIT_SCAN_CENTER_MINUTES=0,TARGET_DEORBIT_SCAN_WINDOW_MINUTES=0,

@@ -294,9 +294,23 @@ An unsafe fixed site is rejected while still in orbit; a committed descent
 keeps useful guidance. Flexible economy-site searches retain terrain selection.
 Powered deorbit admission checks both predicted along-track and sideways miss,
 with tolerance no larger than the approach radius (750m by default), and fits
-normal corrections within the configured cap. The Espoir Minmus landers allow
-up to20m/s of normal correction. This is modeled capture accuracy, not a claim
-of native pinpoint touchdown.
+normal corrections within the configured cap. The Espoir Minmus landers
+allow up to 110 m/s normal. For distant passes the planner can combine the
+plane turn and deorbit roughly a quarter orbit before the pass. It ranks
+sunlit passes with direct Kerbin view first. The measured trajectory still
+has to pass the full light, radio, terrain and powered approach checks.
+
+Before the first descent, tag the transfer-to-lander separator
+`lander_decoupler`. Check `STATS landing roles` for `reason=tagged` and the
+expected `releaseStage`. An attached transfer stage with a missing tag
+blocks the search. `RUNPATH("0:/cmd/deorbitcheck.ks").` reports the stack
+and next slot at a stopped prompt with an archive link.
+
+The planner reserves 700 m/s at approach entry for `minmus_lander` and
+900 m/s for `minmus_contract_lander_return`. An explicit surface relaunch
+via `cmd/visit` uses the excursion reserve of 300 or 500 m/s respectively.
+These estimates exclude propellant left on discarded hardware. Actual
+touchdown accuracy and subsequent mission fuel still depend on flight.
 
 Keep crossfeed from reserved return tanks disabled: this policy controls
 staging, not fuel flow, and cannot prove descent fuel is sufficient. Surface
@@ -305,8 +319,8 @@ the lander. No bootstrap update is required. Hardware tags follow kOS's
 [Part name-tag and staging interfaces](https://ksp-kos.github.io/KOS/structures/vessels/part.html).
 
 Vacuum landing also uses the active transfer stage's fuel before staging.
-No landing-specific tags are required: put transfer-stage separation and
-lander ignition in the same staging slot or consecutive slots, with only
+For legacy fuel-first missions without a tagged handoff, put transfer-stage
+separation and lander ignition in the same or consecutive slots, with only
 intended events between them. Keep the controlling kOS core on the lander.
 The controller advances only to the next inactive, throttleable engine,
 continues guidance between staging events, and remeasures thrust/mass after
@@ -4205,14 +4219,21 @@ state converter.
 - `scripts/deck-diagnostics status` — read-only Steam Deck memory, GPU counters
   and process states. The fixed wrapper also supports `crash --boot previous`
   (or `current`), `logs --craft RO9 --count 12`, and
-  `fetch RO9_4214328/boot_011_core.log`. Each run saves a new private report
+  `fetch RO9_4214328/boot_011_core.log`. Run
+  `scripts/deck-diagnostics lander --craft Espoir-Minmus-Lander2` (alias
+  `vessel`) for the newest matching persistent save by exact vessel name.
+  It reports saved UT, mission, phase and attached separator tags. The JSON
+  includes orbit, parts, resources, selected kOS state and mission overrides.
+  This reads a saved snapshot and cannot verify live staging or crossfeed.
+  Each run saves a new private report
   directory under `/tmp/ksp-deck-*`; stdout prints its path. Crash journals
   keep up to20,000 kernel lines; game logs keep256KiB tails and fetched flight
   logs keep2MiB tails, with truncation marked in `report.json`.
   Approve the exact absolute wrapper prefix once to reuse it for these
   diagnostics. There is no arbitrary-command, sudo, settings, reboot or
   flight-control action. SSH uses the existing key and pinned host identity;
-  update `HOST` if the Deck address changes, and enroll host keys separately.
+  update `HOST` if the Deck address changes. SSH checks the trusted
+  `steamdeck` alias in `~/.ssh/known_hosts`. Enroll host keys separately.
   Reports contain machine/flight logs; inspect them before sharing publicly.
 - `make check` — routine repository contracts and source-driven numerical/control
   fixtures (Python 3 + NumPy; does not run kOS or KSP). Individual routine
