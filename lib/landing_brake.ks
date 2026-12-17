@@ -33,9 +33,10 @@ LOCAL FUNCTION _landingLogBrakeComplete {
 LOCAL FUNCTION _landingApproachNeedsBrake {
     PARAMETER ctx.
     PARAMETER distance IS -1.
+    PARAMETER preview IS FALSE.
     IF LANDING_POWERED_LEAD <= 0 OR LANDING_ECONOMY_BRAKE <= 0
             OR LANDING_FLEXIBLE_SITE > 0 OR NOT ctx["HAS_TARGET"]
-            OR ctx["DIVERT_PENDING"] OR _landingBottomRadar() > TERMINAL_ALT {
+            OR ctx["DIVERT_PENDING"] OR (NOT preview AND _landingBottomRadar() > TERMINAL_ALT) {
         RETURN FALSE.
     }
     IF distance < 0 {
@@ -50,11 +51,18 @@ GLOBAL FUNCTION _landingBrakeSteeringInfo {
     LOCAL height IS _landingBurnHeight(ctx).
     LOCAL targetVs IS -lmDescentSpeed(height,
         TOUCHDOWN_SPEED, UPRIGHT_ALT, HIGH_DESCENT_SPEED).
-    // Legacy guidance targets vertical arrest. Opt-in descending guidance
-    // budgets a separate flare entry without changing a fixed site's gates.
+    // Pre-point for terminal arrest while coasting through the final
+    // reaction interval. The gate and actual facing still own ignition.
+    LOCAL preview IS FALSE.
+    IF LANDING_RELEASE_AFTER_BRAKE > 0 AND ctx["TAGGED_RELEASED"]
+            AND ctx["STATE"] = "BRAKE_ALIGN" AND ctx["H_SPEED"] <= APPROACH_HSPEED
+            AND height > TERMINAL_ALT AND height-TERMINAL_ALT <= ctx["DOWN_SPEED"]*LANDING_BRAKE_REACTION_TIME {
+        SET preview TO _landingApproachNeedsBrake(ctx,-1,TRUE).
+        IF preview { SET height TO TERMINAL_ALT. }
+    }
     IF ctx["H_SPEED"] > APPROACH_HSPEED { SET targetVs TO 0. }
     LOCAL fullVector IS LANDING_ECONOMY_BRAKE > 0
-        AND (ctx["H_SPEED"] > APPROACH_HSPEED OR _landingApproachNeedsBrake(ctx)).
+        AND (ctx["H_SPEED"] > APPROACH_HSPEED OR preview OR _landingApproachNeedsBrake(ctx)).
     LOCAL lateralGuidance IS fullVector AND ctx["H_SPEED"] > APPROACH_HSPEED
         AND LANDING_POWERED_LEAD > 0
         AND LANDING_FLEXIBLE_SITE <= 0 AND ctx["HAS_TARGET"]
@@ -209,6 +217,7 @@ GLOBAL FUNCTION _landingBrakingTick {
         ctx["PLAN_ACC"], ctx["BRAKE_GRAV"], MAX(0, LANDING_BRAKE_REACTION_TIME)).
     IF (NOT ctx["DIVERT_PENDING"] OR LANDING_ECONOMY_BRAKE > 0)
             AND NOT terminalReady AND horizontalSpeed <= APPROACH_HSPEED
+            AND NOT (LANDING_RELEASE_AFTER_BRAKE > 0 AND ctx["TAGGED_RELEASED"] AND burnHeight <= TERMINAL_ALT)
             AND burnHeight > coastEnvelope["V"] {
         // An early horizontal arrest must not turn into minutes of hovering
         // or backtracking. Re-enter coast and re-evaluate the full stop gate.

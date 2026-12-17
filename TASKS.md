@@ -23,11 +23,16 @@ record remaining uncertainty before closing a task.
   first approach reserves 700 or 900 m/s, subsequent surface-launched visits
   use their own excursion reserves. Numerical replay with saved tank loads,
   assumed engine performance, circularized orbit, reconstructed ephemerides
-  and level terrain finds about 93 m/s near UT 5901618 and approach within
-  200 m. Full uncached suite passed 115/115 in 53.65 s. One existing
-  warning remains for the unused KSC_DEORBIT handler.
-  NEXT verify native tags and slot, TR footprint, powered prediction,
-  pre-burn revalidation and actual separation. No save or flight edits.
+  and level terrain finds about 93 m/s near UT 5901618. Boots 037–038
+  verified the slot and retained a 92.684 m/s node for UT 5901618.858.
+  Old forecast missed approach entry by about 186 m. Revised transfer
+  steering and drift lead give 29.9 m in the boot 037 reconstruction
+  (29.6 m with inertial RK4). Post-release alignment now anticipates the
+  1 km flare. A synthetic ridge fails the new hull clearance checks.
+  NEXT after power and link recover, reboot LAND_DEORBIT with the node
+  intact. Compare captureDistM, minClearM and secondIgnitionM with the
+  native release, flare, brake-complete and touchdown logs. Check actual
+  fuel spent and prediction runtime on Deck. No save or flight edits.
 
 - Minmus return departure investigation(2026-12-17): new craft is
   Espoir-Minmus-Lander3; saved log slug still Espoir-Minmus-Lander1_5810572.

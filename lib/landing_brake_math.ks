@@ -108,15 +108,25 @@ GLOBAL FUNCTION lmBrakeLateralThrust {
     LOCAL horizontalThrust IS VXCL(upVec,thrustVec).
     LOCAL arrest IS -VDOT(horizontalThrust,travelDir).
     IF lateral:MAG < 0.1 OR arrest <= 0 { RETURN thrustVec. }
-    // Use the weaker stage's stopping time, not the transfer engine's
-    // momentary acceleration. Recompute cheaply after every stage/tick.
-    LOCAL horizontalAcc IS SQRT(MAX(0,planAcc^2-gravAcc^2)).
-    LOCAL remaining IS MAX(5,hs/MAX(0.01,horizontalAcc)).
-    // A symmetric accelerate/decelerate transfer covers a*t^2/4.
-    LOCAL fraction IS MIN(SIN(15)/COS(15),4*lateral:MAG/(remaining^2*arrest)).
+    LOCAL fraction IS 0.
+    LOCAL fade IS APPROACH_HSPEED.
+    IF LANDING_RELEASE_AFTER_BRAKE > 0 AND arrest > 1.5*planAcc {
+        // Point residual velocity toward the site before the long coast.
+        // Four times the tangent of heading error, capped below. Taper
+        // over the last half of release speed to keep turning authority.
+        SET fade TO APPROACH_HSPEED/2.
+        SET fraction TO 4*lateral:MAG/MAX(1,VDOT(travelDir,targetOffset)).
+    } ELSE {
+        // A symmetric accelerate/decelerate transfer covers a*t^2/4.
+        // Estimate time with the weaker stage's sustained authority.
+        LOCAL horizontalAcc IS SQRT(MAX(0,planAcc^2-gravAcc^2)).
+        LOCAL remaining IS MAX(5,hs/MAX(0.01,horizontalAcc)).
+        SET fraction TO 4*lateral:MAG/(remaining^2*arrest).
+    }
+    SET fraction TO MIN(SIN(15)/COS(15),fraction).
     // Fade before the terminal handoff, avoiding a heading discontinuity
     // when horizontal speed approaches zero. No hover or powered search.
-    SET fraction TO fraction*MIN(1,MAX(0,(hs-APPROACH_HSPEED)/APPROACH_HSPEED)).
+    SET fraction TO fraction*MIN(1,MAX(0,(hs-APPROACH_HSPEED)/fade)).
     LOCAL aimed IS -travelDir+lateral:NORMALIZED*fraction.
     RETURN VDOT(thrustVec,upVec)*upVec
         + horizontalThrust:MAG*aimed:NORMALIZED.

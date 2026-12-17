@@ -462,6 +462,13 @@ GLOBAL FUNCTION _landingBrakeGateInfo {
         IF horizontalSpeed > 0.1 {
             SET brakeLeadDist TO MAX(0, LANDING_BRAKE_GATE_LEAD_DIST).
             SET brakeUndershootBias TO MAX(0, LANDING_BRAKE_UNDERSHOOT_BIAS).
+            IF poweredRangeValid AND LANDING_RELEASE_AFTER_BRAKE > 0 AND LANDING_FLEXIBLE_SITE <= 0
+                    AND ctx["BRAKE_STAGE_DV"] >= horizontalSpeed AND horizontalSpeed > APPROACH_HSPEED {
+                LOCAL offset IS LATLNG(ctx["TARGET_LAT"],ctx["TARGET_LNG"]):ALTITUDEPOSITION(ctx["TARGET_ELEVATION"])-ctx["POSITION"].
+                LOCAL side IS VXCL(ctx["H_VEL"],VXCL(ctx["UP_VEC"],offset)):MAG.
+                SET brakeLeadDist TO brakeLeadDist+lmReleaseDriftLead(burnHeight,downSpeed,horizontalSpeed,
+                    ctx["MAX_ACC"],maxAcc,gravAcc,brakeDist,side).
+            }
             SET brakeDownrange TO brakeDownrange
                 - brakeLeadDist
                 - brakeUndershootBias.
@@ -647,6 +654,7 @@ GLOBAL FUNCTION _landingSetState {
             + " vNow=" + gate["V_NOW"]
             + " vEta=" + ROUND(gate["V_ETA"],1)
             + " hGate=" + ROUND(gate["H_GATE"],0)
+            + " hLeadM=" + ROUND(gate["BRAKE_LEAD"],0)
             + " stopRangeError=" + ROUND(gate["RANGE_ERROR"],0)
             + " hNow=" + gate["H_NOW"]
             + " hOver=" + gate["H_OVERSHOT"]
@@ -886,6 +894,7 @@ GLOBAL FUNCTION landExecute {
         "STAGE_EVENTS", 0,
         "STAGE_ACTIVATED", FALSE,
         "STAGE_WARNED", FALSE,
+        "TAGGED_RELEASED", FALSE,
         "DISCARD_TRIED", FALSE,
         "DISCARD_PENDING", FALSE,
         "DISCARD_SINCE", 0,

@@ -55,7 +55,7 @@ def fixture(mass=2.90062952041626,retained=1.5,transfer_fuel=.875914480065912,la
     ctx=dict(STATE='BRAKING_BURN',H_SPEED=17.5,V_SPEED=-30,DOWN_SPEED=30,MAX_ACC=55/mass,
         PLAN_ACC=4/retained,RESERVE_ACC=4/retained,BRAKE_GRAV=bdy.MU/bdy.RADIUS**2,
         HAS_TARGET=True,TARGET_ELEVATION=0,TARGET_LAT=0,TARGET_LNG=0,
-        DISCARD_TRIED=False,DISCARD_PENDING=False,DISCARD_SINCE=0,STAGE_UNTIL=0,
+        TAGGED_RELEASED=False,DISCARD_TRIED=False,DISCARD_PENDING=False,DISCARD_SINCE=0,STAGE_UNTIL=0,
         STAGE_ENGINE=-1,STAGE_ACTIVATED=False,STAGE_EVENTS=0,STAGE_WARNED=False,TARGET_THROTTLE=1)
     def stage():
         assert ship.THRUST<=.001 and ship.CONTROL.MAINTHROTTLE==ship.CONTROL.PILOTMAINTHROTTLE==0
@@ -131,6 +131,7 @@ def check_handoff_and_shared_snapshot():
         env['TIME'].SECONDS=index*.1
         env['vesselStageForLanding'](ctx)
         env['landingStageDisposalTick'](ctx)
+    assert ctx['TAGGED_RELEASED'] and ctx['STAGE_EVENTS']==0
     assert all(p.IGNITION for p in pair) and events==['release']
     assert env['CORE'].PART in env['SHIP'].PARTS
     after=env['landingBrakeStack']()
@@ -205,7 +206,7 @@ def check_refusals():
             assert ctx['DISCARD_PENDING']
             env['TIME'].SECONDS=.1 if fault=='thrust' else 1.1
             env['landingStageDisposalTick'](ctx)
-        assert not events and all(not p.IGNITION for p in pair),fault
+        assert not ctx['TAGGED_RELEASED'] and not events and all(not p.IGNITION for p in pair),fault
     print('PASS: floor/return hardware, duplicate/missing tag, CPU/leg loss, unsafe slot, fuel/clearance/orbit/Abort/cutoff/timeout and incompatible engine-group refusals preserve hardware')
 
 
@@ -244,6 +245,95 @@ def check_release_independent_physics():
     print('PASS: tagged main-burn/weak-flare forecast agrees within50m/2s/1kg with inertial RK4 physics and independent unused-fuel/dry-mass disposal, under explicit flat-terrain/ideal-attitude assumptions')
 
 
+def check_lander2_path():
+    # Boot 037. Reconstruct bearing from the TR footprint, then back up
+    # along the approach to locate the revised H gate using flight code.
+    from check_landing_braking import fixture as braking
+    env,*_=fixture(mass=2.86705,retained=1.186465,transfer_fuel=.842335,lander_fuel=.36)
+    stack=env['landingBrakeStack']()
+    stack['STAGES'][1]['EXHAUST']=2843.9285
+    world=env['SHIP'].BODY
+    initial=env['LATLNG'](13.43322,-44.88111).ALTITUDEPOSITION(2865.3)
+    site=env['LATLNG'](12.16655,-45.22197).ALTITUDEPOSITION(0)
+    impact=env['LATLNG'](1.3716,-44.1015).ALTITUDEPOSITION(0)
+    up=initial.NORMALIZED
+    direction=(impact-up*float(impact@up)).NORMALIZED
+    velocity=direction*165.7-up*29
+    live,c=braking()
+    live.update(LANDING_RELEASE_AFTER_BRAKE=1,LANDING_POWERED_LEAD=1,LANDING_STAGE_BRAKE_CREDIT=1,
+                LANDING_ECONOMY_BRAKE=1,landingBrakeStackAt=env['landingBrakeStackAt'],
+                lmFuelBrakeRange=env['lmFuelBrakeRange'],lmReleaseBrakeEnvelope=env['lmReleaseBrakeEnvelope'],
+                LATLNG=lambda *_:NS(ALTITUDEPOSITION=lambda _:site))
+    live['SHIP'].BODY=world
+    live['SHIP'].MASS=stack['MASS']
+    c.update(TAGGED_RELEASED=False,RESERVE_ACC=stack['RESERVE_ACC'],BRAKE_GRAV=world.MU/world.RADIUS**2,
+             MAX_ACC=55/stack['MASS'],PLAN_ACC=stack['RESERVE_ACC'],BRAKE_MODEL=stack,BRAKE_STAGE_DV=1006)
+    def gate(early):
+        p=initial-velocity*early
+        u=p.NORMALIZED
+        v=velocity-u*float(velocity@u)
+        live['SHIP'].ALTITUDE=p.MAG-world.RADIUS
+        c.update(UP_VEC=u,POSITION=p,H_VEL=v,H_SPEED=v.MAG,DOWN_SPEED=-velocity@u,
+                 height=live['SHIP'].ALTITUDE-5.11,downrange=site@v.NORMALIZED)
+        return live['_landingBrakeGateInfo'](c)
+    assert not gate(1)['H_NOW'] and gate(0)['H_NOW']
+    early=next(i/100 for i in range(100,0,-1) if gate(i/100)['H_NOW'])
+    assert .4<early<.9 and not gate(early)['V_NOW']
+    p=c['POSITION']
+    points=[]
+    def flat(point):
+        points.append(point)
+        return NS(TERRAINHEIGHT=0)
+    world.GEOPOSITIONOF=flat
+    result=env['landingPredictBrake'](p,velocity,stack,0,1,site,5.11)
+    assert result['VALID'] and result['STAGES_USED']==2,result
+    assert result['PATH_SAMPLES']==len(points)==result['STEPS']+1
+    assert max((b-a).MAG for a,b in zip(points,points[1:]))<51
+    assert 980<result['FLARE_HEIGHT']<1020 and result['MIN_CLEAR']>400
+    assert result['IMPULSE']<205
+    miss=lambda x:world.RADIUS*(x.NORMALIZED-site.NORMALIZED).MAG
+    ref,seconds,mass=independent_inertial_capture(env,stack,p,velocity,dt=.05,target=site,elevation=0)
+    assert miss(result['POSITION'])<50 and miss(ref)<50,(miss(result['POSITION']),miss(ref))
+    assert abs(seconds-result['SECONDS'])<2 and abs(mass-result['MASS'])<.002
+    # Artificial ridge partway through the post-release arc. Both
+    # endpoints remain clear, and only the hull margin makes this unsafe.
+    ridge=points[len(points)//2]
+    def terrain(point):
+        in_ridge=(point.NORMALIZED-ridge.NORMALIZED).MAG*world.RADIUS<.1
+        return NS(TERRAINHEIGHT=ridge.MAG-world.RADIUS-103 if in_ridge else 0)
+    world.GEOPOSITIONOF=terrain
+    blocked=env['landingPredictBrake'](p,velocity,stack,0,1,site,5.11)
+    assert not blocked['VALID'] and blocked['REASON']=='powered-terrain-clearance',blocked
+    print('PASS: Lander2 first ignition %.2fs earlier, simulated approach miss %.1fm (RK4 %.1fm), %.1fm/s braking, %d terrain samples, ridge refused' %
+          (early,miss(result['POSITION']),miss(ref),result['IMPULSE'],len(points)))
+
+
+def check_release_flare():
+    from check_landing_braking import fixture as braking
+    env,c=braking(gravity=.49,twr=3.37/.49,horizontal=17.5,down=48,height=1050)
+    env.update(LANDING_RELEASE_AFTER_BRAKE=1,LANDING_POWERED_LEAD=1,LANDING_STAGE_BRAKE_CREDIT=1,
+               LANDING_ECONOMY_BRAKE=1)
+    env['SHIP'].BODY=NS(RADIUS=60000)
+    c.update(STATE='BRAKE_ALIGN',TAGGED_RELEASED=True,RESERVE_ACC=0,STAGE_EVENTS=0,downrange=90)
+    gate=env['_landingBrakeGateInfo'](c)
+    assert not gate['V_NOW'] and 0<gate['V_ETA']<2 and gate['V_GATE']==1000
+    ks.call('_landingBrakeAlignTick',env,c)
+    assert c['throttle']==0 and c['STATE']=='BRAKE_ALIGN'
+    preview=c['steering']
+    c.update(height=999,downrange=72)
+    env['SHIP'].FACING.FOREVECTOR=-preview
+    ks.call('_landingBrakeAlignTick',env,c)
+    assert c['throttle']==0 and c['STATE']=='BRAKE_ALIGN'
+    env['SHIP'].FACING.FOREVECTOR=preview
+    ks.call('_landingBrakeAlignTick',env,c)
+    assert c['STATE']=='BRAKING_BURN' and env['_landingBrakeSteeringInfo'](c)['THROTTLE']>.95
+    c.update(height=1100,DOWN_SPEED=90)
+    assert env['_landingBrakeGateInfo'](c)['V_GATE']>1100
+    c.update(DOWN_SPEED=48,TAGGED_RELEASED=False)
+    assert env['_landingBrakeGateInfo'](c)['V_GATE']<1000
+    print('PASS: post-release alignment previews the flare with zero throttle, respects actual facing and retains higher vertical safety gates')
+
+
 def check_wreck_rejection():
     env,ctx,*_=fixture()
     required=env['_landingRequiredHardware']()
@@ -267,4 +357,6 @@ if __name__=='__main__':
     check_gate_reserves_weak_flare()
     check_complete_release_forecast()
     check_release_independent_physics()
+    check_release_flare()
+    check_lander2_path()
     check_wreck_rejection()

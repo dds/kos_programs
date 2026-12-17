@@ -93,7 +93,7 @@ def check_independent_guided_physics():
     coarse=env['landingPredictBrake'](pos,vel,stack,4113.1358,1.,target)
     assert coarse['VALID'] and (coarse['POSITION']-predicted['POSITION']).MAG<50
     lead=function_body((ROOT/'lib/landing_deorbit_lead.ks').read_text(),'landingDeorbitLeadPolicy')
-    assert 'stack,elevation,1,targetPosition)' in lead
+    assert 'stack,elevation,1,targetPosition,hullClearance)' in lead
     assert lead.index('LOCAL targetPosition')<lead.index('landingPredictBrake(')
     print('PASS: guided rotating-frame midpoint capture matches independent inertial RK4/mass/staging physics within120m; half-step convergence and target wiring are checked')
 

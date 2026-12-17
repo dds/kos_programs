@@ -180,6 +180,7 @@ GLOBAL FUNCTION landingTaggedReleaseTick {
     SET ctx["STAGE_ENGINE"] TO check["STAGE"].
     IF vesselLandingStageEvent(ctx,check["STAGE"]) {
         SET ctx["DISCARD_PENDING"] TO FALSE. SET ctx["DISCARD_TRIED"] TO TRUE.
+        SET ctx["TAGGED_RELEASED"] TO TRUE.
         mLog("STATS landing-release tag="+LANDING_RELEASE_DECOUPLER_TAG
             +" stage="+check["STAGE"]+" height="+_landingBurnHeight(ctx)
             +" hs="+ctx["H_SPEED"]+" vs="+ctx["V_SPEED"]).

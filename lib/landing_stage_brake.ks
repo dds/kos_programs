@@ -168,7 +168,40 @@ GLOBAL FUNCTION _landingStopEnvelope {
             ctx["MAX_ACC"],ctx["PLAN_ACC"],ctx["BRAKE_GRAV"],delay).
         SET envelope["V"] TO MAX(envelope["V"],handoff["V"]).
     }
+    // A released lander can enter COAST between burns. Arm the same
+    // terminal flare used by the predictor and BRAKING_BURN, including
+    // the alignment countdown. A higher vertical safety gate still wins.
+    IF LANDING_RELEASE_AFTER_BRAKE > 0 AND ctx["TAGGED_RELEASED"] AND horizontalSpeed <= APPROACH_HSPEED
+            AND LANDING_POWERED_LEAD > 0 AND LANDING_FLEXIBLE_SITE <= 0 {
+        SET envelope["V"] TO MAX(envelope["V"],TERMINAL_ALT).
+    }
     RETURN envelope.
+}
+
+// The nominal range ends at release speed. Project the remaining coast
+// onto the flight track so a sideways offset consumes some of that range.
+// This can only advance H ignition, by at most one configured bias.
+GLOBAL FUNCTION lmReleaseDriftLead {
+    PARAMETER height.
+    PARAMETER downSpeed.
+    PARAMETER hs.
+    PARAMETER activeAcc.
+    PARAMETER planAcc.
+    PARAMETER gravAcc.
+    PARAMETER nominal.
+    PARAMETER crossM.
+    IF hs <= APPROACH_HSPEED OR planAcc <= gravAcc OR activeAcc <= 1.5*planAcc
+            OR height <= TERMINAL_ALT OR gravAcc <= 0 { RETURN 0. }
+    LOCAL firstTime IS (hs-APPROACH_HSPEED)/activeAcc.
+    LOCAL fall IS MAX(0,height-TERMINAL_ALT-downSpeed*firstTime).
+    LOCAL coast IS (SQRT(downSpeed^2+2*gravAcc*fall)-downSpeed)/gravAcc.
+    // Approximate the flare tail by linear arrest and the first turn
+    // by half the maximum lateral deflection over the braking distance.
+    LOCAL drift IS APPROACH_HSPEED*(coast+APPROACH_HSPEED/(2*planAcc)).
+    LOCAL side IS MAX(0,crossM-nominal*TAN(15)/2).
+    LOCAL along IS SQRT(MAX(0,drift^2-side^2)).
+    LOCAL bias IS MAX(0,LANDING_BRAKE_UNDERSHOOT_BIAS).
+    RETURN MIN(bias,MAX(0,along-bias-BRAKE_MARGIN-MAX(0,LANDING_BRAKE_GATE_LEAD_DIST))).
 }
 
 // Keep enough height for an unpowered horizontal-arrest interval followed

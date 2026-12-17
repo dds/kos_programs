@@ -74,6 +74,7 @@ GLOBAL FUNCTION landingPredictBrake {
     PARAMETER elevation.
     PARAMETER stepSeconds IS 1.
     PARAMETER targetPosition IS V(0,0,0).
+    PARAMETER hullClearance IS -1.
     LOCAL failure IS LEXICON("VALID",FALSE,"REASON","prediction-budget").
     IF NOT stack["VALID"] { RETURN stack. }
     LOCAL omega IS landingRotationVector().
@@ -85,10 +86,31 @@ GLOBAL FUNCTION landingPredictBrake {
     LOCAL impulse IS 0.
     LOCAL pauseLeft IS 0.
     LOCAL iteration IS 0.
+    LOCAL taggedSite IS LANDING_RELEASE_AFTER_BRAKE > 0 AND LANDING_FLEXIBLE_SITE <= 0
+        AND targetPosition:MAG > 0 AND stack["STAGES"]:LENGTH > 1.
+    LOCAL checkPath IS taggedSite AND hullClearance >= 0 AND TERRAIN_VALIDATE.
+    LOCAL samples IS 0.
+    LOCAL minClear IS -1.
+    LOCAL flareHeight IS -1.
     LOCAL started IS TIME:SECONDS.
     UNTIL iteration >= 1024 OR elapsed >= 900 OR ABORT {
         LOCAL upVec IS pos:NORMALIZED.
         LOCAL height IS pos:MAG-SHIP:BODY:RADIUS-elevation.
+        // Already in the rotating surface frame. Include ignition, the
+        // unpowered arc and capture, using the full pre-release hull bound.
+        IF checkPath {
+            LOCAL ground IS SHIP:BODY:GEOPOSITIONOF(pos+SHIP:BODY:POSITION):TERRAINHEIGHT.
+            LOCAL clearance IS pos:MAG-SHIP:BODY:RADIUS-ground-hullClearance.
+            IF NOT (clearance >= MAX(0,TERRAIN_MIN_CLEARANCE) AND clearance < 1e30) {
+                SET failure["REASON"] TO "powered-terrain-clearance".
+                mLogWarn("STATS deorbit powered-terrain blocked t="+ROUND(elapsed,1)
+                    +" terrain="+ROUND(ground,1)+" clearance="+ROUND(clearance,1)).
+                RETURN failure.
+            }
+            IF samples = 0 OR clearance < minClear { SET minClear TO clearance. }
+            SET samples TO samples+1.
+            SET height TO MIN(height,clearance).
+        }
         LOCAL hs IS VXCL(upVec,vel):MAG.
         LOCAL vs IS VDOT(vel,upVec).
         LOCAL desiredVs IS -lmDescentSpeed(height,TOUCHDOWN_SPEED,UPRIGHT_ALT,HIGH_DESCENT_SPEED).
@@ -109,7 +131,7 @@ GLOBAL FUNCTION landingPredictBrake {
             RETURN LEXICON("VALID",TRUE,"REASON","brake-capture","POSITION",pos,
                 "VELOCITY",vel,"SECONDS",elapsed,"IMPULSE",impulse,"MASS",massNow,
                 "HEIGHT",height,"HS",hs,"VS",vs,"STEPS",iteration,"STAGES_USED",stageIndex+1,
-                "FUEL_LEFT",fuelLeft).
+                "FUEL_LEFT",fuelLeft,"PATH_SAMPLES",samples,"MIN_CLEAR",minClear,"FLARE_HEIGHT",flareHeight).
         }
         IF height <= MAX(1,UPRIGHT_ALT) { SET failure["REASON"] TO "uncaptured-at-surface". RETURN failure. }
         LOCAL maxAcc IS item["THRUST"]/massNow.
@@ -119,7 +141,14 @@ GLOBAL FUNCTION landingPredictBrake {
         }
         LOCAL step IS MAX(0.05,MIN(2,stepSeconds)).
         IF hs < APPROACH_HSPEED*2 { SET step TO MIN(step,0.25). }
-        LOCAL command IS _landingPredictionCommand(pos,vel,maxAcc,planAcc,elevation,targetPosition).
+        IF checkPath { SET step TO MIN(step,50/MAX(1,vel:MAG)). }
+        // Resolve transfer cutoff before integrating the long ballistic drift.
+        IF taggedSite AND stageIndex = 0 AND hs > APPROACH_HSPEED AND maxAcc > 0 {
+            SET step TO MIN(step,MIN(0.2,MAX(0.05,(hs-APPROACH_HSPEED)/maxAcc))).
+        }
+        LOCAL datum IS elevation.
+        IF checkPath { SET datum TO pos:MAG-SHIP:BODY:RADIUS-height. }
+        LOCAL command IS _landingPredictionCommand(pos,vel,maxAcc,planAcc,datum,targetPosition).
         LOCAL flow IS command:MAG*massNow/item["EXHAUST"].
         IF pauseLeft > 0 { SET command TO pos*0. SET flow TO 0. SET step TO MIN(step,pauseLeft). }
         IF flow > 0 { SET step TO MIN(step,fuelLeft/flow). }
@@ -132,7 +161,7 @@ GLOBAL FUNCTION landingPredictBrake {
         IF stageIndex = 0 AND stack["RESERVE_ACC"] > 0 {
             SET midpointPlan TO MIN(midpointAcc,stack["RESERVE_ACC"]).
         }
-        LOCAL midpointCommand IS _landingPredictionCommand(midpointPos,midpointVel,midpointAcc,midpointPlan,elevation,targetPosition).
+        LOCAL midpointCommand IS _landingPredictionCommand(midpointPos,midpointVel,midpointAcc,midpointPlan,datum,targetPosition).
         // The live controller holds a command between ticks. At a discrete
         // brake/coast boundary, midpoint reevaluation must not erase the
         // initial powered step (or integrate a position kick with no impulse).
@@ -142,6 +171,7 @@ GLOBAL FUNCTION landingPredictBrake {
         }
         SET command TO midpointCommand.
         IF pauseLeft > 0 { SET command TO pos*0. }
+        IF stageIndex > 0 AND flareHeight < 0 AND command:MAG > 0.001 { SET flareHeight TO height. }
         // Bound midpoint fuel use at the exact depletion event.
         LOCAL used IS MIN(fuelLeft,command:MAG*midpointMass/item["EXHAUST"]*step).
         IF step > 0 { SET command TO command*MIN(1,used/MAX(0.000000001,command:MAG*midpointMass/item["EXHAUST"]*step)). }

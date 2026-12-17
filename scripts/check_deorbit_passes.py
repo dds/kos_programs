@@ -201,7 +201,7 @@ def check_daylight_turn():
         node=NS(TIME=solved['UT'],DELTAV=NS(MAG=solved['DV']))
         assert lead['landingDeorbitLeadPolicy'](node,lat,lng)['REASON']=='approach-reserve'
         assert all(abs(t['NORMAL'])<=110 for t in trials)
-        assert 180<env['leadPolicy']['CAPTURE_DIST']<200
+        assert env['leadPolicy']['CAPTURE_DIST']<50,env['leadPolicy']
         lead['landingPredictBrake']=lambda *args:dict(VALID=True,STAGES_USED=1)
         assert lead['landingDeorbitLeadPolicy'](node,lat,lng)['REASON']=='unconfirmed-retained-stage'
         check=env['_targetDeorbitRejection']

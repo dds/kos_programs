@@ -289,6 +289,22 @@ weaker landing engines' flare height. Other profiles retain their existing
 policy unless explicitly enabled. Old saved numeric floors remain in force;
 review hardware before changing one with `cmd/landingstages`.
 
+On a fixed site with a tagged two-stage stack, the planner estimates drift
+between separation and the flare. The transfer engine can turn horizontal
+braking by up to 15° to leave velocity aimed toward the site. After release
+the lander aligns before reaching the higher of the vertical safety gate
+and `TERMINAL_ALT` (1,000 m). The actual attitude guard still controls thrust.
+
+With terrain validation enabled, the orbital forecast samples ground under
+the modeled descent from first ignition through approach entry. Each sample
+must clear the full hull by `TERRAIN_MIN_CLEARANCE` (100 m). This check
+cannot exclude obstacles between samples or predict steering errors.
+The detailed powered-lead log reports `pathSamples`, `minClearM` and
+`secondIgnitionM`. Compare the summary's `captureDistM` with the actual
+`brake-complete` target distance. Both describe approach entry, before
+final descent. A linked reboot in LAND_DEORBIT rechecks an unflown node
+against the updated forecast.
+
 Fixed landing waypoints remain fixed through setup and final terrain checks.
 An unsafe fixed site is rejected while still in orbit; a committed descent
 keeps useful guidance. Flexible economy-site searches retain terrain selection.

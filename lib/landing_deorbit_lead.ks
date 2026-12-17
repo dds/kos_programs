@@ -92,6 +92,11 @@ LOCAL FUNCTION _landingLeadGateAt {
     }
     LOCAL hGate IS MIN(envelope["H"],nominal)+BRAKE_MARGIN
         + MAX(0,LANDING_BRAKE_GATE_LEAD_DIST)+MAX(0,LANDING_BRAKE_UNDERSHOOT_BIAS).
+    IF LANDING_RELEASE_AFTER_BRAKE > 0 AND stack["STAGES"]:LENGTH > 1 AND stageDv >= sample["HS"] {
+        LOCAL side IS VXCL(hVel,VXCL(positionVec:NORMALIZED,targetVec-positionVec)):MAG.
+        SET hGate TO hGate+lmReleaseDriftLead(sample["HEIGHT"],sample["DOWN"],sample["HS"],
+            activeAcc,planAcc,gravAcc,MIN(envelope["H"],nominal),side).
+    }
     RETURN downrange <= hGate.
 }
 
@@ -171,7 +176,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         SET gate["V"] TO MAX(gate["V"],handoff["V"]).
     }
     LOCAL targetPosition IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
-    LOCAL forecast IS landingPredictBrake(lmGroundPositionAt(hi),lmGroundVelocityAt(hi),stack,elevation,1,targetPosition).
+    LOCAL forecast IS landingPredictBrake(lmGroundPositionAt(hi),lmGroundVelocityAt(hi),stack,elevation,1,targetPosition,hullClearance).
     IF NOT forecast["VALID"] { SET policy["REASON"] TO forecast["REASON"]. RETURN policy. }
     // Count only propellant still on the modeled landing engine at capture.
     // SHIP:DELTAV alone would credit fuel jettisoned with the transfer stage.
@@ -250,6 +255,8 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         + " lastThrust=" + ROUND(lastEngine["THRUST"],4)
         + " lastExhaust=" + ROUND(lastEngine["EXHAUST"],4)
         + " lastFuel=" + ROUND(lastEngine["FUEL"],6) + " lastDrop=" + ROUND(lastEngine["DROP"],6)
+        + " pathSamples=" + forecast["PATH_SAMPLES"] + " minClearM=" + ROUND(forecast["MIN_CLEAR"],1)
+        + " secondIgnitionM=" + ROUND(forecast["FLARE_HEIGHT"],1)
         + " modelSteps=" + forecast["STEPS"]
         + " model=variable-mass-controller capture=true".
     SET policy["DIAGNOSTIC"] TO diagnostic.
@@ -258,6 +265,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         + " rangeM=" + ROUND(rangeM,0) + " height=" + ROUND(ignition["HEIGHT"],0)
         + " captureDownfield=" + ROUND(captureError["DOWNFIELD"],0)
         + " captureCross=" + ROUND(captureError["CROSS"],0)
+        + " captureDistM=" + ROUND(captureError["DIST"],0)
         + " toleranceM=" + tolerance + " impulseDv=" + ROUND(forecast["IMPULSE"],1)
         + " hBiasM=" + MAX(0,LANDING_BRAKE_UNDERSHOOT_BIAS)).
     RETURN policy.
