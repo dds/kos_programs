@@ -1,10 +1,33 @@
 # Flight automation work
 
-Updated 2026-11-01. Keep this list current as scope changes. A source check
+Updated 2026-12-17. Keep this list current as scope changes. A source check
 passing is not native flight validation. Preserve mission safeguards and
 record remaining uncertainty before closing a task.
 
 ## Compact working handoff
+
+- Minmus return departure investigation(2026-12-17): new craft is
+  Espoir-Minmus-Lander3; saved log slug still Espoir-Minmus-Lander1_5810572.
+  boot003 atUT5811037..5811079:85km Kerbin parking/inc0.05, all initial
+  shortlist candidates lack a Minmus patch(CA~4064km). SOI recovery stops at
+  CA2830.9km, still outside Minmus SOI; all six Pe refinements immediately
+  stop no-patch. Final Pe=-0.001km is a missing-patch sentinel, not an impact
+  prediction or a tight15km tolerance failure. Do not widen Pe admission.
+  Liftoff5810571.728 has plannedUt0/inc0.0485883131623268. Read-only saved
+  overrides decode to that exact launch inclination, consistent with
+  prelaunch NOW's due-east override. Window prompt SPACE waits, N or L skips,
+  H holds,30s timeout waits. No evidence of a scheduled window being lost.
+  Operator reverted to launch: use minmus_contract_lander_return (display
+  Espoir—Minmus Polar, Two Sites and Return), start PRELAUNCH, choose WAIT.
+  Profile already sets BODY_ORBIT, low15km/polar90 arrival and later return;
+  no profile change needed. Pending native retry with scheduled plane window.
+  Queue: distinguish missing encounter from Pe-corridor errors; improve bounded
+  off-plane encounter recovery beyond the current6h seeds/coordinate search.
+  No flight/code/save modification; temporary SSH trust restored from existing
+  trusted steamdeck key. Logs:/tmp/ksp-deck-20261217T111524Z-fetch-d6nvv0uj/
+  logs/Espoir-Minmus-Lander1_5810572/boot_003_core.log and companion boot002
+  under /tmp/ksp-deck-20261217T111524Z-fetch-uq4qjeb6/. Save still had the new
+  Lander3 safely in684963m-SMA Kerbin orbit before operator reverted.
 
 - FJ4B configuration refresh(2026-11-01): restore the existing jet using the
   current airplaneMain/airplaneVehicleLibs hooks. Preserve5km/300m/s cruise,
