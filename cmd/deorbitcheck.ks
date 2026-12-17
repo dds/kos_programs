@@ -129,10 +129,17 @@ LOCAL FUNCTION _cmdDeorbitcheck {
         FOR hardware IN SHIP:PARTS {
             IF hardware:STAGE = STAGE:NUMBER-1 AND (hardware:HASMODULE("ModuleDecouple")
                     OR hardware:HASMODULE("ModuleProceduralFairing")) {
-                LOCAL slotInfo IS "STATS deorbit-check slot name=" + hardware:NAME
+                LOCAL slotInfo IS "STATS deorbit-check slot name=" + hardware:NAME + " uid=" + hardware:UID
                     + " tag=" + hardware:TAG + " decoupledIn=" + hardware:DECOUPLEDIN.
+                IF hardware:DECOUPLEDIN >= 0 { SET slotInfo TO slotInfo + " separatorUid=" + hardware:DECOUPLER:UID. }
                 IF hardware:ISTYPE("Separator") {
                     SET slotInfo TO slotInfo + " staged=" + hardware:STAGED + " spent=" + hardware:ISDECOUPLED.
+                }
+                IF hardware:HASMODULE("ModuleDecouple") {
+                    SET slotInfo TO slotInfo + " decoupleEvent=" + hardware:GETMODULE("ModuleDecouple"):HASEVENT("Decouple").
+                }
+                IF hardware:HASMODULE("ModuleJettison") {
+                    SET slotInfo TO slotInfo + " jettisonEvent=" + hardware:GETMODULE("ModuleJettison"):HASEVENT("Jettison").
                 }
                 report(slotInfo).
             }

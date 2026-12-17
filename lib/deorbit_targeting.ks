@@ -129,7 +129,8 @@ GLOBAL FUNCTION targetedDeorbitAt {
         IF NOT stackCheck["VALID"] {
             _targetDeorbitStackHint(stackCheck["REASON"]).
             mLogError("STATS deorbit result=hold reason=" + stackCheck["REASON"]
-                + " releaseTag=" + LANDING_RELEASE_DECOUPLER_TAG + " stage=" + STAGE:NUMBER).
+                + " releaseTag=" + LANDING_RELEASE_DECOUPLER_TAG + " stage=" + STAGE:NUMBER
+                + " targetLat=" + targetLat + " targetLng=" + targetLng).
             RETURN FALSE.
         }
     }

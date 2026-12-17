@@ -119,6 +119,21 @@ GLOBAL FUNCTION vesselLandingReleaseInfo {
     RETURN vesselLandingReleaseAudit(tagged["PART"]).
 }
 
+// Engine plates fire their bottom node and stay attached to the engine.
+// kOS STAGED reads module.staged, not the saved stagingEnabled switch.
+// Require a spent plate on this exact departing branch, with no live events.
+LOCAL FUNCTION _landingSpentPlate {
+    PARAMETER plate.
+    PARAMETER separator.
+    IF NOT plate:HASMODULE("ModuleDecouple")
+            OR NOT plate:ISTYPE("Separator") OR NOT plate:ISDECOUPLED
+            OR plate:DECOUPLEDIN <> separator:STAGE OR plate:DECOUPLER:UID <> separator:UID {
+        RETURN FALSE.
+    }
+    RETURN NOT plate:GETMODULE("ModuleDecouple"):HASEVENT("Decouple")
+        AND (NOT plate:HASMODULE("ModuleJettison") OR NOT plate:GETMODULE("ModuleJettison"):HASEVENT("Jettison")).
+}
+
 // The operator can audit an unlabelled candidate before assigning its tag.
 // Flight callers must still go through the unique role lookup above.
 GLOBAL FUNCTION vesselLandingReleaseAudit {
@@ -149,6 +164,7 @@ GLOBAL FUNCTION vesselLandingReleaseAudit {
         IF (part:HASMODULE("ModuleWheelBase") OR part:HASMODULE("ModuleLandingLeg"))
                 AND part:DECOUPLEDIN >= nextStage { RETURN result. }
         IF part:STAGE = nextStage {
+            LOCAL spentPlate IS part:HASMODULE("ModuleDynamicNodes") AND _landingSpentPlate(part,separator).
             FOR moduleName IN part:MODULES {
                 LOCAL allowed IS passive:CONTAINS(moduleName).
                 IF arrivals:CONTAINS(part:UID) AND (moduleName = "ModuleEngines" OR moduleName = "ModuleEnginesFX"
@@ -161,16 +177,16 @@ GLOBAL FUNCTION vesselLandingReleaseAudit {
                             AND NOT part:GETMODULE(moduleName):HASEVENT("Deploy") {
                         SET allowed TO TRUE.
                     }
-                    IF (moduleName = "ModuleDynamicNodes" OR moduleName = "ModuleDecouple"
-                            OR moduleName = "ModuleJettison") AND part:HASMODULE("ModuleDynamicNodes")
-                            AND part:ISTYPE("Separator") AND part:ISDECOUPLED AND NOT part:STAGED {
-                        SET allowed TO moduleName <> "ModuleJettison" OR NOT part:GETMODULE(moduleName):HASEVENT("Jettison").
+                    IF spentPlate AND (moduleName = "ModuleDynamicNodes" OR moduleName = "ModuleDecouple"
+                            OR moduleName = "ModuleJettison") {
+                        SET allowed TO TRUE.
                     }
                 }
                 IF part:UID = separator:UID AND (moduleName = "ModuleDecouple" OR moduleName = "ModuleAnchoredDecoupler"
                         OR moduleName = "ModuleToggleCrossfeed") { SET allowed TO TRUE. }
                 IF NOT allowed {
-                    SET result["REASON"] TO "unexpected-release-slot-module:"+moduleName. RETURN result.
+                    SET result["REASON"] TO "unexpected-release-slot-module:"+moduleName+" part="+part:NAME.
+                    RETURN result.
                 }
             }
         }

@@ -140,30 +140,45 @@ def check_handoff_and_shared_snapshot():
 
 
 def check_espoir_release_slot():
-    env,_,_,pair,*_=fixture()
+    env,ctx,_,pair,separator,events=fixture()
     for engine in pair:
         engine.MODULES.extend(['ModuleGimbal','FXModuleLookAtConstraint'])
     def accessory(name,modules):
-        part=NS(UID=name,TAG=name,STAGE=0,DECOUPLEDIN=0,MODULES=KList(modules),live=False)
+        part=NS(UID=name,NAME=name,TAG=name,STAGE=0,DECOUPLEDIN=0,DECOUPLER=separator,
+                MASS=0,RESOURCES=KList(),MODULES=KList(modules),live=None)
         part.HASMODULE=lambda module:module in modules
-        part.GETMODULE=lambda _:NS(HASEVENT=lambda _:part.live)
+        part.GETMODULE=lambda mod:NS(HASEVENT=lambda event:part.live==(mod,event))
         env['SHIP'].PARTS.ADD(part)
         return part
     fairing=accessory('main_fairing',['ModuleProceduralFairing'])
-    plate=accessory('plate',['ModuleDynamicNodes','ModuleDecouple','ModuleJettison'])
+    plate=accessory('EnginePlate5',['ModuleDynamicNodes','ModuleDecouple','KRnDModule','AYPart',
+                                    'ModulePartVariants','ModuleJettison','KOSNameTag'])
     plate.ISTYPE=lambda kind:kind=='Separator'
     plate.ISDECOUPLED=True
-    plate.STAGED=False
     audit=env['vesselLandingReleaseInfo']
-    assert audit()['OK'],audit()
-    for part,key,bad in [(fairing,'live',True),(fairing,'TAG','other'),(fairing,'DECOUPLEDIN',-1),
-                         (plate,'ISDECOUPLED',False),(plate,'STAGED',True),(plate,'DECOUPLEDIN',-1),
-                         (plate,'live',True)]:
+    # Boot 036. The bottom node has already fired, even if kOS still
+    # exposes the default module.staged flag on the attached plate.
+    for staged in (False,True):
+        plate.STAGED=staged
+        assert audit()['OK'] and env['landingBrakeStack']()['VALID'],audit()
+    for part,key,bad in [(fairing,'live',('ModuleProceduralFairing','Deploy')),
+                         (fairing,'TAG','other'),(fairing,'DECOUPLEDIN',-1),
+                         (plate,'ISDECOUPLED',False),(plate,'DECOUPLEDIN',-1),
+                         (plate,'DECOUPLER',NS(UID='other')), (plate,'ISTYPE',lambda _:False),
+                         (plate,'live',('ModuleDecouple','Decouple')),
+                         (plate,'live',('ModuleJettison','Jettison'))]:
         old=getattr(part,key)
         setattr(part,key,bad)
-        assert not audit()['OK'],(part.UID,key)
+        assert not audit()['OK'] and not env['landingBrakeStack']()['VALID'],(part.UID,key)
         setattr(part,key,old)
-    print('PASS: paired gimbals and inactive departing Espoir accessories pass, live or retained accessories block release')
+    env['landingStageDisposalTick'](ctx)
+    assert ctx['DISCARD_PENDING'] and not events
+    plate.live=('ModuleJettison','Jettison')
+    env['TIME'].SECONDS=.1
+    env['SHIP'].THRUST=0
+    env['landingStageDisposalTick'](ctx)
+    assert not ctx['DISCARD_PENDING'] and not events
+    print('PASS: Lander2 spent plate accepts either staged flag only behind the tagged separator. Active events also cancel a pending handoff')
 
 
 def check_refusals():

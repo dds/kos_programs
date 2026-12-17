@@ -10,12 +10,13 @@ record remaining uncertainty before closing a task.
   after 64 trials. Three good footprints failed policy, two dark and one
   with Kerbin below the horizon. The saved fixed site is 12.16655,-45.22197.
   Use `scripts/deck-diagnostics lander --craft Espoir-Minmus-Lander2` for
-  read-only persistent-save diagnostics. Boot 031 rejected a retained
-  28 m/s node with release-tag-unavailable. At UT 5830131 the unspent
-  stage-0 Decoupler.0 (UID 3201166149) still has a blank tag. Use
-  cmd/taglander at the stopped prompt, then cmd/deorbitretry only for
-  a verified unflown trial. Check the spent engine plate and deployed
-  fairing on the departing side with cmd/deorbitcheck.
+  read-only persistent-save diagnostics. Boot 032 removed the 28 m/s trial.
+  Boots 034–036 found the tagged stage-0 Decoupler.0 (UID 3201166149)
+  and rejected ModuleDynamicNodes on EnginePlate5 before the pass survey.
+  UT 5831349 still has the coordinates locked. The plate has already fired.
+  Its acceptance now requires the tagged parent separator, spent status
+  and inactive decouple and jettison events. Saved 30-part replay passed
+  assuming inactive events. Check live values with cmd/deorbitcheck.
   First descent now ranks light and radio before truncating the pass list,
   seeds a combined plane turn and deorbit a quarter orbit upstream and
   checks retained fuel. Both Espoir profiles allow 110 m/s normal. The
@@ -23,7 +24,7 @@ record remaining uncertainty before closing a task.
   use their own excursion reserves. Numerical replay with saved tank loads,
   assumed engine performance, circularized orbit, reconstructed ephemerides
   and level terrain finds about 93 m/s near UT 5901618 and approach within
-  200 m. Full uncached suite passed 115/115 in 59.72 s. One existing
+  200 m. Full uncached suite passed 115/115 in 53.65 s. One existing
   warning remains for the unused KSC_DEORBIT handler.
   NEXT verify native tags and slot, TR footprint, powered prediction,
   pre-burn revalidation and actual separation. No save or flight edits.
