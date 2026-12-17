@@ -470,13 +470,98 @@ GLOBAL FUNCTION transferRevalidateUnflown {
     RETURN solved.
 }
 
+// A patch can be live. Snapshot each Pe before changing the node again.
+LOCAL FUNCTION _departureTimingSample {
+    PARAMETER nd.
+    PARAMETER targetBody.
+    PARAMETER stopUt.
+    PARAMETER trialUt.
+    PARAMETER trialPro.
+    IF NOT _departurePeCanProbe(nd,stopUt) { RETURN 9e15. }
+    IF nd:TIME <> trialUt { SET nd:TIME TO trialUt. }
+    SET nd:PROGRADE TO trialPro.
+    WAIT 0.1.
+    IF NOT _departurePeCanProbe(nd,stopUt) OR _firstPatchBodyName(nd) <> targetBody:NAME {
+        RETURN 9e15.
+    }
+    LOCAL patch IS _getTargetPatch(nd,targetBody).
+    IF patch = 0 { RETURN 9e15. }
+    RETURN patch:PERIAPSIS.
+}
+
+// Only for fresh windows. At a grazing pass a small timing change can
+// lower the closest attainable Pe, but only if burn speed changes with it.
+LOCAL FUNCTION _fitLocalDepartureWindow {
+    PARAMETER nd.
+    PARAMETER targetBody.
+    PARAMETER targetPe.
+    LOCAL seedPro IS nd:PROGRADE.
+    LOCAL seedRad IS nd:RADIALOUT.
+    LOCAL seedNrm IS nd:NORMAL.
+    IF _refineLocalDeparturePe(nd,targetBody,targetPe) { RETURN TRUE. }
+    IF targetPe <= 0 OR _firstPatchBodyName(nd) <> targetBody:NAME { RETURN FALSE. }
+    LOCAL patch IS _getTargetPatch(nd,targetBody).
+    IF patch = 0 { RETURN FALSE. }
+    LOCAL startPe IS patch:PERIAPSIS.
+    IF startPe <= targetPe OR startPe-targetPe > targetBody:RADIUS { RETURN FALSE. }
+    LOCAL startUt IS nd:TIME.
+    LOCAL startPro IS nd:PROGRADE.
+    LOCAL spare IS MIN(2,TRANSFER_PE_REFINE_DV_CAP-SQRT((startPro-seedPro)^2
+        +(nd:RADIALOUT-seedRad)^2+(nd:NORMAL-seedNrm)^2)).
+    LOCAL stopUt IS MIN(TIME:SECONDS+20,startUt-180).
+    IF spare < 0.03 OR stopUt <= TIME:SECONDS OR NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+    FOR signUt IN LIST(-1,1) {
+        LOCAL lastPe IS startPe.
+        LOCAL lastPro IS startPro.
+        LOCAL drift IS 0.
+        LOCAL shiftSec IS 0.
+        UNTIL ABS(shiftSec) >= 60 OR NOT _departurePeCanProbe(nd,stopUt) {
+            SET shiftSec TO shiftSec + signUt*6.
+            LOCAL trialUt IS startUt+shiftSec.
+            LOCAL trialPro IS lastPro+drift.
+            LOCAL pe IS 9e15.
+            FOR passNum IN LIST(1,2,3,4) {
+                IF ABS(trialPro-startPro) > spare { SET pe TO 9e15. BREAK. }
+                SET pe TO _departureTimingSample(nd,targetBody,stopUt,trialUt,trialPro).
+                IF pe >= 9e15 { BREAK. }
+                IF ABS(pe-targetPe) <= TRANSFER_PE_TOL
+                        AND transferDepartureReady(nd,targetBody,targetPe,FALSE) {
+                    mLog("STATS departure-pe retime accepted=True shiftSec="+shiftSec
+                        +" progradeDelta="+(trialPro-startPro)+" PeKm="+ROUND(pe/1000,3)).
+                    RETURN TRUE.
+                }
+                IF passNum = 4 OR ABS(trialPro-startPro)+0.03 > spare { BREAK. }
+                // Fit the local Pe minimum from symmetric prograde probes.
+                LOCAL lo IS _departureTimingSample(nd,targetBody,stopUt,trialUt,trialPro-0.03).
+                LOCAL hi IS _departureTimingSample(nd,targetBody,stopUt,trialUt,trialPro+0.03).
+                LOCAL curvature IS lo+hi-2*pe.
+                IF lo >= 9e15 OR hi >= 9e15 OR curvature <= 0 { BREAK. }
+                LOCAL adjustment IS MAX(-0.15,MIN(0.15,0.015*(lo-hi)/curvature)).
+                IF ABS(adjustment) < 0.0004 { BREAK. }
+                SET trialPro TO trialPro+adjustment.
+            }
+            IF pe >= lastPe OR pe < targetPe { BREAK. }
+            SET drift TO trialPro-lastPro.
+            SET lastPro TO trialPro.
+            SET lastPe TO pe.
+        }
+    }
+    IF SHIP = KUNIVERSE:ACTIVEVESSEL AND HASNODE AND NEXTNODE = nd {
+        SET nd:TIME TO startUt.
+        SET nd:PROGRADE TO startPro.
+        WAIT 0.1.
+    }
+    mLog("STATS departure-pe retime accepted=False originalPeKm="+ROUND(startPe/1000,3)).
+    RETURN FALSE.
+}
+
 LOCAL FUNCTION _refineLocalDepartureCandidates {
     PARAMETER nd.
     PARAMETER targetBody.
     PARAMETER targetPe.
     PARAMETER scanTimes.
     PARAMETER seedDv.
-    IF _refineLocalDeparturePe(nd, targetBody, targetPe) { RETURN TRUE. }
+    IF _fitLocalDepartureWindow(nd, targetBody, targetPe) { RETURN TRUE. }
     LOCAL initialTime IS nd:TIME.
     LOCAL bestAxes IS LIST(nd:TIME, nd:PROGRADE, nd:NORMAL, nd:RADIALOUT).
     LOCAL bestError IS 9e15.
@@ -495,7 +580,7 @@ LOCAL FUNCTION _refineLocalDepartureCandidates {
             WAIT 0.1.
             mLog("STATS departure-pe alternate rank=" + rank
                 + " departT=" + ROUND(nd:TIME - TIME:SECONDS,1)).
-            IF _refineLocalDeparturePe(nd, targetBody, targetPe) { RETURN TRUE. }
+            IF _fitLocalDepartureWindow(nd, targetBody, targetPe) { RETURN TRUE. }
             SET patch TO _getTargetPatch(nd, targetBody).
             IF patch <> 0 {
                 LOCAL peError IS ABS(patch:PERIAPSIS - targetPe).

@@ -9,9 +9,11 @@ record remaining uncertainty before closing a task.
 - Espoir-Minmus-Lander7, 2026-12-17. Core logs under the launch name
   Espoir-Minmus-Lander1_5876000. Boot 003 at UT 5876527 rejected all
   seven XING attempts. Best restored Pe 21.961 km vs 15 ± 2 km.
-  Fresh positive-Pe planning now tests normal and radial steps separately
-  when combined refinement stalls. Twelve synthetic cases passed.
-  NEXT check native recoveryAxis, arrival Pe and departure cost after
+  Boot 004 rejected all seven again, best Pe 21.867 km with no useful
+  independent axis step. Fresh positive-Pe planning now also varies burn
+  time and prograde together. The saved-orbit replay reached 14.822 km
+  at -18 s for that window and 16.261 km at -42 s for the primary.
+  NEXT check native `departure-pe retime`, arrival Pe and departure cost after
   linked reboot. Stage 0 Decoupler.0 was untagged in the save. Check
   `lander_decoupler` before landing and use cmd/taglander at LANDING_REVIEW
   if still missing and the transfer stage remains attached.
