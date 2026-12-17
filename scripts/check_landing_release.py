@@ -69,6 +69,53 @@ def fixture(mass=2.90062952041626,retained=1.5,transfer_fuel=.875914480065912,la
     return env,ctx,active,pair,separator,events
 
 
+def check_tag_command():
+    from check_entry_landing import call
+    command=(ROOT/'cmd/taglander.ks').read_text()
+    orbit=(ROOT/'lib/landing_review.ks').read_text()
+    for fault in ('none','occupied','spent','duplicate','floor','legs','core','slot','abort','started',
+                  'throttle','policy','phase','missing-profile','misplaced-tag'):
+        env,_,_,pair,separator,events=fixture()
+        ship=env['SHIP']
+        ship.THRUST=0
+        ship.CONTROL.MAINTHROTTLE=1 if fault=='throttle' else 0
+        ship.STATUS='ORBITING'
+        ship.PERIAPSIS=15100
+        ship.ORBIT.HASNEXTPATCH=False
+        if fault=='duplicate':ship.PARTS.ADD(NS(**{**vars(separator),'UID':'second'}))
+        for p in ship.PARTS:
+            p.TAG=''
+            p.ISTYPE=lambda kind,p=p:kind=='Separator' and p.HASMODULE('ModuleDecouple')
+        ship.PARTSTAGGED=lambda tag:KList(p for p in ship.PARTS if p.TAG==tag)
+        state=dict(phase='LAND_DEORBIT',vehicle='Espoir',mission_id='minmus_lander')
+        if fault=='occupied':separator.TAG='other'
+        if fault=='spent':separator.ISDECOUPLED=True
+        if fault=='floor':env['LANDING_STAGE_LIMIT']=1
+        if fault=='legs':next(p for p in ship.PARTS if p.UID=='leg-0').DECOUPLEDIN=0
+        if fault=='core':env['CORE'].PART.DECOUPLEDIN=0
+        if fault=='slot':separator.MODULES.ADD('ModuleParachute')
+        if fault=='started':state['deorbit_burn_started']='true'
+        if fault=='policy':env['LANDING_RELEASE_AFTER_BRAKE']=0
+        if fault=='phase':state['phase']='LAND_ASSIST'
+        if fault=='misplaced-tag':pair[0].TAG='lander_decoupler'
+        env.update(stateGet=state.get,ABORT=fault=='abort',WARP=0,HASNODE=True,
+                   KUNIVERSE=NS(ACTIVEVESSEL=ship),getTarget=lambda:'Minmus',
+                   RUNPATH=lambda _:None,bootPreamble=lambda:None,bootLibLoadList=lambda _:None,
+                   bootLocalScriptPath=lambda path:'' if fault=='missing-profile' else path+'.ksm',
+                   bootMissionProfileId=lambda v,m:m,bootMissionProfileIntent=lambda v,m:None,
+                   applyMissionOverrides=lambda:None,landingReviewOrbitSafe=lambda:call(orbit,'landingReviewOrbitSafe',env))
+        before=[p.TAG for p in ship.PARTS]
+        call(command,'_cmdTaglander',env)
+        if fault=='none':
+            assert separator.TAG=='lander_decoupler' and env['vesselLandingPrepareRoles']()
+            assert env['landingBrakeStack']()['VALID']
+            call(command,'_cmdTaglander',env)
+            assert ship.PARTSTAGGED('lander_decoupler')==[separator]
+        else:assert [p.TAG for p in ship.PARTS]==before,fault
+        assert not events and env['HASNODE'] and all(not eng.IGNITION for eng in pair)
+    print('PASS: operator tag repair restores the serial stack with a retained node and refuses unsafe, ambiguous or occupied roles')
+
+
 def check_handoff_and_shared_snapshot():
     env,ctx,active,pair,separator,events=fixture()
     model=env['landingBrakeStack']()
@@ -198,6 +245,7 @@ def check_wreck_rejection():
 
 
 if __name__=='__main__':
+    check_tag_command()
     check_handoff_and_shared_snapshot()
     check_espoir_release_slot()
     check_refusals()

@@ -105,7 +105,7 @@ GLOBAL FUNCTION vesselLandingPrepareRoles {
         + " floor=" + vesselLandingStageFloor()
         + " returnStage=" + returnStage + " releaseStage=" + releaseStage
         + " returnTag=" + LANDING_RETURN_DECOUPLER_TAG
-        + " releaseTag=" + LANDING_RELEASE_DECOUPLER_TAG).
+        + " expectedReleaseTag=" + LANDING_RELEASE_DECOUPLER_TAG).
     RETURN info["VALID"].
 }
 
@@ -116,10 +116,15 @@ GLOBAL FUNCTION vesselLandingReleaseInfo {
     IF NOT landingRolePolicy["VALID"] { RETURN result. }
     LOCAL tagged IS _landingRoleSeparator(LANDING_RELEASE_DECOUPLER_TAG).
     IF NOT tagged["VALID"] OR tagged["PART"] = 0 { RETURN result. }
-    LOCAL separator IS tagged["PART"].
+    RETURN vesselLandingReleaseAudit(tagged["PART"]).
+}
+
+// The operator can audit an unlabelled candidate before assigning its tag.
+// Flight callers must still go through the unique role lookup above.
+GLOBAL FUNCTION vesselLandingReleaseAudit {
+    PARAMETER separator.
     LOCAL nextStage IS separator:STAGE.
-    SET result["STAGE"] TO nextStage.
-    SET result["REASON"] TO "release-boundary".
+    LOCAL result IS LEXICON("OK",FALSE,"REASON","release-boundary","STAGE",nextStage).
     IF separator:ISDECOUPLED OR NOT separator:STAGED OR nextStage < vesselLandingStageFloor()
             OR STAGE:NUMBER <> nextStage+1 OR CORE:PART:DECOUPLEDIN >= nextStage
             OR vesselLandingNextEngineStage() <> nextStage { RETURN result. }

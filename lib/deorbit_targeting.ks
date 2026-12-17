@@ -94,6 +94,15 @@ GLOBAL FUNCTION targetResolveDeorbitTarget {
     RETURN result.
 }
 
+LOCAL FUNCTION _targetDeorbitStackHint {
+    PARAMETER reason.
+    IF reason = "release-tag-unavailable" {
+        mLogError("No usable transfer separator tagged " + LANDING_RELEASE_DECOUPLER_TAG
+            + ". To tag a unique safe separator in parking orbit, run RUNPATH("
+            + CHAR(34) + "0:/cmd/taglander.ks" + CHAR(34) + ").").
+    }
+}
+
 GLOBAL FUNCTION targetedDeorbitAt {
     PARAMETER targetLat.
     PARAMETER targetLng.
@@ -118,6 +127,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
         }
         LOCAL stackCheck IS landingBrakeStack().
         IF NOT stackCheck["VALID"] {
+            _targetDeorbitStackHint(stackCheck["REASON"]).
             mLogError("STATS deorbit result=hold reason=" + stackCheck["REASON"]
                 + " releaseTag=" + LANDING_RELEASE_DECOUPLER_TAG + " stage=" + STAGE:NUMBER).
             RETURN FALSE.
@@ -471,6 +481,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
         LOCAL leadPolicy IS landingDeorbitLeadPolicy(probeNode,targetLat,targetLng).
         REMOVE probeNode.
         IF NOT leadPolicy["VALID"] {
+            _targetDeorbitStackHint(leadPolicy["REASON"]).
             mLogWarn("STATS deorbit result=hold reason=powered-lead-" + leadPolicy["REASON"]).
             RETURN FALSE.
         }
@@ -818,6 +829,7 @@ GLOBAL FUNCTION landingDeorbitNodeAccepted {
     IF ABORT OR NOT HASNODE { RETURN FALSE. }
     LOCAL leadPolicy IS landingDeorbitLeadPolicy(nd,targetLat,targetLng).
     IF NOT leadPolicy["VALID"] {
+        _targetDeorbitStackHint(leadPolicy["REASON"]).
         mLogWarn("STATS deorbit retained-node geometryReason=powered-lead-" + leadPolicy["REASON"]).
         RETURN FALSE.
     }

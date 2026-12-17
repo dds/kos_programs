@@ -14,13 +14,15 @@ LOCAL FUNCTION _cmdDeorbitcheck {
     bootPreamble().
     bootLibLoad("landing_deorbit").
     bootLibLoad("deorbit_targeting").
-    LOCAL profilePath IS "1:/missions/" + stateGet("vehicle", "")
-        + "/" + stateGet("mission_id", "") + ".ks".
-    IF NOT EXISTS(profilePath) {
+    LOCAL vehicle IS stateGet("vehicle","").
+    LOCAL mid IS stateGet("mission_id","").
+    LOCAL profilePath IS bootLocalScriptPath("missions/"+vehicle+"/"+bootMissionProfileId(vehicle,mid)).
+    IF profilePath = "" {
         PRINT "Cached mission profile missing; cannot report the active landing policy.".
         RETURN.
     }
     RUNPATH(profilePath).
+    bootMissionProfileIntent(vehicle,mid).
     applyMissionOverrides().
 
     // Compilation/loading can outlast a link window. Recheck before I/O.

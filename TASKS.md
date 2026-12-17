@@ -10,9 +10,12 @@ record remaining uncertainty before closing a task.
   after 64 trials. Three good footprints failed policy, two dark and one
   with Kerbin below the horizon. The saved fixed site is 12.16655,-45.22197.
   Use `scripts/deck-diagnostics lander --craft Espoir-Minmus-Lander2` for
-  read-only persistent-save diagnostics. At UT 5828631 the unspent stage-0
-  Decoupler.0 still needs the lander_decoupler tag. Check the spent engine
-  plate and deployed fairing on the departing side with cmd/deorbitcheck.
+  read-only persistent-save diagnostics. Boot 031 rejected a retained
+  28 m/s node with release-tag-unavailable. At UT 5830131 the unspent
+  stage-0 Decoupler.0 (UID 3201166149) still has a blank tag. Use
+  cmd/taglander at the stopped prompt, then cmd/deorbitretry only for
+  a verified unflown trial. Check the spent engine plate and deployed
+  fairing on the departing side with cmd/deorbitcheck.
   First descent now ranks light and radio before truncating the pass list,
   seeds a combined plane turn and deorbit a quarter orbit upstream and
   checks retained fuel. Both Espoir profiles allow 110 m/s normal. The

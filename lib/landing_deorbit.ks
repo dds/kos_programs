@@ -122,8 +122,9 @@ LOCAL FUNCTION _resumeExistingLandingDeorbitNode {
         SET targetLat TO landingTarget["LAT"].
         SET targetLng TO landingTarget["LNG"].
         IF NOT landingDeorbitNodeAccepted(nd, landingTarget["LAT"], landingTarget["LNG"]) {
-            mLogError("Retained deorbit node fails current geometry/terrain/fuel limits; node preserved. Use cmd/deorbitretry to replan the saved target.").
-            PRINT "Run RUNPATH('0:/cmd/deorbitretry.ks'). then REBOOT. to replan without selecting a different site.".
+            mLogError("Retained node failed validation. Fix the reported issue first. Node preserved.").
+            PRINT "Only if NEXTNODE is the unflown deorbit to discard, replan the saved site with".
+            PRINT "RUNPATH(" + CHAR(34) + "0:/cmd/deorbitretry.ks" + CHAR(34) + "). then REBOOT.".
             yieldToPrompt(). RETURN TRUE.
         }
     }

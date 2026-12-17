@@ -302,9 +302,18 @@ has to pass the full light, radio, terrain and powered approach checks.
 
 Before the first descent, tag the transfer-to-lander separator
 `lander_decoupler`. Check `STATS landing roles` for `reason=tagged` and the
-expected `releaseStage`. An attached transfer stage with a missing tag
-blocks the search. `RUNPATH("0:/cmd/deorbitcheck.ks").` reports the stack
-and next slot at a stopped prompt with an archive link.
+expected `releaseStage`. A value of -1 means no release part was found.
+An attached transfer stage with a missing tag blocks the search.
+
+For a missing tag in flight, stop at the `LANDING_REVIEW` or `LAND_DEORBIT`
+prompt in stable parking orbit, at 1x with Abort off and throttle zero.
+Run `RUNPATH("0:/cmd/taglander.ks").` to label a single untagged, live
+separator in the next stage after the landing hardware audit passes.
+This command preserves the node and waypoint. It never stages.
+If the next node is a confirmed unflown deorbit trial you want to discard,
+run `RUNPATH("0:/cmd/deorbitretry.ks").` before `REBOOT.` to replan.
+`RUNPATH("0:/cmd/deorbitcheck.ks").` reports the stack and next slot
+at a stopped prompt with an archive link.
 
 The planner reserves 700 m/s at approach entry for `minmus_lander` and
 900 m/s for `minmus_contract_lander_return`. An explicit surface relaunch
