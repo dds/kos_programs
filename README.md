@@ -3447,7 +3447,12 @@ Both are thin wrappers over `cmd/goto.ks`; pass a lexicon to override `pe`,
   high-transfer orbits. The full local scan horizon is evaluated, and safe
   broad direct encounters rank by departure dV during seed selection.
   The chosen local departure is then refined toward `CAPTURE_PE` using all
-  three burn axes, with no forced arrival plane. The final predicted Pe must
+  three burn axes, with no forced arrival plane. If the combined correction
+  stalls outside tolerance on a new positive-Pe transfer, the planner also
+  tries normal and radial corrections separately at the same departure time.
+  The solve log identifies the last successful fallback in `recoveryAxis`.
+  Saved-node polishing and deliberate impact targeting keep their original
+  searches. The final predicted Pe must
   be positive and within `TRANSFER_PE_TOL` (default 2 km) of the request;
   otherwise planning fails without burning. The refinement aims within
   500 m and limits the vector change from the seed to

@@ -6,6 +6,16 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Minmus-Lander7, 2026-12-17. Core logs under the launch name
+  Espoir-Minmus-Lander1_5876000. Boot 003 at UT 5876527 rejected all
+  seven XING attempts. Best restored Pe 21.961 km vs 15 ± 2 km.
+  Fresh positive-Pe planning now tests normal and radial steps separately
+  when combined refinement stalls. Twelve synthetic cases passed.
+  NEXT check native recoveryAxis, arrival Pe and departure cost after
+  linked reboot. Stage 0 Decoupler.0 was untagged in the save. Check
+  `lander_decoupler` before landing and use cmd/taglander at LANDING_REVIEW
+  if still missing and the transfer stage remains attached.
+
 - Espoir-Minmus-Lander2, 2026-12-17. Boot 028 ended at UT 5826740.9
   after 64 trials. Three good footprints failed policy, two dark and one
   with Kerbin below the horizon. The saved fixed site is 12.16655,-45.22197.

@@ -297,6 +297,7 @@ LOCAL FUNCTION _refineLocalDeparturePe {
     // near a close pass, reversing the apparent Pe slope. Refine the probe
     // at the SAME restored node before abandoning this departure window.
     LOCAL probeDv IS 0.1.
+    LOCAL recoveryAxis IS "none".
     LOCAL status IS "iteration-limit".
     UNTIL iteration >= 24 {
         IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
@@ -333,39 +334,65 @@ LOCAL FUNCTION _refineLocalDeparturePe {
             IF probeDv <= 0.00010001 { SET status TO "flat-gradient". BREAK. }
             SET probeDv TO MAX(0.0001,probeDv/10).
         } ELSE {
-            LOCAL stepPro IS err * gradients[0] / grad2.
-            LOCAL stepRad IS err * gradients[1] / grad2.
-            LOCAL stepNrm IS err * gradients[2] / grad2.
-            LOCAL stepSize IS SQRT(stepPro^2 + stepRad^2 + stepNrm^2).
-            LOCAL scale IS MIN(1, 20 / MAX(0.000001, stepSize)).
-            LOCAL improved IS FALSE.
-            FOR fraction IN LIST(1, 0.5, 0.25, 0.125, 0.0625, 0.03125) {
-                SET nd:PROGRADE TO basePro + stepPro * scale * fraction.
-                SET nd:RADIALOUT TO baseRad + stepRad * scale * fraction.
-                SET nd:NORMAL TO baseNrm + stepNrm * scale * fraction.
-                LOCAL change IS SQRT((nd:PROGRADE - seedPro)^2
-                    + (nd:RADIALOUT - seedRad)^2 + (nd:NORMAL - seedNrm)^2).
-                // Keep the WHOLE correction inside its budget ball. Merely
-                // shrinking the next step can stall at the boundary even when
-                // a useful change in direction remains within the same budget.
-                IF change > refineCap {
-                    LOCAL budgetScale IS refineCap / change.
-                    SET nd:PROGRADE TO seedPro + (nd:PROGRADE - seedPro) * budgetScale.
-                    SET nd:RADIALOUT TO seedRad + (nd:RADIALOUT - seedRad) * budgetScale.
-                    SET nd:NORMAL TO seedNrm + (nd:NORMAL - seedNrm) * budgetScale.
+            // Near the bottom of a close pass, prograde can dominate the
+            // gradient even though changing timing alone cannot lower Pe.
+            // After the combined line search stalls, try the two transverse
+            // components independently. Keep saved-node and impact budgets
+            // on their original search, and avoid chasing tiny noisy gains.
+            LOCAL steps IS LIST(LIST("combined",err*gradients[0]/grad2,
+                err*gradients[1]/grad2,err*gradients[2]/grad2)).
+            IF stopUt < 0 AND NOT impact AND probeDv <= 0.010001 AND ABS(err) > TRANSFER_PE_TOL {
+                LOCAL axes IS LIST(2,1).
+                IF ABS(gradients[1]) > ABS(gradients[2]) { SET axes TO LIST(1,2). }
+                FOR axisIndex IN axes {
+                    IF ABS(gradients[axisIndex]) >= 0.001 {
+                        LOCAL delta IS err/gradients[axisIndex].
+                        IF axisIndex = 2 { steps:ADD(LIST("NORMAL",0,0,delta)). }
+                        ELSE { steps:ADD(LIST("RADIALOUT",0,delta,0)). }
+                    }
                 }
-                WAIT 0.1.
-                IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
-                SET change TO SQRT((nd:PROGRADE - seedPro)^2
-                    + (nd:RADIALOUT - seedRad)^2 + (nd:NORMAL - seedNrm)^2).
-                IF change <= refineCap + 0.001 {
-                    LOCAL trial IS _getTargetPatch(nd, targetBody).
-                    IF trial <> 0 AND _firstPatchBodyName(nd) = targetBody:NAME {
-                        IF ABS(trial:PERIAPSIS - targetPe) < ABS(err) {
-                            SET improved TO TRUE. BREAK.
+            }
+            LOCAL improved IS FALSE.
+            FOR step_ IN steps {
+                LOCAL stepPro IS step_[1].
+                LOCAL stepRad IS step_[2].
+                LOCAL stepNrm IS step_[3].
+                LOCAL fractions IS LIST(1,0.5,0.25).
+                IF step_[0] = "combined" { SET fractions TO LIST(1,0.5,0.25,0.125,0.0625,0.03125). }
+                LOCAL stepSize IS SQRT(stepPro^2 + stepRad^2 + stepNrm^2).
+                LOCAL scale IS MIN(1, 20 / MAX(0.000001, stepSize)).
+                FOR fraction IN fractions {
+                    SET nd:PROGRADE TO basePro + stepPro * scale * fraction.
+                    SET nd:RADIALOUT TO baseRad + stepRad * scale * fraction.
+                    SET nd:NORMAL TO baseNrm + stepNrm * scale * fraction.
+                    LOCAL change IS SQRT((nd:PROGRADE - seedPro)^2
+                        + (nd:RADIALOUT - seedRad)^2 + (nd:NORMAL - seedNrm)^2).
+                    // Keep the WHOLE correction inside its budget ball. Merely
+                    // shrinking the next step can stall at the boundary even when
+                    // a useful change in direction remains within the same budget.
+                    IF change > refineCap {
+                        LOCAL budgetScale IS refineCap / change.
+                        SET nd:PROGRADE TO seedPro + (nd:PROGRADE - seedPro) * budgetScale.
+                        SET nd:RADIALOUT TO seedRad + (nd:RADIALOUT - seedRad) * budgetScale.
+                        SET nd:NORMAL TO seedNrm + (nd:NORMAL - seedNrm) * budgetScale.
+                    }
+                    WAIT 0.1.
+                    IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+                    SET change TO SQRT((nd:PROGRADE - seedPro)^2
+                        + (nd:RADIALOUT - seedRad)^2 + (nd:NORMAL - seedNrm)^2).
+                    IF change <= refineCap + 0.001 {
+                        LOCAL trial IS _getTargetPatch(nd, targetBody).
+                        IF trial <> 0 AND _firstPatchBodyName(nd) = targetBody:NAME {
+                            LOCAL miss IS ABS(trial:PERIAPSIS - targetPe).
+                            IF miss < ABS(err) AND (step_[0] = "combined"
+                                    OR miss <= ABS(err)*0.75 OR miss <= TRANSFER_PE_TOL) {
+                                IF step_[0] <> "combined" { SET recoveryAxis TO step_[0]. }
+                                SET improved TO TRUE. BREAK.
+                            }
                         }
                     }
                 }
+                IF improved { BREAK. }
             }
             IF NOT improved {
                 SET nd:PROGRADE TO basePro.
@@ -382,6 +409,7 @@ LOCAL FUNCTION _refineLocalDeparturePe {
     IF finalPatch <> 0 { SET finalPe TO finalPatch:PERIAPSIS. }
     LOCAL accepted IS transferDepartureReady(nd, targetBody, targetPe, FALSE).
     mLog("STATS departure-pe solve status=" + status + " accepted=" + accepted
+        + " recoveryAxis=" + recoveryAxis
         + " iterations=" + iteration + " probeDv=" + probeDv + " PeKm=" + ROUND(finalPe / 1000,3)
         + " targetPeKm=" + ROUND(targetPe / 1000,3)
         + " vectorChange=" + ROUND(SQRT((nd:PROGRADE - seedPro)^2

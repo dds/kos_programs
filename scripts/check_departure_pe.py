@@ -160,6 +160,33 @@ def check_minmus_close_pass_probe():
     print('PASS: independent Minmus hyperbola proves reversed0.1m/s slope near25km; adaptive source solves9 far-to15km encounters across all3 axes plus false-flat probe, preserving2km gate/100m/s ball and24-iteration limit')
 
 
+def check_minmus_transverse_miss():
+    # Lander7 boot 003 stalled near 21.873 / 25.465 / 41.017 km.
+    # Construct two-dimensional impact parameters with those prograde
+    # minima. The derivatives and v-infinity are synthetic, not telemetry.
+    a=1.7658e9/95**2
+    for floor in (21873,25465,41017):
+        b=math.sqrt((60000+floor)**2+2*a*(60000+floor))
+        for axis in ('NORMAL','RADIALOUT'):
+            for sign in (-1,1):
+                def response(node):
+                    along=3e6*(node.PROGRADE-917.409)
+                    side=b+sign*1200*getattr(node,axis)
+                    return math.sqrt(a*a+along*along+side*side)-a-60000
+                env,nd,target=fixture(response,first='Minmus')
+                target.NAME='Minmus';target.RADIUS=60000
+                nd.PROGRADE=917.383
+                assert env['_refineLocalDeparturePe'](nd,target,15000),(floor,axis,sign,response(nd))
+                assert abs(response(nd)-15000)<=2000
+                assert 0<-sign*getattr(nd,axis)<35 and nd.TIME==1000
+                # An inadequate correction budget still rejects the pass.
+                nd.PROGRADE=917.383;nd.NORMAL=nd.RADIALOUT=0
+                env['TRANSFER_PE_REFINE_DV_CAP']=1
+                assert not env['_refineLocalDeparturePe'](nd,target,15000)
+                assert math.hypot(nd.PROGRADE-917.383,nd.NORMAL,nd.RADIALOUT)<=1.000001
+    print('PASS: independent normal and radial corrections solve 12 synthetic Minmus near misses at the original departure time and reject insufficient budgets')
+
+
 def check_plan_gate():
     for pe, first, accepted in ((2200000, 'Mun', False), (15000, 'Mun', True),
                                 (13000, 'Mun', True), (17000, 'Mun', True),
@@ -186,4 +213,5 @@ if __name__ == '__main__':
     check_refinement()
     check_alternate_windows()
     check_minmus_close_pass_probe()
+    check_minmus_transverse_miss()
     check_plan_gate()
