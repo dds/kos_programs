@@ -106,7 +106,8 @@ def _mission_state(text):
                 raise ValueError('invalid kOS state entry')
             state[key['value']] = value.get('value')
     return {key: val for key, val in state.items() if isinstance(val, (str, int, float))
-            and (key in ('vehicle', 'vessel_name', 'mission_id', 'mission_name', 'phase', 'target', 'lib_band', 'launch_time')
+            and (key in ('vehicle', 'vessel_name', 'mission_id', 'mission_name', 'phase', 'target', 'lib_band', 'launch_time',
+                         'last_burn_report', 'last_burn_handoff')
                  or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_')))}
 
 

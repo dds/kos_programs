@@ -17,8 +17,6 @@ GLOBAL CAPTURE_INC IS -1.
 GLOBAL CAPTURE_LAN IS -1.
 GLOBAL CAPTURE_AOP IS -1.
 GLOBAL CAPTURE_DIR IS "".
-GLOBAL MCC_AEROBRAKE_SAFE_PE_MIN IS 20000.
-GLOBAL MCC_AEROBRAKE_SAFE_PE_MAX IS -1.
 // Shared setup/runtime return budget defaults live in return_mcc_config.
 
 
@@ -87,16 +85,6 @@ LOCAL FUNCTION _mccReturnHold {
     yieldToPrompt().
 }
 
-LOCAL FUNCTION _mccReturnBudget {
-    LOCAL available IS SHIP:DELTAV:VACUUM.
-    IF NOT (available >= 0 AND available < 1e30
-            AND MCC_RETURN_RESERVE_DV >= 0 AND MCC_RETURN_RESERVE_DV < 1e30
-            AND ABS(MCC_RETURN_DV_CAP) < 1e30) { RETURN 0. }
-    LOCAL budget IS MAX(0,available-MCC_RETURN_RESERVE_DV).
-    IF MCC_RETURN_DV_CAP >= 0 { SET budget TO MIN(budget,MCC_RETURN_DV_CAP). }
-    RETURN budget.
-}
-
 LOCAL FUNCTION _mccReturnApoapsisCoast {
     PARAMETER target.
     PARAMETER targetPe.
@@ -161,7 +149,7 @@ LOCAL FUNCTION _mccReturn {
         IF SHIP:ALTITUDE <= target:ATM:HEIGHT OR ETA:PERIAPSIS < 600 {
             _mccReturnHold("too-late-for-return-correction"). RETURN.
         }
-        LOCAL cap IS _mccReturnBudget().
+        LOCAL cap IS returnMccBudget().
         IF cap <= 0 { _mccReturnHold("fuel-reserve"). RETURN. }
         UNTIL NOT HASNODE { REMOVE NEXTNODE. WAIT 0.1. }
         LOCAL nd IS NODE(TIME:SECONDS + 120, 0, 0, 0).
@@ -176,7 +164,16 @@ LOCAL FUNCTION _mccReturn {
             + " activeDv=" + ROUND(STAGE:DELTAV:VACUUM,1)
             + " totalDv=" + ROUND(SHIP:DELTAV:VACUUM,1)
             + " stageFloor=" + BURN_STAGE_LIMIT).
-        newtonTarget(nd, target, "PE", targetPe, LEX("DV_CAP", cap, "TOL", 250)).
+        // When the target is itself the entry floor, a symmetric Newton
+        // tolerance could converge below it. Keep the whole solve inside.
+        LOCAL lower IS _mccAerobrakeSafePeMin(target,targetPe).
+        LOCAL upper IS _mccAerobrakeSafePeMax(target,targetPe).
+        LOCAL tolerance IS MIN(250,(upper-lower)/2).
+        LOCAL aimPe IS targetPe.
+        IF targetPe >= lower AND targetPe <= upper {
+            SET aimPe TO MAX(lower+tolerance,MIN(upper-tolerance,targetPe)).
+        }
+        newtonTarget(nd, target, "PE", aimPe, LEX("DV_CAP", cap, "TOL", MAX(1,tolerance))).
         WAIT 0.1.
         LOCAL planned IS _getTargetPatch(nd, target).
         LOCAL peOk IS _mccAerobrakePatchSafe(planned, target, targetPe).

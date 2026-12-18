@@ -77,7 +77,7 @@ GLOBAL FUNCTION dependencyLibs {
         "return_setup", LIST("aerobrake_config", "return_mcc_config"),
         "return_mcc_config", LIST(),
         "return_escape", LIST("maneuver", "escape_handoff"),
-        "escape_handoff", LIST("maneuver"),
+        "escape_handoff", LIST("maneuver", "return_mcc_config"),
         "return_direct", LIST(),
         "relay_constellation", LIST("maneuver", "maneuver_plan", "orbit", "coast_wait", "relay_release"),
         "relay_release", LIST("relay_hardware", "thrust_cutoff"),

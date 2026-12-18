@@ -8,6 +8,7 @@ LOCAL FUNCTION _cmdEscapeRecover {
     RUNPATH("1:/lib/boot_lib").
     bootPreamble().
     bootLibLoad("maneuver").
+    bootLibLoad("return_mcc_config").
     // These libraries contain definitions only. Refresh them explicitly so
     // a manual command can recover an old loaded ESCAPE band without a
     // reboot; apply the selected profile after their config defaults.
@@ -26,7 +27,7 @@ LOCAL FUNCTION _cmdEscapeRecover {
     LOCAL accepted IS returnEscapeRecover(SEQUENCE).
     SET phaseShouldYield TO priorYield OR phaseShouldYield.
     IF NOT accepted {
-        PRINT "Escape recovery refused: require this mission's stopped ESCAPE residual <=1m/s and1%, a safe actual parent orbit, COAST then SHAPE/MCC, Abort clear and idle controls.".
+        PRINT "Escape recovery refused. Check the preceding ESCAPE hold reason.".
         PRINT "Only the original burn tail can be removed automatically; any different node is preserved.".
         PRINT "Saved phase="+stateGet("phase","")+" burnPhase="+stateGet("burn_phase","")
             +" residual="+stateGetNum("burn_abort_residual",-1)+" abort="+ABORT.
@@ -49,6 +50,7 @@ LOCAL FUNCTION _cmdEscapeRecover {
             OR stateGet("reload_next_phase","") <> "COAST" OR stateGet("reload_next_band","") <> nextBand {
         PRINT "Escape accepted but phase checkpoint failed; retry this command. No burn started.". RETURN.
     }
-    PRINT "Achieved escape accepted; original cutoff report retained. REBOOT. to coast and run the scheduled correction.".
+    PRINT "Escape accepted. Original cutoff report retained. Run REBOOT. for COAST.".
+    IF SEQUENCE:CONTAINS("MCC") { PRINT "MCC plans from the live orbit after SOI entry.". }
 }
 _cmdEscapeRecover().

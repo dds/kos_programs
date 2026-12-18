@@ -882,10 +882,15 @@ atmospheric-entry bands. Pull while linked and reboot to recover an existing
 eligible CAPTURE/SHAPE hold; retain the old node for ownership validation.
 
 ESCAPE has a separate achieved-trajectory handoff when its sequence continues
-through COAST to SHAPE or MCC. A normal stopped residual may be at most1m/s
-and1% of the planned burn. SHAPE routes require a bound actual parent orbit
-above the terrain/atmosphere floor and inside its SOI; MCC routes additionally
-retain the original configured return-Pe corridor. The original node prediction
+through COAST to SHAPE or MCC. A normal stopped residual may be at most 1 m/s
+and 1% of the planned burn. SHAPE routes require a bound actual parent orbit
+above the terrain/atmosphere floor and inside its SOI. A generated Kerbin
+return with an explicit MCC corridor can also recover a shallow atmospheric
+pass above the corridor. The forecast must leave over 600 seconds to Pe
+after SOI entry, with at least twice the estimated apoapsis trim available
+after the MCC reserve and cap. COAST owns the SOI alarm. MCC plans a node
+only after Kerbin SOI entry and verifies the flown Pe against the original
+limits before advancing. The original node prediction
 cannot prove the escape; [kOS raw orbit patches](https://ksp-kos.github.io/KOS/structures/orbits/orbit.html#orbit-hasnextpatch)
 describe the trajectory without planned maneuver changes. Cutoff faults, foreign nodes, missing correction phases
 and unsafe trajectories hold without planning another departure. A receipt

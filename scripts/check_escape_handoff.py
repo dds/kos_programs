@@ -18,6 +18,8 @@ COMMAND=(ROOT/'cmd/escaperecover.ks').read_text().replace('RUNPATH("1:/lib/boot_
 COMMAND=COMMAND.replace('RUNPATH("0:/lib/escape_handoff.ks").','fixture_refresh().')
 COMMAND=COMMAND.replace('RUNPATH("0:/lib/return_escape.ks").','fixture_refresh().')
 STATE=(ROOT/'lib/state.ks').read_text()
+BUDGET=(ROOT/'lib/return_mcc_config.ks').read_text()
+MCC=(ROOT/'lib/maneuver_mcc.ks').read_text()
 
 
 def fixture(mode='SHAPE'):
@@ -150,6 +152,66 @@ def check_mcc_corridor_and_immediate_failure_hold():
     print('PASS: atmospheric-return MCC keeps its original52–54km corridor; actual ESCAPE failure either reconciles the safe achieved orbit or holds its tail after exactly one plan/burn, without a26m/s retry')
 
 
+def check_lander2_shallow_return():
+    from check_codebase import function_body
+    from check_minmus_kolniya import execute
+    for case in ('minmus','kerbin','no-node','no-time','low-fuel','cap','too-deep',
+                 'missed-entry','other-target','wrong-route','already-entering','invalid-soi'):
+        env,ship,state,node,events,_,patch,parent=fixture('MCC')
+        ship.BODY.NAME=state['burn_body']=Text('Minmus')
+        state.update(mission_id=Text('kerbin_return'),burn_mission_id=Text('kerbin_return'),
+            launch_time=5954811,burn_launch_time=5954811,burn_node_time=5956273.37034273,
+            burn_start_time=5956251.9467,burn_abort_time=5956296.7148,
+            burn_dv=161.711753,burn_abort_residual=.210716466,
+            last_burn_report=Text('STATS last-burn phase=ESCAPE body=Minmus ut=5956296.01 '
+                'plannedDv=161.711753 thrustDv=162.134445 impulseCap=163.329 residual=0.210716466 '
+                'residualLimit=0.05 reason=live-vector-passed-target cutoffFault=residual-outside-tolerance '
+                'shutdownAttempted=False thrustStopped=True'))
+        env.update(ESCAPE_PE=52000,CAPTURE_PE=52000,MCC_AEROBRAKE_SAFE_PE_MIN=52000,
+            MCC_AEROBRAKE_SAFE_PE_MAX=53000,MCC_RETURN_RESERVE_DV=50,MCC_RETURN_DV_CAP=150,
+            SQRT=math.sqrt,returnMccBudget=lambda:invoke(BUDGET,'returnMccBudget',env))
+        env['xferSeq'].insert(3,Text('AEROBRAKE'))
+        env['TIME'].SECONDS=5956407
+        node.TIME=state['burn_node_time'];node.DELTAV.MAG=.210716466
+        ship.ORBIT.NEXTPATCHETA=9287
+        ship.ORBIT.ECCENTRICITY=3.2133
+        patch.PERIAPSIS=58036.969;patch.APOAPSIS=46638992;patch.ECCENTRICITY=.972522
+        patch.ETA=NS(PERIAPSIS=200000)
+        if case in ('kerbin','already-entering'):
+            ship.ORBIT=patch;env['BODY']=ship.BODY=parent;ship.ALTITUDE=46e6
+        if case=='already-entering':ship.ALTITUDE=69000
+        if case=='no-node':env['HASNODE']=False;env['ALLNODES'].clear()
+        if case=='no-time':patch.ETA.PERIAPSIS=ship.ORBIT.NEXTPATCHETA+599
+        if case=='invalid-soi':ship.ORBIT.NEXTPATCHETA=math.nan
+        if case=='low-fuel':ship.DELTAV.VACUUM=50.1
+        if case=='cap':env['MCC_RETURN_DV_CAP']=0
+        if case=='too-deep':patch.PERIAPSIS=48000
+        if case=='missed-entry':patch.PERIAPSIS=70000
+        if case=='other-target':env['CAPTURE_PE']=30000
+        if case=='wrong-route':env['xferSeq'].remove('MCC')
+        before=copy.deepcopy(state)
+        env['phaseEscape']()
+        if case not in ('minmus','kerbin','no-node'):
+            assert events[-1]=='hold' and state==before and env['HASNODE'],case
+            continue
+        assert events[-1]=='advance' and not env['HASNODE'] and 'burn_pending' not in state
+        assert state['last_burn_report']==before['last_burn_report']
+        # Actual COAST calls the SOI owner, then MCC must still acquire Pe.
+        env.update(missionTargetBody=lambda:parent,enterSolarCoast=lambda *_:None,
+            waitForSOI=lambda target:events.append(('wait',target.NAME)))
+        invoke(orbit.CAPTURE,'phaseCoast',env)
+        assert events[-2:]==[('wait','Kerbin'),'advance']
+        env.update(target=parent,targetPe=52000,patch=patch,
+            _mccAerobrakeSafePeMin=lambda *_:52000,_mccAerobrakeSafePeMax=lambda *_:53000)
+        owner=function_body(MCC,'_mccReturn')
+        execute(owner[owner.index('LOCAL lower IS'):owner.index('newtonTarget(')],env)
+        assert env['aimPe']==52250 and env['tolerance']==250
+        for pe,ok in ((58036.969,False),(51999,False),(52250,True)):
+            patch.PERIAPSIS=pe
+            assert invoke(MCC,'_mccAerobrakePatchSafe',env,patch,parent,52000)==ok
+    print('PASS: Lander2 0.210716466m/s residual hands 58.037km Pe to COAST/MCC before or after SOI, without accepting it for entry')
+
+
 def check_receipt_reboot_command_and_band():
     class PowerLoss(Exception):pass
     for where in ('before-remove','after-remove','mid-markers'):
@@ -189,7 +251,7 @@ def check_receipt_reboot_command_and_band():
     assert state==before and env['HASNODE'] and events==['refresh','refresh']
     assert not command_entrypoint_errors((ROOT/'cmd/escaperecover.ks').read_text())
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
-    assert 'escape_handoff' in closure(phases['escape'],deps)
+    assert {'escape_handoff','return_mcc_config'} <= closure(phases['escape'],deps)
     assert not {'orbit_shape','arrival_bplane','landing_main'}&closure(phases['escape'],deps)
     print('PASS: receipt survives three cleanup power-loss points; actual archive command checkpoints COAST without burning, and ESCAPE retains a small independent recovery provider')
 
@@ -212,5 +274,6 @@ if __name__=='__main__':
     check_recorded_cutoff_and_later_soi()
     check_fault_and_ownership_matrix()
     check_mcc_corridor_and_immediate_failure_hold()
+    check_lander2_shallow_return()
     check_receipt_reboot_command_and_band()
     check_completed_receipt_cannot_block_new_mission()

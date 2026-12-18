@@ -12,6 +12,7 @@ import check_landing_guidance as ks
 from check_deorbit_geometry import Vec
 
 ROOT = Path(__file__).resolve().parents[1]
+BUDGET = (ROOT/'lib/return_mcc_config.ks').read_text()
 MCC = (ROOT / 'lib/maneuver_mcc.ks').read_text()
 AERO = (ROOT / 'lib/aerobrake.ks').read_text()
 TARGETING = (ROOT / 'lib/maneuver_targeting.ks').read_text()
@@ -23,7 +24,7 @@ ks.SOURCES+='\n'+PLAN+'\n'+RECOVERY+'\n'+REPAIR
 
 def check_gates():
     from check_minmus_kolniya import execute
-    budget = body(MCC, '_mccReturnBudget')
+    budget = body(BUDGET, 'returnMccBudget')
     for cap,fuel,expected in [(150,480,150),(150,180,130),(150,51,1),(150,50,0),(150,0,0),
                               (-1,813.434,763.434),(-1,180,130),(-1,50,0),(-1,49,0),(0,480,0),
                               (-1,math.nan,0),(-1,math.inf,0),(math.nan,480,0),(math.inf,480,0)]:
@@ -82,10 +83,10 @@ def check_low_fuel_override():
         env['settle']=lambda:None
         return env,state,settings,writes
     env,state,settings,writes=fixture();before=state.copy()
-    assert execute(body(MCC,'_mccReturnBudget'),dict(env,**settings))==0
+    assert execute(body(BUDGET,'returnMccBudget'),dict(env,**settings))==0
     execute(code,env)
     assert len(writes)==1 and state==before and env['WARP']==0
-    assert execute(body(MCC,'_mccReturnBudget'),dict(env,**settings))==10.7
+    assert execute(body(BUDGET,'returnMccBudget'),dict(env,**settings))==10.7
     assert all(settings[key]==52000 for key in ('CAPTURE_PE','REENTRY_PE','AEROBRAKE_PE'))
     assert settings['MCC_AEROBRAKE_SAFE_PE_MIN']==52000
     assert settings['MCC_AEROBRAKE_SAFE_PE_MAX']==52250

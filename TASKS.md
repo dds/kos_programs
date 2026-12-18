@@ -55,7 +55,11 @@ record remaining uncertainty before closing a task.
   053 repeated both Goo requests. Observed EC 52/410, later 269/410 at DONE.
   Verify once-per-visit requests, 30 s spacing and Minmus 80% threshold
   in flight. Operator chose cmd/home.ks for a 52 km assisted test entry
-  despite missing shield and chutes. Verify ascent, escape, MCC and entry.
+  despite missing shield and chutes. Ascent reached 14.9 × 15.2 km.
+  Boot 060 stopped the 161.712 m/s escape at a 0.211 m/s residual.
+  Actual Kerbin Pe 58,036.969 m exceeded the target by 6 km. Replay now
+  accepts the stopped burn for COAST. Check live SOI alarm, post-transition
+  MCC node and measured 52–53 km Pe before assisted entry.
   For recovery, test a retained protected core with chutes and power before
   extending the precision landing platform to Kerbin, Ike and Duna.
 

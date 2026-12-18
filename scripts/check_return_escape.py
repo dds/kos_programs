@@ -96,7 +96,7 @@ def check_acceptance_and_pipeline():
     clean=mask(function_body(SOURCE,'_polishReturnEscapePe'))
     assert not re.search(r'\b(?:ADD|REMOVE|STAGE|LOCK|UNLOCK|REBOOT)\b',clean)
     mcc=function_body((ROOT/'lib/maneuver_mcc.ks').read_text(),'_mccReturn')
-    assert 'newtonTarget(nd, target, "PE", targetPe' in mcc
+    assert 'newtonTarget(nd, target, "PE", aimPe' in mcc
     assert '_mccAerobrakePatchSafe(SHIP:ORBIT, target, targetPe)' in mcc
     print('PASS: refinement precedes final validation without executing/removing the node; original entry/fuel guards and actual-orbit return MCC remain')
 

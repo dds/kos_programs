@@ -10,6 +10,7 @@ from check_surface_return import defaults, emit_profile, read_settings, expressi
 COMMAND=(ROOT/'cmd/kerbinrecover.ks').read_text()
 SETUP=(ROOT/'lib/return_setup.ks').read_text()
 MCC=(ROOT/'lib/maneuver_mcc.ks').read_text()
+BUDGET=(ROOT/'lib/return_mcc_config.ks').read_text()
 
 
 class Lex(dict):
@@ -138,7 +139,7 @@ def check_large_recovery_budget_and_staging():
     assert abs(required-441.0067697)<1e-6
     budget_env=dict(MCC_RETURN_DV_CAP=-1,MCC_RETURN_RESERVE_DV=50,
                     SHIP=NS(DELTAV=NS(VACUUM=813.434265136719)))
-    budget=lambda:execute(function_body(MCC,'_mccReturnBudget'),budget_env)
+    budget=lambda:execute(function_body(BUDGET,'returnMccBudget'),budget_env)
     assert 150<required<budget() and required>159.506530761719
     budget_env['SHIP'].DELTAV.VACUUM-=required
     assert abs(budget()-(813.434265136719-required-50))<1e-7
