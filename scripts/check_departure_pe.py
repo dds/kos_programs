@@ -55,7 +55,7 @@ def fixture(response, cap=100, first='Mun'):
     env['findArrivalPatch']=lambda *_:{'patch':patch,'entryUt':nd.TIME+20000}
     for name in ('transferCorrectionFollows','transferImpactTargetEnabled','transferDepartureAim',
                  'transferDepartureReady', '_departurePeCanProbe', '_refineLocalDeparturePe',
-                 '_departureTimingSample', '_fitLocalDepartureWindow', '_refineLocalDepartureCandidates'):
+                 '_departureTimingSample', '_fitDepartureNormal', '_fitLocalDepartureWindow', '_refineLocalDepartureCandidates'):
         env[name] = lambda *args, name=name: ks.call(name, env, *args)
     return env, nd, target
 

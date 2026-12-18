@@ -3514,10 +3514,13 @@ Both are thin wrappers over `cmd/goto.ks`; pass a lexicon to override `pe`,
   The solve log identifies the last successful fallback in `recoveryAxis`.
   If the direct encounter is still high by at most one target radius, fresh
   XING planning can shift departure up to 60 seconds either way in 6-second
-  steps. It refits prograde speed at each step within the remaining vector
-  budget (up to 2 m/s extra). Each window gets up to 20 seconds of this
-  search while leaving at least 120 seconds until departure. Look for
-  `STATS departure-pe retime` and the final `transfer departure-check`.
+  steps. It refits prograde speed at each step by up to 2 m/s within the
+  remaining vector budget. If the best retimed pass improves Pe but still
+  comes in high, up to five more trials adjust normal and prograde together
+  to turn the transfer while keeping the predicted departure speed fixed.
+  Both searches share a 20-second window and leave at least 120 seconds
+  until departure. Look for `STATS departure-pe retime` or
+  `STATS departure-pe turn` and the final `transfer departure-check`.
   Saved-node polishing and deliberate impact targeting keep their original
   searches. The final predicted Pe must
   be positive and within `TRANSFER_PE_TOL` (default 2 km) of the request;

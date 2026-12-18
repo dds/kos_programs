@@ -489,6 +489,64 @@ LOCAL FUNCTION _departureTimingSample {
     RETURN patch:PERIAPSIS.
 }
 
+// At a retimed closest pass, turn the departure velocity while holding
+// its magnitude fixed. Adding normal alone also changes transfer energy
+// and can move the tangential miss much faster than the cross-track miss.
+LOCAL FUNCTION _fitDepartureNormal {
+    PARAMETER nd.
+    PARAMETER targetBody.
+    PARAMETER targetPe.
+    PARAMETER stopUt.
+    PARAMETER seed.
+    PARAMETER best.
+    IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+    LOCAL baseNormal IS nd:NORMAL.
+    LOCAL remaining IS TRANSFER_PE_REFINE_DV_CAP-SQRT((best[1]-seed[0])^2
+        +(baseNormal-seed[1])^2+(nd:RADIALOUT-seed[2])^2).
+    IF remaining < 1 { RETURN FALSE. }
+    // Query just before the trial epoch with the node at that epoch or
+    // later so VELOCITYAT cannot return the post-impulse velocity.
+    SET nd:TIME TO best[0].
+    WAIT 0.1.
+    IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+    LOCAL speedAlong IS VELOCITYAT(SHIP,best[0]-0.1):ORBIT:MAG+best[1].
+    IF NOT (speedAlong > 0 AND speedAlong < 1e30) { RETURN FALSE. }
+    LOCAL step IS MIN(10,remaining/2).
+    LOCAL lastDelta IS 0.
+    LOCAL lastPe IS best[2].
+    LOCAL trialDelta IS step.
+    FOR attempt IN LIST(1,2,3,4,5) {
+        IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+        LOCAL trialNormal IS baseNormal+trialDelta.
+        LOCAL along2 IS speedAlong^2+baseNormal^2-trialNormal^2.
+        IF along2 <= 0 { BREAK. }
+        LOCAL trialPro IS best[1]+SQRT(along2)-speedAlong.
+        LOCAL change IS SQRT((trialPro-seed[0])^2+(trialNormal-seed[1])^2
+            +(nd:RADIALOUT-seed[2])^2).
+        IF NOT (change <= TRANSFER_PE_REFINE_DV_CAP) { BREAK. }
+        SET nd:NORMAL TO trialNormal.
+        LOCAL pe IS _departureTimingSample(nd,targetBody,stopUt,best[0],trialPro).
+        IF pe < 9e15 AND ABS(pe-targetPe) <= TRANSFER_PE_TOL
+                AND transferDepartureReady(nd,targetBody,targetPe,FALSE) {
+            mLog("STATS departure-pe turn accepted=True nodeUt="+nd:TIME
+                +" normal="+ROUND(nd:NORMAL,3)+" vectorChange="+ROUND(change,3)
+                +" dv="+ROUND(nd:DELTAV:MAG,3)+" PeKm="+ROUND(pe/1000,3)).
+            RETURN TRUE.
+        }
+        IF attempt = 1 AND (pe >= 9e15 OR ABS(pe-lastPe) < 1) {
+            SET trialDelta TO -step.
+        } ELSE {
+            IF pe >= 9e15 OR ABS(pe-lastPe) < 1 { BREAK. }
+            LOCAL proposed IS trialDelta+(targetPe-pe)*(trialDelta-lastDelta)/(pe-lastPe).
+            SET lastDelta TO trialDelta.
+            SET lastPe TO pe.
+            SET trialDelta TO MAX(-remaining*0.99,MIN(remaining*0.99,proposed)).
+            IF ABS(trialDelta-lastDelta) < 0.0001 { BREAK. }
+        }
+    }
+    RETURN FALSE.
+}
+
 // Only for fresh windows. At a grazing pass a small timing change can
 // lower the closest attainable Pe, but only if burn speed changes with it.
 LOCAL FUNCTION _fitLocalDepartureWindow {
@@ -506,10 +564,12 @@ LOCAL FUNCTION _fitLocalDepartureWindow {
     IF startPe <= targetPe OR startPe-targetPe > targetBody:RADIUS { RETURN FALSE. }
     LOCAL startUt IS nd:TIME.
     LOCAL startPro IS nd:PROGRADE.
+    LOCAL startNormal IS nd:NORMAL.
     LOCAL spare IS MIN(2,TRANSFER_PE_REFINE_DV_CAP-SQRT((startPro-seedPro)^2
         +(nd:RADIALOUT-seedRad)^2+(nd:NORMAL-seedNrm)^2)).
     LOCAL stopUt IS MIN(TIME:SECONDS+20,startUt-180).
     IF spare < 0.03 OR stopUt <= TIME:SECONDS OR NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+    LOCAL best IS LIST(startUt,startPro,startPe).
     FOR signUt IN LIST(-1,1) {
         LOCAL lastPe IS startPe.
         LOCAL lastPro IS startPro.
@@ -524,6 +584,7 @@ LOCAL FUNCTION _fitLocalDepartureWindow {
                 IF ABS(trialPro-startPro) > spare { SET pe TO 9e15. BREAK. }
                 SET pe TO _departureTimingSample(nd,targetBody,stopUt,trialUt,trialPro).
                 IF pe >= 9e15 { BREAK. }
+                IF pe > targetPe AND pe < best[2] { SET best TO LIST(trialUt,trialPro,pe). }
                 IF ABS(pe-targetPe) <= TRANSFER_PE_TOL
                         AND transferDepartureReady(nd,targetBody,targetPe,FALSE) {
                     mLog("STATS departure-pe retime accepted=True shiftSec="+shiftSec
@@ -546,9 +607,14 @@ LOCAL FUNCTION _fitLocalDepartureWindow {
             SET lastPe TO pe.
         }
     }
+    IF best[2] < startPe
+            AND _fitDepartureNormal(nd,targetBody,targetPe,stopUt,LIST(seedPro,seedNrm,seedRad),best) {
+        RETURN TRUE.
+    }
     IF SHIP = KUNIVERSE:ACTIVEVESSEL AND HASNODE AND NEXTNODE = nd {
         SET nd:TIME TO startUt.
         SET nd:PROGRADE TO startPro.
+        SET nd:NORMAL TO startNormal.
         WAIT 0.1.
     }
     mLog("STATS departure-pe retime accepted=False originalPeKm="+ROUND(startPe/1000,3)).

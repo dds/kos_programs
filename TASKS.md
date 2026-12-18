@@ -1,10 +1,18 @@
 # Flight automation work
 
-Updated 2026-12-17. Keep this list current as scope changes. A source check
+Updated 2026-12-18. Keep this list current as scope changes. A source check
 passing is not native flight validation. Preserve mission safeguards and
 record remaining uncertainty before closing a task.
 
 ## Compact working handoff
+
+- Espoir-Minmus-Lander-B1, 2026-12-18. Espoir-Minmus-Lander-B_5972917
+  boot 003 rejected all seven XING attempts, best Pe 59.310 km vs 15 ± 2 km.
+  Fresh planning now tries a turn at constant departure speed after retiming.
+  Saved-orbit replay reached 15.350 km at 919.935 m/s for the primary.
+  NEXT verify native `STATS departure-pe turn` and final departure check after
+  linked reboot. Stage 1 Decoupler.0 was untagged. Check `lander_decoupler`
+  at LANDING_REVIEW before landing. Keep stage 0 heat shield and chute.
 
 - Espoir-Minmus-Lander7, 2026-12-17. Core logs under the launch name
   Espoir-Minmus-Lander1_5876000. Boot 003 at UT 5876527 rejected all

@@ -1,4 +1,4 @@
-"""Replay Espoir-Minmus-Lander7 boot 004 with two-body patches and the kOS solver."""
+"""Replay Espoir Minmus Lander7 and B1 transfers with two-body patches and the kOS solver."""
 from math import atan2, cos, pi, radians, sin, sqrt
 from types import SimpleNamespace as NS
 
@@ -33,16 +33,22 @@ def unit(x):
     return x/sqrt(x @ x)
 
 
-PARKING = basis(6.00021088, 79.723949, 337.81494743)
+# Saved parking orbit axes, semimajor axis, eccentricity, mean anomaly and epoch.
+PARKING = (basis(6.00021088, 79.723949, 337.81494743), 684952.441916,
+           7.31180628e-5, 1.61536387352737, 5877465.64809552)
+B1 = (basis(6.0000817057, 79.773157766, 159.236269664), 684953.11055365,
+      4.74759027793e-5, 5.89305319565708, 5973789.80332285)
 MINMUS = basis(6, 78, 38)
 
 
-def encounter(node):
-    # Saved Kerbin elements at UT 5877465.648. Apply the instantaneous
-    # node, then propagate both conics to incoming Minmus SOI crossing.
-    sma = 684952.441916
-    mean = 1.61536387352737+sqrt(KERBIN_MU/sma**3)*(node.TIME-5877465.64809552)
-    p, v = state(PARKING, sma, 7.31180628e-5, mean)
+def parking_state(ut, elements):
+    axes, sma, ecc, mean, epoch = elements
+    return state(axes, sma, ecc, mean+sqrt(KERBIN_MU/sma**3)*(ut-epoch))
+
+
+def encounter(node, elements=PARKING):
+    # Apply the instantaneous node, then propagate both conics to incoming Minmus SOI crossing.
+    p, v = parking_state(node.TIME, elements)
     normal, forward = unit(np.cross(p, v)), unit(v)
     v += node.PROGRADE*forward+node.NORMAL*normal+node.RADIALOUT*np.cross(forward, normal)
     r, h = sqrt(p @ p), np.cross(p, v)
@@ -70,7 +76,7 @@ def encounter(node):
     return None
 
 
-def live_window(response):
+def live_window(response, elements=PARKING):
     env, node, target = fixture(response, first='Minmus')
     target.NAME, target.RADIUS = 'Minmus', 60000
     ship = env['SHIP']
@@ -80,6 +86,11 @@ def live_window(response):
                KUNIVERSE=NS(ACTIVEVESSEL=ship),
                stateGet=lambda key, default: 'XING' if key == 'phase' else default)
     clock = env['TIME']
+    def velocity_at(ship, ut):
+        assert ut < node.TIME
+        _, v = parking_state(ut, elements)
+        return NS(ORBIT=NS(MAG=sqrt(v @ v)))
+    env['VELOCITYAT'] = velocity_at
     env['fixture_wait'] = lambda dt: setattr(clock, 'SECONDS', clock.SECONDS+dt)
     return env, node, target
 
@@ -101,6 +112,62 @@ def check_replay():
         assert 0 < ut-node.TIME <= 60 and abs(node.PROGRADE-917.395) < 1
         assert env['transferDepartureReady'](node, target, 15000)
         print(f'PASS: UT {ut} shift {node.TIME-ut:+g}s predicts {encounter(node)/1000:.3f} km Minmus Pe')
+
+
+def check_b1():
+    # B1 boot 003. Include the rejected primary and later windows after a reboot.
+    sma = B1[1]
+    dv = sqrt(KERBIN_MU*(2/sma-2/(sma+47e6)))-sqrt(KERBIN_MU/sma)
+    syn = 2*pi/(sqrt(KERBIN_MU/sma**3)-sqrt(KERBIN_MU/47e6**3))
+    for ut in (5973943.5, 5973959.6, 5973959.6+syn, 5973959.6+11*syn):
+        env, node, target = live_window(lambda n: encounter(n, B1), B1)
+        env['TIME'].SECONDS = ut-540
+        node.TIME, node.PROGRADE = ut, dv
+        turn = env['_fitDepartureNormal']
+        before = []
+        def record(*args):
+            before.append(args[-1][2])
+            return turn(*args)
+        env['_fitDepartureNormal'] = record
+        assert env['_refineLocalDepartureCandidates'](node, target, 15000, [], dv)
+        assert len(before) == 1 and before[0] > 17000
+        assert 0 < abs(ut-node.TIME) <= 60 and abs(node.NORMAL) > 1
+        assert (node.PROGRADE-dv)**2+node.NORMAL**2+node.RADIALOUT**2 <= 100**2
+        pe = encounter(node, B1)
+        assert 13000 <= pe <= 17000 and node.DELTAV.MAG < dv+5
+        assert env['transferDepartureReady'](node, target, 15000)
+        print(f'PASS: B1 UT {ut:.1f} turn from Pe {before[0]/1000:.3f} to {pe/1000:.3f} km at {node.DELTAV.MAG:.3f} m/s')
+
+
+def check_turn_limits():
+    for case in ('reverse', 'cap', 'wrong', 'lost', 'abort', 'deadline'):
+        def response(n):
+            if case == 'lost' and n.NORMAL != 1:
+                return None
+            return 30000-50*abs(n.TIME-1000)+500*(n.NORMAL-1)
+        env, node, target = live_window(response)
+        node.NORMAL, node.RADIALOUT = 1, -2
+        env['_refineLocalDeparturePe'] = lambda *_: False
+        cap = env['TRANSFER_PE_REFINE_DV_CAP'] = 5 if case == 'cap' else 100
+        if case == 'wrong':
+            env['_firstPatchBodyName'] = lambda n: 'Mun' if n.NORMAL != 1 else 'Minmus'
+        turns = []
+        def wait(dt):
+            if node.NORMAL != 1:
+                turns.append(node.NORMAL)
+                assert (node.NORMAL-1)**2+(node.PROGRADE-860)**2 <= cap**2
+                if case == 'abort':
+                    env['ABORT'] = True
+                if case == 'deadline':
+                    env['TIME'].SECONDS = 20
+        env['fixture_wait'] = wait
+        assert env['_fitLocalDepartureWindow'](node, target, 15000) == (case == 'reverse'), case
+        assert 1 <= len(turns) <= 5
+        if case == 'reverse':
+            assert node.NORMAL < 0 and response(node) == 15000
+        else:
+            assert (node.TIME, node.PROGRADE, node.NORMAL, node.RADIALOUT) == (1000, 860, 1, -2)
+    print('PASS: negative normal turn and rollback on cap, wrong body, lost patch, abort and timeout')
 
 
 def check_limits():
@@ -128,4 +195,6 @@ def check_limits():
 
 if __name__ == '__main__':
     check_replay()
+    check_b1()
+    check_turn_limits()
     check_limits()
