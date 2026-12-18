@@ -16,6 +16,7 @@ GLOBAL COAST_WARP_50D_LIMIT IS 1080000.
 GLOBAL COAST_WARP_MAX_RATE IS 6.
 GLOBAL COAST_HEALTH_CHECK IS 1.
 GLOBAL PHASES_HAS_SOLAR IS FALSE.
+GLOBAL DONE_SOLAR_ALIGN IS 1.
 
 GLOBAL phaseShouldYield IS FALSE.
 GLOBAL launchSeq IS LIST().
@@ -469,6 +470,6 @@ GLOBAL FUNCTION phaseDone {
     // On-station ships hold their best solar attitude through
     // DONE (cached axis makes this a quick aim, not a search).
     // PHASE DONE = solar brings the lib along at DONE boots.
-    IF PHASES_HAS_SOLAR { orientForSolar(). }
+    IF PHASES_HAS_SOLAR AND DONE_SOLAR_ALIGN > 0 { orientForSolar(). }
     yieldToPrompt().
 }

@@ -14,6 +14,7 @@ GLOBAL LAUNCH_PLANE_MODE IS "".
 GLOBAL LAUNCH_RDV_ASCENT_TIME IS 300.
 GLOBAL LAUNCH_RDV_LEAD IS 30.
 GLOBAL LAUNCH_RDV_MAX_WINDOWS IS 16.
+GLOBAL LAUNCH_RDV_EQUATORIAL_TOL IS 0.
 GLOBAL PRELAUNCH_TRANSFER_LEAD IS 900.
 GLOBAL PRELAUNCH_TRANSFER_PHASE_TOL IS 8.
 GLOBAL RENDEZVOUS_TARGET IS "".
@@ -295,10 +296,14 @@ LOCAL FUNCTION _vesselNamed {
     PARAMETER nm.
     LOCAL vs IS LIST().
     LIST TARGETS IN vs.
+    LOCAL found IS 0.
     FOR tv IN vs {
-        IF tv:NAME = nm { RETURN tv. }
+        IF tv:NAME = nm AND tv <> SHIP {
+            IF found <> 0 { RETURN 0. }
+            SET found TO tv.
+        }
     }
-    RETURN 0.
+    RETURN found.
 }
 
 LOCAL FUNCTION _norm180 {
@@ -567,13 +572,18 @@ LOCAL FUNCTION _prelaunchToVessel {
     LOCAL ves IS _vesselNamed(rdvName).
     IF NOT ves:ISTYPE("Vessel") {
         mLogError("PRELAUNCH: rendezvous target '" + rdvName
-            + "' not found — holding.").
+            + "' missing or ambiguous — holding.").
         yieldToPrompt().
         RETURN.
     }
     IF ves:BODY:NAME <> SHIP:BODY:NAME {
         mLogError("PRELAUNCH: target orbits " + ves:BODY:NAME
             + ", not " + SHIP:BODY:NAME + " — holding.").
+        yieldToPrompt().
+        RETURN.
+    }
+    IF ves:STATUS <> "ORBITING" OR ves:ORBIT:HASNEXTPATCH OR NOT (ves:ORBIT:PERIOD > 0 AND ves:ORBIT:PERIOD < 1e30) {
+        mLogError("PRELAUNCH: rendezvous requires a target in stable orbit.").
         yieldToPrompt().
         RETURN.
     }
@@ -596,22 +606,28 @@ LOCAL FUNCTION _prelaunchToVessel {
     // time grid for near-equatorial targets where the site is
     // always in plane.
     LOCAL candidates IS LIST().
-    IF NOT launchPlaneReachable(SHIP:LATITUDE, tgtInc) {
+    // A due-east launch from KSC has a small minimum inclination. For
+    // opted-in near-equatorial tests, budget the residual plane error in RDV.
+    LOCAL nearEquator IS LAUNCH_RDV_EQUATORIAL_TOL > 0
+        AND MAX(ABS(SHIP:LATITUDE),tgtInc) <= LAUNCH_RDV_EQUATORIAL_TOL.
+    IF NOT nearEquator AND NOT launchPlaneReachable(SHIP:LATITUDE, tgtInc) {
         mLogError("PRELAUNCH: rendezvous plane cannot pass over launch site.").
         yieldToPrompt().
         RETURN.
     }
-    LOCAL etaAn IS launchPlaneEta(TRUE, tgtLan, tgtInc).
-    LOCAL etaDn IS launchPlaneEta(FALSE, tgtLan, tgtInc).
-    IF tgtInc < 0.01 OR tgtInc > 179.99 {
+    IF nearEquator OR tgtInc < 0.01 OR tgtInc > 179.99 {
+        LOCAL gridInc IS tgtInc.
+        IF nearEquator { SET gridInc TO ABS(SHIP:LATITUDE). }
         LOCAL j IS 1.
         UNTIL j > maxWindows {
             candidates:ADD(LEXICON(
                 "ut", TIME:SECONDS + 120 + j * ves:ORBIT:PERIOD / 6,
-                "inc", tgtInc)).
+                "inc", gridInc)).
             SET j TO j + 1.
         }
     } ELSE {
+        LOCAL etaAn IS launchPlaneEta(TRUE, tgtLan, tgtInc).
+        LOCAL etaDn IS launchPlaneEta(FALSE, tgtLan, tgtInc).
         FOR flavor IN LIST(LEXICON("eta", etaAn, "inc", tgtInc),
                            LEXICON("eta", etaDn, "inc", -tgtInc)) {
             IF flavor["eta"] >= 0 {
@@ -752,8 +768,8 @@ GLOBAL FUNCTION phasePrelaunch {
     }
     // A map target must not redirect an explicit local ascent into a
     // rendezvous and overwrite its saved orbit, waypoint and return leg.
-    IF planeMode = "" AND launchSeq:CONTAINS("EXCURSION_READY") {
-        mLog("PRELAUNCH: local ascent to the selected parking plane.").
+    IF planeMode = "DIRECT" OR (planeMode = "" AND launchSeq:CONTAINS("EXCURSION_READY")) {
+        mLog("PRELAUNCH: direct ascent to the selected parking plane.").
         nextPhase(launchSeq).
         RETURN.
     }

@@ -117,6 +117,10 @@ GLOBAL FUNCTION planRendezvous {
 }
 
 GLOBAL FUNCTION phaseRendezvous {
+    IF NOT BOOT_LIB_RAN:CONTAINS("lambert") {
+        mLogError("RDV: solver unavailable. Reboot with an archive link before attempting intercept.").
+        yieldToPrompt(). RETURN.
+    }
     LOCAL name IS RENDEZVOUS_TARGET.
     IF ASTEROID_TARGET <> "" { SET name TO ASTEROID_TARGET. }
     LOCAL other IS rendezvousTarget(name).

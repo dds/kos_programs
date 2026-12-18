@@ -6,6 +6,12 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir LKO rehearsal. Launch `kerbin_rdv_target` as Espoir-Kerbin-Target
+  first, then `kerbin_rdv_chaser` as Espoir-Kerbin-Chaser. Source tests
+  cover window selection and the 100 to 130 km intercept. NEXT check actual
+  insertion lead and delta-v, braking time, closest separation and final
+  relative speed in KSP. Follow docs/RENDEZVOUS.md for manual alignment.
+  Contact and undocking remain out of scope for this flight.
 - Espoir Minmus relaunch. `cmd/orbit.ks` with `"low"` targets a 15 km
   polar observation hold, then `cmd/visit.ks` takes the selected waypoint.
   A direct surface visit skips the hold. Source tests cover both paths,

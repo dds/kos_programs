@@ -235,6 +235,9 @@ GLOBAL FUNCTION bootArchiveOnlyLibs {
 
 GLOBAL FUNCTION bootLibArchiveOnly {
     PARAMETER ln.
+    // A local intercept can reach PARK out of contact. Cache its solver
+    // with the RDV band without expanding the usual XING installation.
+    IF ln = "lambert" AND SEQUENCE:CONTAINS("RDV") { RETURN FALSE. }
     // The return correction executes in flight, including offline reboots.
     // XING can still leave the bulky legacy solver on the archive.
     IF ln = "maneuver_targeting" AND stateGet("lib_band", "") = "MCC" {
@@ -531,7 +534,9 @@ GLOBAL FUNCTION bootResumeOrManual {
             // Returning to a parked ship from the tracking
             // station: re-acquire the solar attitude and hold
             // (cached axis — quick aim, no search).
-            IF SHIP:STATUS = "ORBITING" AND PHASES_HAS_SOLAR {
+            IF DONE_SOLAR_ALIGN <= 0 {
+                SET BOOT_MANUAL_REQUESTED TO TRUE.
+            } ELSE IF SHIP:STATUS = "ORBITING" AND PHASES_HAS_SOLAR {
                 orientForSolar().
             }
         } ELSE IF phase = "ABORT" {

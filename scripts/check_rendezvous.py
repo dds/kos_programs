@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 from check_codebase import ROOT, function_body, closure, dependency_tables, command_entrypoint_errors
 from check_survey_orbit import source_call, Orbit, Node as BaseNode, unit, cross
 from check_deorbit_geometry import Vec, dot
-from check_espoir_fleet import Items, Text, Map, native
+from check_espoir_fleet import Items, Text, Map, native, profile
 import check_landing_guidance as ks
 
 G=((ROOT/'lib/rendezvous_geometry.ks').read_text()+(ROOT/'lib/docking_geometry.ks').read_text()).replace('LIST TARGETS IN candidates.', 'LOCAL candidates IS fixture_targets().')
@@ -21,6 +21,9 @@ class V(Vec):
 
 class Record(Map):
     def __setitem__(self,key,value):dict.__setitem__(self,str(key),value)
+    def ADD(self,key,value):
+        assert not self.HASKEY(key)
+        self[key]=value
 
 class KItems(Items):
     def INSERT(self,i,item): self.insert(int(i),item)
@@ -32,7 +35,7 @@ class Vessel:
     VELOCITY=property(lambda s:NS(ORBIT=V(s.ORBIT.state(s.env['TIME'].SECONDS)[1])))
     BODY=property(lambda s:s.ORBIT.BODY)
     THRUST=0;ISDEAD=False;LOADED=True;UNPACKED=True
-    STAGENUM=1;AVAILABLETHRUST=2;MASS=1
+    AVAILABLETHRUST=2;MASS=1
     CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
     DELTAV=NS(VACUUM=2000)
 
@@ -55,7 +58,7 @@ def fixture():
     radius=800000;speed=math.sqrt(bdy.MU/radius)
     env=dict(TIME=NS(SECONDS=1000.),KUNIVERSE=NS(REALTIME=0.,TIMEWARP=NS(ISSETTLED=True)),
         ABORT=False,WARP=0,HASNODE=False,HASTARGET=False,ALLNODES=KItems(),NEXTNODE=0,
-        RDV_MAX_CA=5000,RDV_MAX_RADIUS_ERR=2000,STAGE=NS(DELTAV=NS(VACUUM=2000)))
+        RDV_MAX_CA=5000,RDV_MAX_RADIUS_ERR=2000,STAGE=NS(NUMBER=1,DELTAV=NS(VACUUM=2000)))
     env.update(ks.EVAL_GLOBALS)
     saved={};env.update(stateGet=saved.get,stateSet=saved.__setitem__,stateRemove=lambda key:saved.pop(str(key),None))
     for name,phase in [('SHIP',0),('other',.3)]:
@@ -150,6 +153,76 @@ def check_budgets_and_native_intercept():
     print('PASS: real Lambert -> signed native-node adapter -> independent Kepler encounter, both burns budgeted; opposite-direction unaffordable')
 
 
+def check_lko_pair():
+    target=profile('kerbin_rdv_target')
+    chaser=profile('kerbin_rdv_chaser')
+    deps,phases,bands=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
+    common=['PRELAUNCH','LAUNCH','FAIR','ANTS','PARK']
+    assert target['SEQUENCE']==common+['DONE']
+    assert chaser['SEQUENCE']==common+['RDV','MATCH','DONE']
+    assert chaser['RENDEZVOUS_TARGET']=='Espoir-Kerbin-Target'
+    assert chaser['MATCH_FINAL_DIST']==150 and chaser['MATCH_RESERVE_DV']==chaser['RDV_RESERVE_DV']==100
+    assert 90000<chaser['PARKING_ALT']<target['PARKING_ALT']
+    for cfg in (target,chaser):
+        assert cfg['TARGET_']=='KERBIN' and cfg['PAYLOADS']==['PROBE']
+        assert cfg['COAST_AUTO_WARP']==cfg['DONE_SOLAR_ALIGN']==0
+        assert cfg['MISSION_CACHE_NEXT_BAND']==1
+        for phase in cfg['SEQUENCE']:assert closure(phases[phase.lower()],deps)
+    assert 'lambert' in closure(phases['rdv'],deps) and 'match' in bands['rendezvous']
+    pre=(ROOT/'lib/prelaunch.ks').read_text().replace('LIST TARGETS IN vs.', 'LOCAL vs IS fixture_targets().')
+    env,state=fixture()
+    ship,peer=env['SHIP'],env['other']
+    ship.BODY.NAME='Kerbin';ship.BODY.ROTATIONPERIOD=21600
+    ship.LATITUDE=-.097
+    peer.NAME=chaser['RENDEZVOUS_TARGET'];peer.STATUS='ORBITING'
+    def circular(ves,altitude,angle,ut):
+        r=ves.BODY.RADIUS+altitude
+        speed=math.sqrt(ves.BODY.MU/r)
+        c,s=math.cos(angle),math.sin(angle)
+        ves.ORBIT=Orbit(ves.BODY,(r*c,0,r*s),(-speed*s,0,speed*c),ut)
+        ves.ORBIT.INCLINATION=0
+    circular(peer,target['PARKING_ALT'],.3,1000)
+    events=[]
+    env.update(launchPlaneLead=lambda:0,_prelaunchWriteOverrides=lambda:None,
+        launchPlaneReachable=lambda lat,inc:abs(lat)<=inc,
+        _prelaunchClearPlanState=lambda:None,confirmLaunch=lambda:True,
+        _prelaunchWindowGate=lambda ut,label:True,fixture_log=lambda:None,
+        nextPhase=lambda seq:events.append('advance'),yieldToPrompt=lambda:events.append('hold'),
+        _norm180=lambda x:(x+180)%360-180,ABS=abs,
+        _siteDirAt=lambda ut:V((math.cos((ut-1000)*math.tau/21600),0,math.sin((ut-1000)*math.tau/21600))))
+    for name in ('_vesselNamed','_prelaunchToVessel','_rdvLeadAngle','_tgtDirAt','_prelaunchNextPhaseIs','_prelaunchRdvTarget'):
+        env[name]=lambda *args,name=name:source_call(pre,name,env,*args)
+    env.update(target,launchSeq=target['SEQUENCE'],HASTARGET=True,TARGET=peer)
+    source_call(pre,'phasePrelaunch',env)
+    assert events==['advance'] and not state
+    env.update(chaser,launchSeq=chaser['SEQUENCE'])
+    env['fixture_targets']=lambda:KItems([peer,peer])
+    assert env['_vesselNamed'](peer.NAME)==0
+    env['fixture_targets']=lambda:KItems([peer])
+    for lat,status in ((-1,'ORBITING'),(-.097,'LANDED'),(-.097,'ORBITING')):
+        ship.LATITUDE=lat;peer.STATUS=status
+        source_call(pre,'phasePrelaunch',env)
+    assert events==['advance','hold','hold','advance']
+    # Allow 30 degrees of ascent downrange from the rotating pad, then
+    # propagate the actual selected intercept through the Kepler adapter.
+    insertion=state['prelaunch_plane_ut']+chaser['LAUNCH_RDV_ASCENT_TIME']
+    assert insertion>1300
+    env['TIME'].SECONDS=insertion
+    circular(ship,chaser['PARKING_ALT'],(insertion-1000)*math.tau/21600+math.radians(30),insertion)
+    env.update(BOOT_LIB_RAN=KItems(),ASTEROID_TARGET='',xferSeq=chaser['SEQUENCE'],
+               executeManeuver=lambda:events.append('burn') or True)
+    env['phaseRdv']()
+    assert events[-1]=='hold' and not env['HASNODE']
+    env['BOOT_LIB_RAN'].append('lambert')
+    env['phaseRdv']()
+    assert events[-2:]==['burn','advance'] and env['HASNODE']
+    nd=env['NEXTNODE']
+    assert nd.ORBIT.PERIAPSIS>=80000 and nd.DELTAV.MAG<100
+    ca=env['_findClosestApproach'](peer,nd.TIME+1,nd.TIME+peer.ORBIT.PERIOD,96)
+    assert 100<=ca['distance']<=5000
+    print('PASS: Espoir LKO pair, passive target, named launch window, missing solver hold and independently propagated intercept')
+
+
 def check_endpoints():
     env,_=fixture();ves=env['SHIP'];peer=env['other']
     class Port:
@@ -184,7 +257,7 @@ def check_endpoints():
 def check_relative_burns():
     for scenario in ('normal','abort','no-engine','off-vector','already-matched','stale','stage','reserve','impulse','reboot','peer-thrust','packed','dead','active','warp','node','bad-velocity'):
         env,saved=fixture();real=env['_matchLive'];holder=[None]
-        ship=NS(BODY=env['SHIP'].BODY,ORBIT=env['SHIP'].ORBIT,STAGENUM=1,AVAILABLETHRUST=2.,
+        ship=NS(BODY=env['SHIP'].BODY,ORBIT=env['SHIP'].ORBIT,AVAILABLETHRUST=2.,
             MASS=1.,THRUST=0.,POSITION=V((0,0,0)),VELOCITY=NS(ORBIT=V((1,0,0))),
             FACING=NS(FOREVECTOR=V((-1,0,0))),DELTAV=NS(VACUUM=2000))
         peer=NS(BODY=ship.BODY,ORBIT=ship.ORBIT,POSITION=V((500,0,0)),ISDEAD=False,THRUST=0,LOADED=True,UNPACKED=True,
@@ -202,7 +275,7 @@ def check_relative_burns():
             if scenario=='off-vector':dt=5
             env['TIME'].SECONDS+=dt
             if scenario=='abort':env['ABORT']=True
-            if scenario=='stage':ship.STAGENUM=0
+            if scenario=='stage':env['STAGE'].NUMBER=0
             if scenario=='reserve':ship.DELTAV=NS(VACUUM=0)
             if scenario=='impulse':guard['IMPULSE']=guard['CAP']
             if scenario=='peer-thrust':peer.THRUST=1
@@ -228,7 +301,7 @@ def check_relative_burns():
 
 def check_close_approach():
     env,saved=fixture();original=env['SHIP']
-    ship=NS(BODY=original.BODY,ORBIT=original.ORBIT,STAGENUM=1,AVAILABLETHRUST=2.,MASS=1.,
+    ship=NS(BODY=original.BODY,ORBIT=original.ORBIT,AVAILABLETHRUST=2.,MASS=1.,
         THRUST=0.,POSITION=V((-1000,0,0)),VELOCITY=NS(ORBIT=V((0,0,0))),
         FACING=NS(FOREVECTOR=V((1,0,0))),DELTAV=NS(VACUUM=2000),CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0))
     peer=NS(BODY=ship.BODY,ORBIT=ship.ORBIT,POSITION=V((0,0,0)),ISDEAD=False,THRUST=0,LOADED=True,UNPACKED=True,
@@ -356,6 +429,7 @@ def check_wiring():
 if __name__=='__main__':
     check_geometry_and_node_ownership()
     check_budgets_and_native_intercept()
+    check_lko_pair()
     check_endpoints()
     check_relative_burns()
     check_close_approach()

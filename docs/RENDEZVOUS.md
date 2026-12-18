@@ -5,6 +5,55 @@ finite braking burn, attitude control and docking-part APIs still need native
 validation. Start with a preview and a quicksave. The current two oppositely
 orbiting surveyors are **not** the test pair; leave them mapping.
 
+## Two-launch Espoir rehearsal in low Kerbin orbit
+
+Use two separately launched probes with working reaction wheels, power,
+antennas and a kOS core each. Give the chaser a restartable, throttleable
+engine with adequate fuel in its active stage. Leave RCS off for this test.
+For port alignment, tag one compatible port on each craft `docking_port`.
+Without the tags the orientation test uses the bows.
+
+1. Launch **Espoir-Kerbin-Target** with `kerbin_rdv_target`. Use that exact
+   unique name. Wait for `DONE` in a roughly circular 130 km equatorial
+   orbit. Leave the probe passive with no planned maneuvers. Check charging
+   before switching away. Both test profiles skip automatic solar turns at
+   completion, including on a subsequent boot.
+2. Quicksave and launch **Espoir-Kerbin-Chaser** with `kerbin_rdv_chaser`.
+   Use Space to accept the rendezvous window, or let the 30 s timer expire.
+   H holds. The chaser measures the named target's orbit and aims for
+   100 km so it gains on the target. The initial timing assumes 300 s to
+   insertion and 55° target lead over the rotating pad. Near KSC the profile
+   permits a due-east launch when both latitude magnitude and target
+   inclination are within 0.25°. The intercept still uses the actual planes.
+3. Stay on the chaser. **RDV plans and executes automatically after PARK.**
+   MATCH brakes and approaches under main engine control. The planner
+   allows 500 m/s including predicted matching and a 10 m/s margin.
+   MATCH rechecks its own 500 m/s cap. Both protect 100 m/s. Auto-warp
+   is off. Watch the alarms and stay at 1× during close approach.
+4. Check the final separation and speed. Success means within 150 m at
+   less than 0.2 m/s. This is a snapshot and drift continues after the
+   prompt. Neither probe keeps station. Only rehearse alignment while
+   separated by 50–2,000 m at no more than 0.2 m/s. Both cores must be
+   awake, unpacked and connected to the archive to run these commands.
+
+On the target, run
+
+```kerboscript
+RUNPATH("0:/cmd/docktest.ks","hold","Espoir-Kerbin-Chaser").
+```
+
+Switch back to the chaser and run
+
+```kerboscript
+RUNPATH("0:/cmd/docktest.ks","check","Espoir-Kerbin-Target").
+RUNPATH("0:/cmd/docktest.ks","align","Espoir-Kerbin-Target").
+```
+
+Stop here. These profiles never command contact. For a failed intercept or
+match, save the boot logs covering PRELAUNCH, PARK, RDV and MATCH. Check
+the retained node and burn report before retrying. The manual steps below
+are for separate tests and recovery. Do not repeat an automatic burn.
+
 ## Set up the vessels
 
 - Use distinct names, for example `Chaser` and `Target`. Begin in safe orbits

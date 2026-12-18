@@ -1324,7 +1324,8 @@ Select each profile independently for a new Espoir-family probe. Adding these
 files does not select a mission or launch a craft. Delta-v figures below are
 build allowances **remaining after85km Kerbin parking**, including the payload;
 the actual departure window, thrust and hardware still determine affordability.
-The two local Kerbin profiles below launch directly to100km polar parking.
+For a [two-launch LKO rendezvous rehearsal](docs/RENDEZVOUS.md#two-launch-espoir-rehearsal-in-low-kerbin-orbit),
+launch the target first and wait for its parking confirmation.
 
 | Profile ID | Objective | Transfer / operations allowance |
 |---|---|---|
@@ -1333,6 +1334,8 @@ The two local Kerbin profiles below launch directly to100km polar parking.
 | `duna_lander` |70km polar Duna parking, surveyed site selection, chute-assisted powered landing |1500 /1300m/s |
 | `ike_lander` | High Duna capture,25km polar Ike parking, surveyed landing and surface science |1500 /1300m/s |
 | `kerbin_orbital_surveyor` |100×130km polar Kerbin mapping, complete probe retained | Local orbit |
+| `kerbin_rdv_target` | Name the craft `Espoir-Kerbin-Target`. Park at 130 km equatorial and stay passive | Local orbit |
+| `kerbin_rdv_chaser` | Launch `Espoir-Kerbin-Chaser` to 100 km, automatically intercept the named target and match within 150 m | 500 m/s planning cap, 100 m/s reserve |
 | `kerbin_mapping_retask` |160×230km polar biome mapping after a completed orbital contract; scanner and relay retained | Already in Kerbin orbit |
 | `kerbin_lander` |100km polar parking, operator-selected Kerbin landing, parachutes with optional engine assistance | Local orbit |
 | `minmus_orbital_surveyor` |1041045m Ap /465764m Pe,21.6deg inc,255.5deg LAN,157.3deg AoP; review before command-selected polar mapping | Minmus transfer and local operations |
