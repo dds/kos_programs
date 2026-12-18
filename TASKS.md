@@ -6,6 +6,13 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Moho-Probe-B2 at UT 6069008. XING stopped with 0.05639 m/s
+  remaining. Its estimated closest approach was 9705.3 km against a
+  9646.7 km SOI. Linked reboot during escape can hand an owned tiny tail
+  to BPLANE. Source tests cover recovery and a synthetic long-arc flyby.
+  NEXT verify the Kerbin exit alarm, actual Moho patch, correction cost
+  and resulting 25 km pass. Solar return still searches direct routes only.
+
 - Espoir-Moho-Probe-A, UT 6062886.5. A circular phase estimate deferred
   launch by 2696054 s even though the saved transfer alarm was UT 6067318.88.
   The Moho flyby profile now checks actual Lambert geometry for an immediate

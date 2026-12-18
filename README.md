@@ -1381,7 +1381,17 @@ This check estimates departure cost only. The actual orbit, fuel and
 encounter still need verification after ascent. Capture missions retain
 their original timing policy.
 
-It skips capture entirely. Use a Kerbin-range antenna and stay with the
+For a stopped Moho departure with `residual-outside-tolerance`, leave
+the tail alone and run `REBOOT.` at 1× while still escaping Kerbin.
+The profile enables `TRANSFER_FLYBY_ACQUIRE`. With a matching cutoff,
+a residual at most 0.3 m/s and 1% of the burn, and a predicted approach
+within 1.05 Moho SOI radii, XING can transfer control to BPLANE for
+recovery. Look for `decision=acquire-required`. The planner waits for
+solar orbit and tries to restore the encounter and target 25 km in one
+correction. Failure to validate the correction holds the mission.
+Never repeat a flown departure with `transferretry`.
+
+The flyby skips capture entirely. Use a Kerbin-range antenna and stay with the
 active probe at 1× through the close pass. The science alarm is scheduled
 30 seconds before [Moho's 80 km low-space boundary](https://ksp-planet-data.netlify.app/).
 Probes without a recovery separator or storage box transmit when power and

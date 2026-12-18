@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import check_departure_pe as departure
 import check_relay_constellation as harness
 from check_codebase import ROOT, function_body
-from check_espoir_fleet import Items, Text, native
+from check_espoir_fleet import Items, Text, native, profile
 
 CONTROL=(ROOT/'lib/xfer_plan.ks').read_text()
 BURN=(ROOT/'lib/maneuver.ks').read_text().replace('REMOVE NEXTNODE.','fixture_remove(NEXTNODE).')
@@ -33,7 +33,7 @@ def fixture(pe=-20000, success=False):
     events=[];alarms={};world=dict(patch=patch)
     env=dict(SHIP=ship,TIME=NS(SECONDS=5163659.7),KUNIVERSE=NS(ACTIVEVESSEL=ship),
         ABORT=False,WARP=0,phaseShouldYield=False,BURN_RESUME_REQUESTED=False,HASNODE=not success,NEXTNODE=node,
-        TRANSFER_POST_BURN_HANDOFF_SOI_MULT=1,TRANSFER_IMPACT_MIN_LEAD=1800,
+        TRANSFER_FLYBY_ACQUIRE=0,ALLNODES=Items([node]),TRANSFER_POST_BURN_HANDOFF_SOI_MULT=1,TRANSFER_IMPACT_MIN_LEAD=1800,
         xferSeq=Items([Text('XING'),Text('BPLANE'),Text('COAST_1HALF')]),
         fixture_text=Text,fixture_unlock=lambda:events.append('unlock'),fixture_wait=lambda _:None,
         LIST=lambda *xs:Items(xs),LEXICON=lambda *xs:harness.Record(zip(xs[::2],xs[1::2])),
@@ -61,6 +61,56 @@ def fixture(pe=-20000, success=False):
         for name in names:env[name]=lambda *args,source=source,name=name:harness.invoke(source,name,env,*args)
     harness.SHARED.update(('BURN_RESUME_REQUESTED','phaseShouldYield'))
     return env,saved,events,alarms,target,world
+
+
+def check_moho_flyby_tail():
+    for fault in ('none','deleted','other-node','multiple','abort','not-idle','wrong-ship','wrong-mission',
+                  'wrong-launch','bad-cutoff','too-large','unsafe','late','too-far','no-bplane','disabled'):
+        env,saved,events,alarms,target,world=fixture()
+        world['patch']=0
+        ship=env['SHIP']
+        sun=NS(NAME='Sun')
+        target.NAME,target.BODY,target.SOIRADIUS=Text('Moho'),sun,9646663
+        ship.BODY.HASBODY,ship.BODY.BODY=True,sun
+        ship.STATUS,ship.ORBIT.ECCENTRICITY='ESCAPING',1.883069
+        ship.ORBIT.NEXTPATCH=NS(BODY=sun,HASNEXTPATCH=False)
+        node=env['NEXTNODE']
+        node.TIME,node.DELTAV.MAG=6068961.8036,.05639077
+        env['TIME'].SECONDS=6069013.908
+        saved.update(launch_time=6065013.96,burn_launch_time=6065013.96,
+            mission_id='moho_flyby',burn_mission_id='moho_flyby',burn_departure_target=target.NAME,
+            burn_departure_time=6068905.66,burn_node_time=node.TIME,burn_dv=1586.360156,
+            burn_abort_residual=node.DELTAV.MAG,burn_abort_time=6069008.71,
+            last_burn_report=Text(saved['last_burn_report'].replace('live-vector-passed-target','live-node-trim')
+                                  .replace('856.600117','1586.360156').replace('0.176211516','0.05639077')))
+        ca=dict(time=8726593.7,distance=9705300)
+        env.update(TRANSFER_FLYBY_ACQUIRE=profile('moho_flyby')['TRANSFER_FLYBY_ACQUIRE'],
+                   _handoffArrivalEstimate=lambda _:8726593.7,_findClosestApproach=lambda *_:ca)
+        if fault=='deleted':env['HASNODE']=False
+        if fault=='other-node':node.TIME+=3
+        if fault=='multiple':env['ALLNODES'].append(object())
+        if fault=='abort':env['ABORT']=True
+        if fault=='not-idle':ship.THRUST=.2
+        if fault=='wrong-ship':env['KUNIVERSE'].ACTIVEVESSEL=NS()
+        if fault=='wrong-mission':saved['burn_mission_id']='other'
+        if fault=='wrong-launch':saved['burn_launch_time']=12
+        if fault=='bad-cutoff':saved['burn_abort_reason']='live-impulse-limit'
+        if fault=='too-large':saved['burn_abort_residual']=.31
+        if fault=='unsafe':env['thrustCutoffOk']=lambda:False
+        if fault=='late':ca['time']=6069020
+        if fault=='too-far':ca['distance']=target.SOIRADIUS*1.051
+        if fault=='no-bplane':env['xferSeq']=Items(['XING','COAST_1HALF'])
+        if fault=='disabled':env['TRANSFER_FLYBY_ACQUIRE']=0
+        before=copy.deepcopy(saved)
+        env['phaseTransfer']()
+        if fault in ('none','deleted'):
+            assert saved['phase']=='BPLANE' and 'burn_pending' not in saved and not env['HASNODE']
+            assert 'flyby-acquisition-required' in saved['last_burn_handoff']
+            assert before['last_burn_report']==saved['last_burn_report']
+            assert 'xing_arrival_ut' not in saved and not alarms
+        else:
+            assert saved==before and env['HASNODE'] and env['phaseShouldYield'],fault
+    print('PASS: B2 stopped XING tail hands a near miss only to BPLANE, no fake SOI event, reburn or unsafe cleanup')
 
 
 def check_native_tail_and_successful_impact():
@@ -190,6 +240,7 @@ def check_cheap_impact_preference():
 
 
 if __name__=='__main__':
+    check_moho_flyby_tail()
     check_native_tail_and_successful_impact()
     check_impact_recovery_guards()
     check_cleanup_reboot_and_review_alarm()

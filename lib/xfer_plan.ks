@@ -17,6 +17,59 @@ GLOBAL ESCAPE_AOP IS -1.
 LOCAL MAX_RETRIES IS 5.
 GLOBAL TRANSFER_POST_BURN_HANDOFF_SOI_MULT IS 1.0.
 
+GLOBAL TRANSFER_FLYBY_ACQUIRE IS 0.
+
+LOCAL FUNCTION _xingStoppedTail {
+    PARAMETER report.
+    LOCAL residual IS stateGetNum("burn_abort_residual",-1).
+    LOCAL planned IS stateGetNum("burn_dv",-1).
+    IF stateGet("burn_abort_reason","") <> "residual-outside-tolerance"
+            OR stateGet("burn_body","") <> SHIP:BODY:NAME
+            OR NOT (stateGetNum("burn_abort_time",-1) >= stateGetNum("burn_departure_time",-1)
+                AND stateGetNum("burn_abort_time",-1) <= TIME:SECONDS)
+            OR NOT (planned > 0 AND planned < 1e30
+                AND residual >= 0 AND residual <= MIN(0.3,planned*0.01))
+            OR NOT report:CONTAINS("cutoffFault=residual-outside-tolerance")
+            OR NOT (report:CONTAINS("reason=live-node-trim")
+                OR report:CONTAINS("reason=live-thrust-axis-trim")
+                OR report:CONTAINS("reason=live-vector-passed-target")) { RETURN FALSE. }
+    RETURN NOT HASNODE OR (ALLNODES:LENGTH = 1
+        AND ABS(NEXTNODE:TIME-stateGetNum("burn_node_time",-1)) < 0.5
+        AND NEXTNODE:DELTAV:MAG >= 0 AND NEXTNODE:DELTAV:MAG <= MIN(0.3,planned*0.01)).
+}
+
+// This authorizes only an attempt to recover the encounter from solar orbit.
+// POSITIONAT can include the tail. Its distance estimate never proves entry.
+LOCAL FUNCTION _xingFlybyRecovery {
+    PARAMETER targetBody, ca.
+    IF ABORT OR phaseShouldYield OR WARP <> 0
+            OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT transferCorrectionFollows(xferSeq)
+            OR NOT maneuverBurnInterrupted() OR NOT SHIP:BODY:HASBODY
+            OR SHIP:BODY:BODY <> targetBody:BODY OR NOT SHIP:ORBIT:HASNEXTPATCH
+            OR SHIP:ORBIT:NEXTPATCH:BODY <> targetBody:BODY
+            OR NOT (SHIP:ORBIT:ECCENTRICITY >= 1 AND SHIP:ORBIT:ECCENTRICITY < 1e30
+                AND SHIP:ORBIT:NEXTPATCHETA > 0
+                AND ca["time"] > TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA+3600 AND ca["time"] < 1e30
+                AND ca["distance"] >= 0 AND ca["distance"] <= targetBody:SOIRADIUS*1.05)
+            OR stateGet("burn_departure_target","") <> targetBody:NAME
+            OR stateGet("mission_id","") = "" OR stateGet("burn_mission_id","") <> stateGet("mission_id","")
+            OR stateGetNum("burn_launch_time",-1) <> stateGetNum("launch_time",0)
+            OR NOT (stateGetNum("burn_departure_time",-1) >= stateGetNum("launch_time",0)
+                AND stateGetNum("burn_node_time",-1) > 0 AND stateGetNum("burn_node_time",-1) <= TIME:SECONDS
+                AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
+                AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0) { RETURN FALSE. }
+    LOCAL report IS stateGet("last_burn_report","").
+    IF NOT (report:CONTAINS("phase=XING ") AND report:CONTAINS("body="+SHIP:BODY:NAME+" ")
+            AND report:CONTAINS("shutdownAttempted=False thrustStopped=True"))
+            OR NOT _xingStoppedTail(report) OR NOT thrustCutoffOk()
+            OR ABORT OR NOT _xingStoppedTail(report) { RETURN FALSE. }
+    maneuverAcceptHandoff("flyby-acquisition-required").
+    IF HASNODE OR maneuverBurnInterrupted() { RETURN FALSE. }
+    mLogSummary("STATS transfer handoff decision=acquire-required target="+targetBody:NAME
+        +" caKm="+ROUND(ca["distance"]/1000,1)+" caUT="+ca["time"]).
+    RETURN TRUE.
+}
+
 // Impact is a correction-required route, never a safe coast/capture result.
 LOCAL FUNCTION _transferImpactHandoff {
     PARAMETER targetBody.
@@ -49,19 +102,7 @@ LOCAL FUNCTION _transferImpactHandoff {
         IF NOT (report:CONTAINS("phase=XING ") AND report:CONTAINS("body="+SHIP:BODY:NAME+" ")
                 AND report:CONTAINS("shutdownAttempted=False") AND report:CONTAINS("thrustStopped=True")) { RETURN FALSE. }
         IF maneuverBurnInterrupted() {
-            LOCAL residual IS stateGetNum("burn_abort_residual",-1).
-            LOCAL planned IS stateGetNum("burn_dv",-1).
-            IF stateGet("burn_abort_reason","") <> "residual-outside-tolerance"
-                    OR stateGet("burn_body","") <> SHIP:BODY:NAME OR NOT HASNODE
-                    OR ABS(NEXTNODE:TIME-stateGetNum("burn_node_time",-1)) >= 0.5
-                    OR NOT (stateGetNum("burn_abort_time",-1) >= stateGetNum("burn_departure_time",-1)
-                        AND stateGetNum("burn_abort_time",-1) <= TIME:SECONDS)
-                    OR NOT (planned > 0 AND planned < 1e30
-                        AND residual >= 0 AND residual <= MIN(0.3,planned*0.01))
-                    OR NOT report:CONTAINS("cutoffFault=residual-outside-tolerance")
-                    OR NOT (report:CONTAINS("reason=live-node-trim")
-                        OR report:CONTAINS("reason=live-thrust-axis-trim")
-                        OR report:CONTAINS("reason=live-vector-passed-target")) { RETURN FALSE. }
+            IF NOT HASNODE OR NOT _xingStoppedTail(report) { RETURN FALSE. }
         } ELSE IF HASNODE OR NOT report:CONTAINS("cutoffFault= shutdownAttempted=False") { RETURN FALSE. }
         IF NOT thrustCutoffOk() { RETURN FALSE. }
         // Persist intent before clearing the interrupted-node markers. A
@@ -192,7 +233,10 @@ LOCAL FUNCTION _postBurnTransferHandoffOk {
     LOCAL pad IS MAX(21600, (arriveUt - TIME:SECONDS) * 0.25).
     LOCAL ca IS _findClosestApproach(
         targetBody, arriveUt - pad, arriveUt + pad, 48).
-    IF ca["distance"] <= peMax {
+    IF TRANSFER_FLYBY_ACQUIRE = 1 AND maneuverBurnInterrupted() AND patch = 0 {
+        IF _xingFlybyRecovery(targetBody,ca) { RETURN TRUE. }
+        mLogWarn("Flyby acquisition refused. Check stopped XING tail, escape patch and approach distance.").
+    } ELSE IF ca["distance"] <= peMax {
         stateSet("xing_arrival_ut", ca["time"]).
         stateSet("xing_arrival_target", targetBody:NAME).
         maneuverAcceptHandoff().

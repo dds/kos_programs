@@ -98,6 +98,15 @@ def budget_fixture():
 
 def check_reboot_reservations():
     env,saved,body,node=budget_fixture()
+    env.update(findArrivalPatch=lambda *_:0,BPLANE_PE_ONLY=1,BPLANE_ARRIVAL_MODE='FLYBY')
+    env['_bplaneReserveCorrection'](node,body)
+    assert saved['bplane_budget_spent']==node.DELTAV.MAG
+    assert env['_bplaneTrimCap'](body,150)==150-node.DELTAV.MAG
+    env['SHIP'].DELTAV.VACUUM=1003
+    assert env['_bplaneTrimCap'](body,150)==3
+    env['BPLANE_ARRIVAL_MODE']='ORBIT'
+    assert env['_bplaneTrimCap'](body,150)==150
+    env,saved,body,node=budget_fixture()
     for _ in range(3):env['_bplaneReserveCorrection'](node,body)
     assert saved['bplane_budget_spent']==18.943128 # Native report double-charged37.886256.
     node.DELTAV.MAG=20;env['_bplaneReserveCorrection'](node,body)

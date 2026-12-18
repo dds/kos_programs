@@ -12,7 +12,9 @@ from arrival_fixture import install, torch_hardware
 
 SOURCE = (ks.ROOT / 'lib/arrival_bplane.ks').read_text() + '\n' + (ks.ROOT / 'lib/midcourse.ks').read_text()
 COMMAND = (ks.ROOT / 'cmd/arrival.ks').read_text()
-ks.SOURCES += '\n' + SOURCE.replace('REMOVE nd.', 'fixture_remove(nd).')
+ks.SOURCES += '\n' + SOURCE.replace('REMOVE nd.', 'fixture_remove(nd).').replace(
+    'FROM { LOCAL iter IS 0. } UNTIL iter >= MAX_ACQUIRE_ITER STEP { SET iter TO iter + 1. } DO {',
+    'FOR iter IN fixtureIterations {')
 
 
 class KList(list):
@@ -59,6 +61,48 @@ def solve(response, cap, tolerance=2000, public=False):
     else:
         result=ks.call('_bplanePlanPeOnly',env,NS(NAME='Mun'),15000,cap)
     return result, nodes, holds
+
+
+def check_flyby_acquisition():
+    # A pass beyond one Moho year. Synthetic local sensitivity, no KSP propagation.
+    for fault in ('none','orbit','intervening','cap','expired'):
+        sun=NS(NAME='Sun')
+        target=NS(NAME='Moho',RADIUS=250000,BODY=sun,ORBIT=NS(PERIOD=2215754))
+        nodes,holds=[],[]
+        def separation(nd):
+            return abs(9705300-3e6*nd.PROGRADE)
+        def encounter(nd,_):
+            if not nd or separation(nd)>=9646663:return 0
+            return dict(patch=NS(PERIAPSIS=separation(nd)-250000),entryUt=2600000)
+        def closest(_,start,end,steps):
+            assert start==nodes[0].TIME and start+target.ORBIT.PERIOD<2600000<end
+            if fault=='expired':env['TIME'].SECONDS=start
+            return dict(time=2600000,distance=separation(nodes[0]))
+        cap=.01 if fault=='cap' else 150
+        env=dict(NODE=Node,TIME=NS(SECONDS=1000),SHIP=NS(BODY=sun,
+                 ORBIT=NS(ECCENTRICITY=.4,HASNEXTPATCH=fault=='intervening')),
+                 BPLANE_ARRIVAL_MODE='ORBIT' if fault=='orbit' else 'FLYBY',
+                 BPLANE_EXISTING_NODE_MIN_ETA=30,BPLANE_PE_TOL=2000,FD_STEP=.05,
+                 ACQUIRE_INITIAL_STEP=2,ACQUIRE_STEP_GROWTH=1.2,ACQUIRE_MIN_STEP=.05,
+                 fixtureIterations=range(150),ABORT=False,WARP=0,BPLANE_LEAD=300,
+                 LIST=lambda *xs:KList(xs),LEXICON=lambda *xs:dict(zip(xs[::2],xs[1::2])),
+                 SQRT=math.sqrt,ROUND=round,MIN_EXEC_DV=.3,fixture_wait=lambda _:None,
+                 fixture_add=nodes.append,_findClosestApproach=closest,
+                 findArrivalPatch=encounter,measureArrival=encounter,
+                 _bplaneHoldCorrection=lambda reason,*_:holds.append(reason))
+        install(env);torch_hardware(env)
+        for name in ('_acquireEncounter','_bplaneAcquireAxis','_bplaneNodeAxisGet',
+                     '_bplaneNodeAxisSet','_bplaneCreateCorrectionNode'):
+            env[name]=lambda *args,name=name:ks.call(name,env,*args)
+        result=ks.call('_bplanePlanPeOnly',env,target,25000,cap,True)
+        if fault=='none':
+            assert nodes==[result] and not holds and 3<result.DELTAV.MAG<4
+            assert abs(encounter(result,target)['patch'].PERIAPSIS-25000)<500
+        elif fault in ('orbit','intervening'):
+            assert not nodes and not result and holds==['pe-recovery-encounter-missing']
+        else:
+            assert not result and holds==['flyby-acquisition-failed']
+    print('PASS: missing flyby acquired beyond one Moho year and corrected on one node, holds on blocked or unaffordable paths')
 
 
 def check_solver():
@@ -244,6 +288,7 @@ def check_operator_flow():
 
 
 if __name__=='__main__':
+    check_flyby_acquisition()
     check_solver()
     check_shared_minimum()
     check_midcourse_deferral()

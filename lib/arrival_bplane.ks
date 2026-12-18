@@ -74,8 +74,8 @@ GLOBAL BPLANE_OFFPLANE_TOL IS 10.
 GLOBAL BPLANE_SAFE_HANDOFF_SOI_MULT IS 1.0.
 GLOBAL REFINE_BPLANE_DV_CAP IS 10.
 GLOBAL REFINE_BPLANE_MAX_BURNS IS 6.
-// Optional-correction limits for an EXISTING encounter. A genuinely
-// missing patch still uses the recovery cap. Negative = disabled.
+// Existing encounters and flyby acquisition share the trim budget.
+// Other missing patches use the recovery cap. Negative disables a limit.
 GLOBAL BPLANE_TRIM_DV_CAP IS -1.
 GLOBAL BPLANE_TRIM_TOTAL_DV_CAP IS -1.
 GLOBAL BPLANE_TRIM_RESERVE_DV IS -1.
@@ -232,7 +232,7 @@ LOCAL FUNCTION _bplaneTrimSpent {
 LOCAL FUNCTION _bplaneTrimCap {
     PARAMETER targetBody, phaseCap.
     PARAMETER reservedCredit IS 0.
-    IF findArrivalPatch(0, targetBody) = 0 { RETURN phaseCap. }
+    IF findArrivalPatch(0, targetBody) = 0 AND (BPLANE_ARRIVAL_MODE <> "FLYBY" OR BPLANE_PE_ONLY = 0) { RETURN phaseCap. }
     LOCAL cap IS phaseCap.
     IF BPLANE_TRIM_DV_CAP >= 0 { SET cap TO MIN(cap, BPLANE_TRIM_DV_CAP). }
     IF BPLANE_TRIM_TOTAL_DV_CAP >= 0 {
@@ -897,7 +897,7 @@ LOCAL FUNCTION _bplaneOfferReview {
 
 LOCAL FUNCTION _bplaneReserveCorrection {
     PARAMETER nd, targetBody.
-    IF findArrivalPatch(0, targetBody) = 0 { RETURN. }
+    IF findArrivalPatch(0, targetBody) = 0 AND (BPLANE_ARRIVAL_MODE <> "FLYBY" OR BPLANE_PE_ONLY = 0) { RETURN. }
     // Reserve planned cost before ignition; a power cut / partial burn
     // must not reset the allowance on the next boot.
     LOCAL spent IS _bplaneTrimSpent(targetBody).
@@ -1267,9 +1267,11 @@ LOCAL FUNCTION _acquireEncounter {
     PARAMETER nd.
     PARAMETER targetBody.
     PARAMETER dvCap.
-
+    PARAMETER flybySearch IS FALSE.
     LOCAL searchStart IS nd:TIME.
     LOCAL searchEnd IS nd:TIME + targetBody:ORBIT:PERIOD.
+    // An inward transfer can take longer than one destination year.
+    IF flybySearch { SET searchEnd TO nd:TIME + 2*targetBody:ORBIT:PERIOD. }
     LOCAL bestCA IS _findClosestApproach(targetBody, searchStart, searchEnd, 60).
     LOCAL bestD IS bestCA["distance"].
     LOCAL stepSize IS ACQUIRE_INITIAL_STEP.
@@ -1282,6 +1284,7 @@ LOCAL FUNCTION _acquireEncounter {
         + " cap=" + ROUND(dvCap, 1) + "m/s.").
 
     FROM { LOCAL iter IS 0. } UNTIL iter >= MAX_ACQUIRE_ITER STEP { SET iter TO iter + 1. } DO {
+        IF ABORT OR TIME:SECONDS+BPLANE_EXISTING_NODE_MIN_ETA >= nd:TIME { RETURN FALSE. }
         IF measureArrival(nd, targetBody) <> 0 {
             mLog("BPLANE acquire: patch acquired in " + iter
                 + " iter(s), dv=" + ROUND(nd:DELTAV:MAG, 2)
@@ -1315,6 +1318,7 @@ LOCAL FUNCTION _acquireEncounter {
             }
         }
 
+        IF ABORT OR TIME:SECONDS+BPLANE_EXISTING_NODE_MIN_ETA >= nd:TIME { RETURN FALSE. }
         IF measureArrival(nd, targetBody) <> 0 {
             mLog("BPLANE acquire: patch acquired in " + (iter + 1)
                 + " iter(s), dv=" + ROUND(nd:DELTAV:MAG, 2)
@@ -1421,18 +1425,26 @@ LOCAL FUNCTION _bplanePlanPeOnly {
     PARAMETER wantPe.
     PARAMETER dvCap.
     PARAMETER missionOwned IS FALSE.
-    IF findArrivalPatch(0, targetBody) = 0 {
+    LOCAL acquire IS findArrivalPatch(0, targetBody) = 0.
+    IF acquire AND (BPLANE_ARRIVAL_MODE <> "FLYBY" OR SHIP:BODY <> targetBody:BODY
+            OR SHIP:ORBIT:HASNEXTPATCH OR NOT (SHIP:ORBIT:ECCENTRICITY < 1)) {
         _bplaneHoldCorrection("pe-recovery-encounter-missing"). RETURN 0.
     }
     LOCAL nd IS _bplaneCreateCorrectionNode(targetBody,missionOwned,dvCap).
     IF nd = 0 { RETURN 0. }
     WAIT 0.1.
+    // Keep the acquisition impulse on the same node for the scalar solve.
+    // Only a verified Pe solution can reach the common execution gate.
+    IF acquire AND NOT _acquireEncounter(nd,targetBody,dvCap,TRUE) {
+        _bplaneHoldCorrection("flyby-acquisition-failed",missionOwned). RETURN 0.
+    }
     LOCAL iteration IS 0.
     mLog("STATS bplane pe-only start targetPeKm=" + (wantPe / 1000)
         + " cap=" + dvCap + " toleranceKm=" + (BPLANE_PE_TOL / 1000)).
     // Plan inside the acceptance corridor, leaving room for execution error.
     LOCAL solveTol IS MIN(500, BPLANE_PE_TOL * 0.25).
     UNTIL iteration >= 16 {
+        IF ABORT OR TIME:SECONDS+BPLANE_EXISTING_NODE_MIN_ETA >= nd:TIME { BREAK. }
         SET iteration TO iteration + 1.
         LOCAL hit IS findArrivalPatch(nd, targetBody).
         IF hit = 0 { BREAK. }
@@ -1449,10 +1461,16 @@ LOCAL FUNCTION _bplanePlanPeOnly {
         LOCAL baseRad IS nd:RADIALOUT.
         LOCAL baseNormal IS nd:NORMAL.
         LOCAL gradients IS LIST().
+        LOCAL probeStep IS FD_STEP.
+        IF BPLANE_ARRIVAL_MODE = "FLYBY" {
+            // On long arcs even 0.05 m/s can shift the pass by a body radius.
+            SET probeStep TO MIN(FD_STEP,MAX(0.001,(targetBody:RADIUS+wantPe)*0.05
+                /MAX(1,hit["entryUt"]-nd:TIME))).
+        }
         FOR axis IN LIST("PROGRADE", "RADIALOUT", "NORMAL") {
             LOCAL slope IS 0.
             // Try both signs if the first probe loses the encounter.
-            FOR probe IN LIST(FD_STEP, -FD_STEP) {
+            FOR probe IN LIST(probeStep, -probeStep) {
                 _bplaneNodeAxisSet(nd, axis, _bplaneNodeAxisGet(nd, axis) + probe).
                 WAIT 0.1.
                 LOCAL sample IS findArrivalPatch(nd, targetBody).
