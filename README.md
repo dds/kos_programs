@@ -1370,6 +1370,17 @@ circularization, landing or Kerbin return on this mission.
 
 Select `moho_flyby` on a new Espoir pad boot. The probe parks at 85 km
 above Kerbin and targets a 25 km Moho pass on the natural arrival plane.
+When the circular phase estimate would delay launch, this profile enables
+`PRELAUNCH_FLYBY_WINDOW` and loads Lambert for PRELAUNCH. From near the
+equator it samples the same flight times as XING using predicted planetary
+positions at departure and arrival. An estimated eastbound departure at
+or below the circular Hohmann cost opens an immediate launch opportunity.
+Look for `STATS prelaunch flyby` with `open=True`. Otherwise the standard
+window prompt remains available. KAC transfer alarms are independent.
+This check estimates departure cost only. The actual orbit, fuel and
+encounter still need verification after ascent. Capture missions retain
+their original timing policy.
+
 It skips capture entirely. Use a Kerbin-range antenna and stay with the
 active probe at 1× through the close pass. The science alarm is scheduled
 30 seconds before [Moho's 80 km low-space boundary](https://ksp-planet-data.netlify.app/).

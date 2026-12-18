@@ -6,6 +6,11 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Moho-Probe-A, UT 6062886.5. A circular phase estimate deferred
+  launch by 2696054 s even though the saved transfer alarm was UT 6067318.88.
+  The Moho flyby profile now checks actual Lambert geometry for an immediate
+  departure. Regression covers both epochs and a poor window. NEXT compare
+  `STATS prelaunch flyby` with the XING departure from measured parking.
 - Espoir LKO rehearsal. Launch `kerbin_rdv_target` as Espoir-Kerbin-Target
   first, then `kerbin_rdv_chaser` as Espoir-Kerbin-Chaser. Source tests
   cover window selection and the 100 to 130 km intercept. NEXT check actual

@@ -88,6 +88,60 @@ def check_profiles():
     print('PASS: Eeloo optional high polar capture preserves flyby/science review; Moho mapper and selected-site airless lander resolve independently with fuel, terrain, radio and power guards')
 
 
+def check_moho_launch_window():
+    from check_rendezvous import fixture, V, source_call, L
+    from check_survey_orbit import propagate
+    pre=(ROOT/'lib/prelaunch.ks').read_text()
+    cfg=profile('moho_flyby')
+    assert cfg['LIBS_EXTRA']==['lambert@PRELAUNCH']
+    env,saved=fixture()
+    sun=NS(MU=1.1723328e18,POSITION=V((0,0,0)))
+    kerbin=env['SHIP'].BODY
+    moho=NS(NAME=Text('Moho'))
+    for obj,a,inc in ((kerbin,13599840256,0),(moho,5263138304,7)):
+        obj.BODY=sun
+        obj.ORBIT=NS(SEMIMAJORAXIS=a,INCLINATION=inc,PERIOD=math.tau*math.sqrt(a**3/sun.MU))
+    # Propagate the stock orbits from UT 0 independently of the phase model.
+    def state(obj,ut):
+        if obj is sun:return sun.POSITION,sun.POSITION
+        e,node,inc,arg=(.2,70,7,15) if obj is moho else (0,0,0,0)
+        def axis(w):
+            n,i,w=map(math.radians,(node,inc,w))
+            c,s=math.cos,math.sin
+            return (c(n)*c(w)-s(n)*s(w)*c(i),s(i)*s(w),s(n)*c(w)+c(n)*s(w)*c(i))
+        p,v=propagate(sun.MU,obj.ORBIT.SEMIMAJORAXIS,e,3.14,0,axis(arg),axis(arg+90),ut)
+        return V(p),V(v)
+    events=[]
+    env.update(read_settings(L,{},'GLOBAL'))
+    env.update(cfg,BODY=kerbin,launchSeq=cfg['SEQUENCE'],BOOT_LIB_RAN=Items(['lambert']),
+        PRELAUNCH_TRANSFER_PHASE_TOL=8,PRELAUNCH_TRANSFER_LEAD=900,
+        POSITIONAT=lambda obj,ut:state(obj,ut)[0],VELOCITYAT=lambda obj,ut:NS(ORBIT=state(obj,ut)[1]),
+        _isInterplanetaryBodyTarget=lambda obj:obj is moho,launchPlaneReachable=lambda *_:True,
+        _prelaunchWriteOverrides=lambda:None,_prelaunchWindowGate=lambda ut,label:events.append('wait') or False,
+        nextPhase=lambda _:events.append('launch'),yieldToPrompt=lambda:events.append('hold'))
+    env['SHIP'].LATITUDE=-.04859
+    for name in ('_hohmannTimeForOrbit','_prelaunchFlybyWindow','_interplanetaryLaunchIncFor',
+                 '_objectPhaseAt','_signedPhaseAngle','_norm360','_norm180'):
+        env[name]=lambda *args,name=name:source_call(pre,name,env,*args)
+    spec=Map(FOUND=True,OBJECT=moho,NAME=moho.NAME,XING_BODY=moho)
+    now=6062886.5
+    assert round(env['_objectPhaseAt'](moho,sun,now),2)==135.52
+    for epoch,loaded,expected in ((now,False,'wait'),(now,True,'launch'),
+                                  (6067318.88,True,'launch'),(now+500000,True,'wait')):
+        env['TIME'].SECONDS=epoch
+        env['BOOT_LIB_RAN']=Items(['lambert'] if loaded else [])
+        saved.clear()
+        source_call(pre,'_prelaunchToInterplanetary',env,spec)
+        assert events.pop()==expected and not env['HASNODE']
+        if expected=='launch':assert 'prelaunch_plane_ut' not in saved
+        if not loaded:assert abs(saved['prelaunch_plane_ut']-now-2696054)<10
+    env['ABORT']=True
+    env['TIME'].SECONDS=now
+    source_call(pre,'_prelaunchToInterplanetary',env,spec)
+    assert events==['hold']
+    print('PASS: Moho UT 6062886.5 and KAC alarm open for flyby, poor geometry and missing solver retain timing, Abort holds')
+
+
 def capture_fixture(fuel=1300, vinf=1760):
     cfg = read_settings((ROOT/'lib/capture_config.ks').read_text(), {}, 'GLOBAL')
     cfg.update(profile('eeloo_flyby'))
@@ -295,5 +349,6 @@ def check_science_and_resident_clock():
 
 if __name__=='__main__':
     check_profiles()
+    check_moho_launch_window()
     check_capture_and_safe_fallback()
     check_science_and_resident_clock()

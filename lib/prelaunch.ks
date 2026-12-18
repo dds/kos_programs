@@ -17,6 +17,7 @@ GLOBAL LAUNCH_RDV_MAX_WINDOWS IS 16.
 GLOBAL LAUNCH_RDV_EQUATORIAL_TOL IS 0.
 GLOBAL PRELAUNCH_TRANSFER_LEAD IS 900.
 GLOBAL PRELAUNCH_TRANSFER_PHASE_TOL IS 8.
+GLOBAL PRELAUNCH_FLYBY_WINDOW IS 0.
 GLOBAL RENDEZVOUS_TARGET IS "".
 GLOBAL TARGET_INCLINATION IS -1.
 GLOBAL CAPTURE_INC IS -1.
@@ -362,15 +363,56 @@ LOCAL FUNCTION _objectPhaseAt {
     RETURN _signedPhaseAngle(originVec, targetVec, normalVec).
 }
 
-LOCAL FUNCTION _hohmannPhaseForOrbit {
+LOCAL FUNCTION _hohmannTimeForOrbit {
     PARAMETER targetOrbit.
     LOCAL centralBody IS SHIP:BODY:BODY.
     LOCAL originOrbit IS SHIP:BODY:ORBIT.
     LOCAL xferA IS (originOrbit:SEMIMAJORAXIS
         + targetOrbit:SEMIMAJORAXIS) / 2.
-    LOCAL tof IS CONSTANT:PI * SQRT(xferA ^ 3 / centralBody:MU).
-    LOCAL targetMotion IS 360 * tof / targetOrbit:PERIOD.
-    RETURN _norm360(180 - targetMotion).
+    RETURN CONSTANT:PI * SQRT(xferA ^ 3 / centralBody:MU).
+}
+
+// A flyby can trade a high arrival speed for a cheap departure. Sample
+// actual future positions before waiting another synodic period. This is
+// an ideal parking-orbit estimate only. XING still owns the real node.
+LOCAL FUNCTION _prelaunchFlybyWindow {
+    PARAMETER targetObj, departUt, referenceTof.
+    LOCAL center IS SHIP:BODY:BODY.
+    LOCAL rPark IS SHIP:BODY:RADIUS + PARKING_ALT.
+    LOCAL gates IS lambertDepartureGates(targetObj,center,rPark).
+    LOCAL r1 IS POSITIONAT(SHIP:BODY,departUt)-POSITIONAT(center,departUt).
+    LOCAL originVel IS VELOCITYAT(SHIP:BODY,departUt):ORBIT.
+    LOCAL axis IS VCRS(r1,originVel):NORMALIZED.
+    LOCAL vCirc IS SQRT(SHIP:BODY:MU/rPark).
+    LOCAL bestDv IS 1e30.
+    LOCAL bestTof IS 0.
+    LOCAL nTof IS MAX(3,TRANSFER_INTERPLANETARY_TOF_SAMPLES).
+    FOR ti IN RANGE(0,nTof) {
+        IF ABORT { RETURN FALSE. }
+        LOCAL tof IS lambertTransferTime(referenceTof,ti,nTof).
+        LOCAL r2 IS POSITIONAT(targetObj,departUt+tof)-POSITIONAT(center,departUt+tof).
+        FOR flip_ IN LIST(FALSE,TRUE) {
+            LOCAL sol IS lambertSolve(r1,r2,tof,center:MU,flip_).
+            LOCAL excess IS sol["v1"]-originVel.
+            IF excess:MAG > 1 AND excess:MAG < gates["VINF_GATE"] {
+                // Account for out-of-plane velocity at escape periapsis
+                // from an equatorial orbit, including hyperbolic bending.
+                LOCAL ecc IS 1+rPark*excess:MAG^2/SHIP:BODY:MU.
+                LOCAL tiltSin IS VDOT(axis,excess:NORMALIZED)/SQRT(1-1/ecc^2).
+                IF ABS(tiltSin) < 1 {
+                    LOCAL speed IS SQRT(excess:MAG^2+2*vCirc^2).
+                    LOCAL dv IS SQRT(speed^2+vCirc^2-2*speed*vCirc*SQRT(1-tiltSin^2)).
+                    IF dv < bestDv { SET bestDv TO dv. SET bestTof TO tof. }
+                }
+            }
+        }
+    }
+    IF bestTof = 0 { SET bestDv TO -1. }
+    LOCAL openNow IS bestTof > 0 AND bestDv <= gates["DV_EJECT"] AND NOT ABORT.
+    mLog("STATS prelaunch flyby target="+targetObj:NAME+" departUt="+ROUND(departUt,1)
+        +" tof="+ROUND(bestTof,0)+" estimatedDv="+ROUND(bestDv,1)
+        +" referenceDv="+ROUND(gates["DV_EJECT"],1)+" open="+openNow).
+    RETURN openNow.
 }
 
 LOCAL FUNCTION _interplanetaryLaunchIncFor {
@@ -420,7 +462,8 @@ LOCAL FUNCTION _prelaunchToInterplanetary {
 
     LOCAL originOrbit IS SHIP:BODY:ORBIT.
     LOCAL targetOrbit IS targetObj:ORBIT.
-    LOCAL desiredPhase IS _hohmannPhaseForOrbit(targetOrbit).
+    LOCAL referenceTof IS _hohmannTimeForOrbit(targetOrbit).
+    LOCAL desiredPhase IS _norm360(180-360*referenceTof/targetOrbit:PERIOD).
     LOCAL leadTime IS MAX(0, PRELAUNCH_TRANSFER_LEAD).
     LOCAL phaseTol IS MAX(0.1, PRELAUNCH_TRANSFER_PHASE_TOL).
     LOCAL immediateDepartUt IS TIME:SECONDS + leadTime.
@@ -428,7 +471,19 @@ LOCAL FUNCTION _prelaunchToInterplanetary {
         targetObj, SHIP:BODY:BODY, immediateDepartUt).
     LOCAL immediateErr IS ABS(_norm180(phaseAtImmediate - desiredPhase)).
 
-    IF immediateErr <= phaseTol {
+    LOCAL flybyNow IS FALSE.
+    IF immediateErr > phaseTol AND PRELAUNCH_FLYBY_WINDOW > 0
+            AND launchSeq:CONTAINS("FLYBY") AND NOT launchSeq:CONTAINS("CAPTURE")
+            AND ABS(SHIP:LATITUDE) <= 0.25 AND BOOT_LIB_RAN:CONTAINS("lambert") {
+        SET flybyNow TO _prelaunchFlybyWindow(targetObj,immediateDepartUt,referenceTof).
+        IF ABORT { yieldToPrompt(). RETURN. }
+        IF flybyNow {
+            SET launchInc TO ABS(SHIP:LATITUDE).
+            SET LAUNCH_INCLINATION TO launchInc.
+            _prelaunchWriteOverrides().
+        }
+    }
+    IF immediateErr <= phaseTol OR flybyNow {
         mLog("PRELAUNCH: already in " + targetName
             + " transfer window; launch now. phase="
             + ROUND(phaseAtImmediate, 1)
@@ -438,6 +493,7 @@ LOCAL FUNCTION _prelaunchToInterplanetary {
         mLog("STATS prelaunch transfer target=" + targetName
             + " xingTarget=" + xingBody:NAME
             + " wait=0"
+            + " flybyWindow=" + flybyNow
             + " phase=" + ROUND(phaseAtImmediate, 2)
             + " desired=" + ROUND(desiredPhase, 2)
             + " err=" + ROUND(immediateErr, 2)

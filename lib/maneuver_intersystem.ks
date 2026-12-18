@@ -8,11 +8,9 @@
 
 GLOBAL TRANSFER_SCAN_LOOKAHEAD_HOURS IS 6.
 GLOBAL TRANSFER_INTERPLANETARY_SAMPLES_PER_ORBIT IS 24.
-GLOBAL TRANSFER_INTERPLANETARY_TOF_SAMPLES IS 13.
 GLOBAL TRANSFER_INTERPLANETARY_MAX_DEPART_INDEX IS 27.
 GLOBAL TRANSFER_INTERPLANETARY_DEPART_LEAD IS 300.
 GLOBAL TRANSFER_LAMBERT_MIN_NODE_DV IS 10.
-GLOBAL TRANSFER_INTERPLANETARY_TOF_SPREAD_FRAC IS 0.45.
 GLOBAL TRANSFER_LAMBERT_SHORTLIST IS 24.
 GLOBAL TRANSFER_LAMBERT_REFINE_MAX_ITER IS 96.
 GLOBAL TRANSFER_LAMBERT_REFINE_STALL_LIMIT IS 3.
@@ -83,7 +81,6 @@ GLOBAL FUNCTION planInterplanetaryTransfer {
     LOCAL nDepart IS MAX(12, CEILING(scanSpan / departStep) + 1).
     SET nDepart TO MIN(nDepart, MAX(1, TRANSFER_INTERPLANETARY_MAX_DEPART_INDEX) + 1).
     LOCAL nTof IS MAX(3, TRANSFER_INTERPLANETARY_TOF_SAMPLES).
-    LOCAL tofSpread IS hohmannTof * MAX(0.1, TRANSFER_INTERPLANETARY_TOF_SPREAD_FRAC).
     LOCAL minDepartLead IS MAX(120, TRANSFER_INTERPLANETARY_DEPART_LEAD).
     LOCAL departStart IS TIME:SECONDS + minDepartLead.
     LOCAL bestDv IS 9999999.
@@ -103,7 +100,9 @@ GLOBAL FUNCTION planInterplanetaryTransfer {
     LOCAL rawDv IS 9999999.
     LOCAL rawVinf IS 9999999.
     LOCAL rawFlip IS FALSE.
-    LOCAL gates IS _lambertAnalyticGates(targetBody, transferCenter).
+    LOCAL rPark IS SHIP:ORBIT:SEMIMAJORAXIS.
+    IF rPark <= 0 { SET rPark TO BODY:RADIUS + MAX(0, SHIP:ALTITUDE). }
+    LOCAL gates IS lambertDepartureGates(targetBody, transferCenter, rPark).
     LOCAL vinfGate IS gates["VINF_GATE"].
     LOCAL dvGate IS gates["DV_GATE"].
 
@@ -143,9 +142,7 @@ GLOBAL FUNCTION planInterplanetaryTransfer {
         LOCAL vOrigin IS originState["v"].
 
         FROM { LOCAL ti IS 0. } UNTIL ti >= nTof STEP { SET ti TO ti + 1. } DO {
-            LOCAL tofFrac IS (ti / (nTof - 1)) - 0.5.
-            LOCAL tof IS hohmannTof + tofFrac * tofSpread * 2.
-            IF tof < 60 { SET tof TO 60. }
+            LOCAL tof IS lambertTransferTime(hohmannTof,ti,nTof).
             LOCAL arriveUt IS departUt + tof.
             LOCAL targetState IS orbitalStateVectors(targetBody, arriveUt, transferCenter).
             LOCAL r2 IS targetState["p"].
@@ -406,29 +403,6 @@ LOCAL FUNCTION _lambertLogFrameSetup {
         + " originStateCenter=" + transferCenter:NAME
         + " targetStateCenter=" + transferCenter:NAME
         + " shipLocalStateCenter=" + BODY:NAME).
-}
-
-LOCAL FUNCTION _lambertAnalyticGates {
-    PARAMETER targetBody.
-    PARAMETER transferCenter.
-
-    LOCAL rOrigin IS BODY:ORBIT:SEMIMAJORAXIS.
-    LOCAL rTarget IS targetBody:ORBIT:SEMIMAJORAXIS.
-    LOCAL aTransfer IS (rOrigin + rTarget) / 2.
-    LOCAL vTransfer IS SQRT(transferCenter:MU
-        * (2 / rOrigin - 1 / aTransfer)).
-    LOCAL vOriginCirc IS SQRT(transferCenter:MU / rOrigin).
-    LOCAL vInfHohmann IS ABS(vTransfer - vOriginCirc).
-    LOCAL rPark IS SHIP:ORBIT:SEMIMAJORAXIS.
-    IF rPark <= 0 { SET rPark TO BODY:RADIUS + MAX(0, SHIP:ALTITUDE). }
-    LOCAL dvEject IS SQRT(vInfHohmann ^ 2 + 2 * BODY:MU / rPark)
-        - SQRT(BODY:MU / rPark).
-    RETURN LEXICON(
-        "VINF_HOHMANN", vInfHohmann,
-        "DV_EJECT", dvEject,
-        "VINF_GATE", 1.3 * vInfHohmann,
-        "DV_GATE", 1.5 * dvEject
-    ).
 }
 
 LOCAL FUNCTION _lambertSelectionInfo {

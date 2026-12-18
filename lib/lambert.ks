@@ -48,6 +48,37 @@
 @LAZYGLOBAL OFF.
 @CLOBBERBUILTINS ON.
 
+// PRELAUNCH and XING use the same time grid and circular reference cost.
+GLOBAL TRANSFER_INTERPLANETARY_TOF_SAMPLES IS 13.
+GLOBAL TRANSFER_INTERPLANETARY_TOF_SPREAD_FRAC IS 0.45.
+
+GLOBAL FUNCTION lambertTransferTime {
+    PARAMETER hohmannTof, ti, nTof.
+    LOCAL spread IS hohmannTof * MAX(0.1, TRANSFER_INTERPLANETARY_TOF_SPREAD_FRAC).
+    RETURN MAX(60,hohmannTof + (ti / (nTof - 1) - 0.5) * spread * 2).
+}
+
+GLOBAL FUNCTION lambertDepartureGates {
+    PARAMETER targetBody.
+    PARAMETER transferCenter, rPark.
+
+    LOCAL rOrigin IS BODY:ORBIT:SEMIMAJORAXIS.
+    LOCAL rTarget IS targetBody:ORBIT:SEMIMAJORAXIS.
+    LOCAL aTransfer IS (rOrigin + rTarget) / 2.
+    LOCAL vTransfer IS SQRT(transferCenter:MU
+        * (2 / rOrigin - 1 / aTransfer)).
+    LOCAL vOriginCirc IS SQRT(transferCenter:MU / rOrigin).
+    LOCAL vInfHohmann IS ABS(vTransfer - vOriginCirc).
+    LOCAL dvEject IS SQRT(vInfHohmann ^ 2 + 2 * BODY:MU / rPark)
+        - SQRT(BODY:MU / rPark).
+    RETURN LEXICON(
+        "VINF_HOHMANN", vInfHohmann,
+        "DV_EJECT", dvEject,
+        "VINF_GATE", 1.3 * vInfHohmann,
+        "DV_GATE", 1.5 * dvEject
+    ).
+}
+
 // Clamp helper for trig arguments that must stay in [-1, 1].
 LOCAL FUNCTION _clamp1 {
     PARAMETER val.
