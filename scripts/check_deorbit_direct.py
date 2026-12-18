@@ -4,6 +4,7 @@ Runs the real outer planner, fallback and shared pre-burn refitter. The
 response curve is synthetic, anchored at boot018's reported state; no
 claim that it reconstructs native TR/terrain or the actual derivative.
 """
+import math
 from types import SimpleNamespace as NS
 
 import check_deorbit_solver as solver
@@ -17,7 +18,7 @@ class Flag:
     def __bool__(self):return self.value
 
 
-def context(case='ok',used=43,legacy=False):
+def context(case='ok',used=43,legacy=False,setup_only=False):
     retro0,normal0=18.9307594727723,-.872702194955142
     ut=170. if case=='late' else 5039859.86456794
     def oracle(ut,retro,normal):
@@ -86,12 +87,16 @@ def context(case='ok',used=43,legacy=False):
     def fit(row,lat,lng,lead):
         if case=='foreign':nodes.append('foreign');present.value=True
         return run(fallback,dict(env,solved=row,targetLat=lat,targetLng=lng,minLead=lead))
+    def refit(node,lat,lng,emit=True,planning=False):
+        return run(ready,dict(env,nd=node,targetLat=lat,targetLng=lng,
+                              emitModelDiagnostic=emit,planning=planning))
     env.update(_planRetroNode=plan,remove_probe=remove,landingDeorbitLeadPolicy=policy,
                _readGeometricDeorbitNode=read,landingDeorbitNodeAccepted=admit,
-               landingDeorbitNodeReady=lambda node,lat,lng,emit=True:run(ready,dict(env,nd=node,targetLat=lat,targetLng=lng,emitModelDiagnostic=emit)),
+               landingDeorbitNodeReady=refit,
                _targetDeorbitPoweredFallback=fit,
                charge_forecast=lambda:setattr(count,'value',count.value+1),
                reserve_fit=lambda:setattr(count,'value',count.value+7))
+    if setup_only:return env,nodes
     source=powered_source().replace('SET _deorbitEvaluations TO _deorbitEvaluations+1.','charge_forecast().')
     source=source.replace('SET _deorbitEvaluations TO _deorbitEvaluations+7.','reserve_fit().')
     if legacy:
@@ -133,6 +138,79 @@ def check_limits_and_failures():
     print('PASS: full seven-forecast reservation is required even at the64 limit; invalid/flat/NaN response, terrain/light/cross/normal/fuel, Abort/body/deadline, interrupted/throttled/descent craft and foreign nodes remain unapproved; all owned temporary nodes removed')
 
 
+def check_lander3_powered_cross():
+    # Boot 016 measured three retrograde forecasts at normal=-2.5. Only
+    # the normal response is synthetic. Try both possible handednesses.
+    retro0=24.4880549153933
+    for case in ('reported','mirror','cross-first','distance','retained','flat','capped',
+                 'terrain','light','abort','invalid','late','fuel','coupled'):
+        env,nodes=context(setup_only=True)
+        env['TIME'].SECONDS=6008061.9
+        env.update(TARGET_DEORBIT_NORMAL_DV_CAP=2.6 if case=='capped' else 110,
+                   _targetDeorbitCrossAuthority=lambda _:3065,
+                   _targetDeorbitTerrainAccepted=lambda *_:case!='terrain',
+                   landingLightNodeAllowed=lambda *_:case!='light')
+        start=retro0+5 if case in ('cross-first','distance') else retro0
+        epoch=6070266.88379
+        samples=[]
+        def policy(nd,lat,lng):
+            assert (lat,lng)==(1.460223,-42.637998) and nd.TIME==epoch and nd.RADIALOUT==0
+            r=-nd.PROGRADE-retro0
+            n=nd.NORMAL+2.5
+            samples.append((r,n))
+            env['TIME'].SECONDS+=8
+            if n and case=='abort':env['ABORT'].value=True
+            if n and case=='late':env['TIME'].SECONDS+=160
+            if n and case=='fuel':env['SHIP'].DELTAV.VACUUM=10
+            down,err,cross=(14190.979,862.856,942) if r<.01 else (9452.664,784.503,962)
+            if r>1:
+                down,err,cross=6007.819,325.671,1088
+                if case=='distance':err,cross=600,580
+                if case=='coupled':err+=-225*n-300*(r-5)
+            slope={'flat':0,'mirror':-350}.get(case,350)
+            cross+=slope*n
+            if n and case=='invalid':cross=math.nan
+            return solver.Lex(VALID=True,AIM=down-err,MIN=down-err-750,MAX=down-err+750,
+                              CAPTURE_DIST=math.hypot(err,cross),CAPTURE_CROSS=cross,
+                              CAPTURE_TOLERANCE=750)
+        def read(nd,lat,lng,aim):
+            r=-nd.PROGRADE-retro0
+            down=14190.979 if r<.01 else (9452.664 if r<1 else 6007.819)
+            row=solver.impact(nd.TIME,-nd.PROGRADE,nd.NORMAL,down-15000,1619)
+            row['ERR']=down-aim
+            return row
+        env.update(landingDeorbitLeadPolicy=policy,_readGeometricDeorbitNode=read)
+        removed=[]
+        remove=env['remove_probe']
+        def cleanup(nd):
+            removed.append(nd)
+            remove(nd)
+        env['remove_probe']=cleanup
+        if case=='retained':
+            node=env['_planRetroNode'](epoch,start,-2.5)
+            ok=env['landingDeorbitNodeReady'](node,1.460223,-42.637998,False)
+            assert nodes==[node] and not removed
+        else:
+            row=solver.impact(epoch,start,-2.5,-809,1654)
+            fit=env['_targetDeorbitPoweredFallback'](row,1.460223,-42.637998,120)
+            ok=fit['VALID']
+            assert not nodes and len(removed)==1
+            node=removed[0]
+        assert ok==(case in ('reported','mirror','cross-first','distance','coupled')),(case,samples)
+        assert len(samples)<=7 and node.TIME==epoch and node.RADIALOUT==0
+        if ok:
+            assert env['_deorbitLastCheck']['POLICY']['CAPTURE_DIST']<=750
+            assert env['_deorbitLastCheck']['SOLUTION']['NORMAL']==node.NORMAL
+            if case=='reported':assert len(samples)==5 and -5.7<node.NORMAL<-5.5
+            if case=='coupled':assert len(samples)==7
+        else:
+            assert node.NORMAL==-2.5 and node.PROGRADE==-start,case
+        if case=='retained':assert all(n==0 for _,n in samples)
+        if case=='capped':assert all(abs(n-2.5)<=2.6 for _,n in samples)
+    print('PASS: Lander3 powered miss switches from retrograde to measured normal and back within seven forecasts, both signs, fixed waypoint and retained-node isolation')
+
+
 if __name__=='__main__':
     check_reported_stall()
     check_limits_and_failures()
+    check_lander3_powered_cross()

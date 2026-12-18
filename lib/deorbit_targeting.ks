@@ -563,7 +563,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
     // ignition gate and powered travel. Charge its full seven-forecast
     // ceiling before entering it; no reset or increase of the search cap.
     IF NOT poweredAccepted AND NOT ABORT AND _deorbitEvaluations+7 <= TARGET_DEORBIT_MAX_EVALUATIONS
-            AND (poweredReason = "insufficient-braking-lead" OR poweredReason = "excessive-braking-lead") {
+            AND _targetRefitAllowed(poweredReason,TRUE) {
         SET _deorbitEvaluations TO _deorbitEvaluations+7.
         mLogSummary("STATS deorbit direct-fit status=begin reservedForecasts=7 trials="
             + _deorbitEvaluations + "/" + TARGET_DEORBIT_MAX_EVALUATIONS
@@ -854,64 +854,93 @@ GLOBAL FUNCTION landingDeorbitNodeAccepted {
     RETURN _targetDeorbitTerrainAccepted(nd:TIME, targetLat, targetLng).
 }
 
-// A late forecast can change even with an unchanged TR impact. Refit ONLY
-// its along-track residual, at the same epoch and with the same normal/radial
-// components. Never replace/detach the executor's node or relax admission.
-// This is a separate bounded pre-burn pass, not a reset of the orbital search.
+LOCAL FUNCTION _targetRefitAlong {
+    PARAMETER reason.
+    RETURN reason = "insufficient-braking-lead" OR reason = "excessive-braking-lead".
+}
+
+LOCAL FUNCTION _targetRefitAllowed {
+    PARAMETER reason.
+    PARAMETER planning.
+    RETURN _targetRefitAlong(reason) OR (planning AND LANDING_FLEXIBLE_SITE <= 0
+        AND TARGET_DEORBIT_NORMAL_DV_CAP > 0
+        AND (reason = "powered-cross-track" OR reason = "powered-footprint-distance")).
+}
+
+// Late revalidation keeps normal fixed. Only a temporary planning node can
+// spend unused forecast pairs on the measured lateral error at brake capture.
+// Each pair measures one signed response and tests a bounded secant step.
 GLOBAL FUNCTION landingDeorbitNodeReady {
     PARAMETER nd.
     PARAMETER targetLat.
     PARAMETER targetLng.
     PARAMETER emitModelDiagnostic IS TRUE.
+    PARAMETER planning IS FALSE.
     IF landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic) { RETURN TRUE. }
-    IF LANDING_POWERED_LEAD <= 0 { RETURN FALSE. }
-    IF NOT _deorbitLastCheck["VALID"] { RETURN FALSE. }
+    IF LANDING_POWERED_LEAD <= 0 OR NOT _deorbitLastCheck["VALID"] { RETURN FALSE. }
     LOCAL reason IS _deorbitLastCheck["REASON"].
-    IF reason <> "insufficient-braking-lead" AND reason <> "excessive-braking-lead" { RETURN FALSE. }
+    IF NOT _targetRefitAllowed(reason,planning) { RETURN FALSE. }
     IF ABORT OR NOT HASNODE OR SHIP:STATUS <> "ORBITING" OR SHIP:PERIAPSIS <= 0
             OR stateGet("deorbit_burn_started","false") = "true"
             OR SHIP:THRUST > 0.001 OR SHIP:CONTROL:MAINTHROTTLE > 0
             OR SHIP:CONTROL:PILOTMAINTHROTTLE > 0 { RETURN FALSE. }
     LOCAL originalPro IS nd:PROGRADE.
+    LOCAL originalNormal IS nd:NORMAL.
     IF originalPro > -2 OR originalPro < -120 OR ABS(nd:RADIALOUT) > 0.001 { RETURN FALSE. }
     LOCAL originalBody IS SHIP:BODY.
-    LOCAL baseRetro IS -originalPro.
-    LOCAL baseError IS _deorbitLastCheck["ERR"].
     LOCAL deadline IS MIN(TIME:SECONDS+160,nd:TIME-90).
-    LOCAL iteration IS 0.
     LOCAL checks IS 1.
     LOCAL admitted IS FALSE.
-    mLogWarn("STATS deorbit preburn-refit status=begin residualM=" + ROUND(baseError,0)
-        + " retro=" + baseRetro + " eta=" + ROUND(nd:ETA,1) + " maxForecasts=7").
-    UNTIL iteration >= 3 OR ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR TIME:SECONDS+25 >= deadline {
-        LOCAL probeRetro IS MIN(120,baseRetro+0.5).
-        IF probeRetro-baseRetro < 0.01 { SET probeRetro TO MAX(2,baseRetro-0.5). }
-        SET probeRetro TO MAX(-originalPro-10,MIN(-originalPro+10,probeRetro)).
-        LOCAL probeDv IS probeRetro-baseRetro.
+    mLogWarn("STATS deorbit preburn-refit status=begin residualM=" + ROUND(_deorbitLastCheck["ERR"],0)
+        + " retro=" + -originalPro + " eta=" + ROUND(nd:ETA,1) + " maxForecasts=7").
+    UNTIL checks >= 7 OR ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR TIME:SECONDS+25 >= deadline {
+        LOCAL lateral IS NOT _targetRefitAlong(reason).
+        LOCAL baseDv IS -nd:PROGRADE.
+        LOCAL baseError IS _deorbitLastCheck["ERR"].
+        LOCAL lo IS MAX(2,-originalPro-10).
+        LOCAL hi IS MIN(120,-originalPro+10).
+        IF lateral {
+            SET baseDv TO nd:NORMAL.
+            SET baseError TO _deorbitLastCheck["POLICY"]["CAPTURE_CROSS"].
+            LOCAL available IS _targetDeorbitBudget().
+            IF NOT (available > ABS(nd:PROGRADE) AND available < 1e30) { BREAK. }
+            LOCAL capDv IS MIN(TARGET_DEORBIT_NORMAL_DV_CAP,SQRT(available^2-nd:PROGRADE^2)).
+            SET lo TO MAX(-capDv,originalNormal-10).
+            SET hi TO MIN(capDv,originalNormal+10).
+            mLogSummary("STATS deorbit lateral-fit normal=" + baseDv + " captureCrossM=" + ROUND(baseError,0)
+                + " forecastsLeft=" + (7-checks)).
+        }
+        IF NOT (lo <= baseDv AND baseDv <= hi AND ABS(baseError) < 1e30) { BREAK. }
+        LOCAL probeDv IS MIN(0.5,hi-baseDv).
+        IF probeDv < 0.01 OR (lateral AND baseDv < 0 AND baseDv-lo >= 0.5) {
+            SET probeDv TO MAX(-0.5,lo-baseDv).
+        }
         IF ABS(probeDv) < 0.01 { BREAK. }
-        SET nd:PROGRADE TO -probeRetro.
+        IF lateral { SET nd:NORMAL TO baseDv+probeDv. }
+        ELSE { SET nd:PROGRADE TO -(baseDv+probeDv). }
         SET checks TO checks+1.
         SET admitted TO landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic).
         IF admitted { BREAK. }
         IF ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR NOT _deorbitLastCheck["VALID"] { BREAK. }
         SET reason TO _deorbitLastCheck["REASON"].
-        IF reason <> "insufficient-braking-lead" AND reason <> "excessive-braking-lead" { BREAK. }
-        LOCAL slope IS (_deorbitLastCheck["ERR"]-baseError)/probeDv.
+        IF NOT _targetRefitAllowed(reason,planning) { BREAK. }
+        LOCAL probeError IS _deorbitLastCheck["ERR"].
+        IF lateral { SET probeError TO _deorbitLastCheck["POLICY"]["CAPTURE_CROSS"]. }
+        LOCAL slope IS (probeError-baseError)/probeDv.
         IF NOT (ABS(slope) >= 1 AND ABS(slope) < 1e30) OR TIME:SECONDS+25 >= deadline { BREAK. }
-        LOCAL trialRetro IS MAX(2,MIN(120,baseRetro+MAX(-5,MIN(5,-baseError/slope)))).
-        SET trialRetro TO MAX(-originalPro-10,MIN(-originalPro+10,trialRetro)).
-        IF ABS(trialRetro-baseRetro) < 0.001 { BREAK. }
-        SET nd:PROGRADE TO -trialRetro.
+        LOCAL trialDv IS MAX(lo,MIN(hi,baseDv+MAX(-5,MIN(5,-baseError/slope)))).
+        IF ABS(trialDv-baseDv) < 0.001 { BREAK. }
+        IF lateral { SET nd:NORMAL TO trialDv. }
+        ELSE { SET nd:PROGRADE TO -trialDv. }
         SET checks TO checks+1.
         SET admitted TO landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic).
         IF admitted { BREAK. }
         IF ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR NOT _deorbitLastCheck["VALID"] { BREAK. }
         SET reason TO _deorbitLastCheck["REASON"].
-        IF reason <> "insufficient-braking-lead" AND reason <> "excessive-braking-lead" { BREAK. }
-        IF NOT (ABS(_deorbitLastCheck["ERR"]) < ABS(baseError)) { BREAK. }
-        SET baseRetro TO trialRetro.
-        SET baseError TO _deorbitLastCheck["ERR"].
-        SET iteration TO iteration+1.
+        IF NOT _targetRefitAllowed(reason,planning) { BREAK. }
+        LOCAL trialError IS _deorbitLastCheck["ERR"].
+        IF lateral { SET trialError TO _deorbitLastCheck["POLICY"]["CAPTURE_CROSS"]. }
+        IF NOT (ABS(trialError) < ABS(baseError)) { BREAK. }
     }
     // REASON alone cannot approve terrain or a cancelled/deadline-late check.
     IF admitted AND NOT ABORT AND HASNODE AND TIME:SECONDS < deadline
@@ -920,10 +949,13 @@ GLOBAL FUNCTION landingDeorbitNodeReady {
             AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
             AND landingLightNodeAllowed(nd,targetLat,targetLng) {
         mLog("STATS deorbit preburn-refit status=accepted forecasts=" + checks
-            + " retro=" + -nd:PROGRADE + " residualM=" + ROUND(_deorbitLastCheck["ERR"],0)).
+            + " retro=" + -nd:PROGRADE + " normal=" + nd:NORMAL + " residualM=" + ROUND(_deorbitLastCheck["ERR"],0)).
         RETURN TRUE.
     }
-    IF HASNODE { SET nd:PROGRADE TO originalPro. WAIT 0.5. }
+    IF HASNODE {
+        IF planning AND nd:NORMAL <> originalNormal { SET nd:NORMAL TO originalNormal. }
+        SET nd:PROGRADE TO originalPro. WAIT 0.5.
+    }
     mLogWarn("STATS deorbit preburn-refit status=hold forecasts=" + checks + " originalNodeRestored=" + HASNODE).
     RETURN FALSE.
 }
@@ -952,7 +984,7 @@ LOCAL FUNCTION _targetDeorbitPoweredFallback {
     LOCAL planningBody IS SHIP:BODY.
     LOCAL nd IS _planRetroNode(solved["UT"],solved["RETRO"],solved["NORMAL"]).
     WAIT 0.5.
-    LOCAL admitted IS landingDeorbitNodeReady(nd,targetLat,targetLng,FALSE).
+    LOCAL admitted IS landingDeorbitNodeReady(nd,targetLat,targetLng,FALSE,TRUE).
     SET result["LAST_REASON"] TO "invalid-model".
     IF _deorbitLastCheck["VALID"] {
         SET result["LAST_REASON"] TO _deorbitLastCheck["REASON"].

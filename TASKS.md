@@ -6,11 +6,18 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Minmus-Lander3, boot 016 at UT 6008078. The final forecast met
+  the lead tolerance but missed waypoint A by 1,088 m sideways. The orbital
+  refit can now use leftover forecasts to correct normal delta-v. Tests
+  cover both signs of a simulated lateral response and the recorded
+  retrograde samples. NEXT verify native `lateral-fit`, powered distance
+  within 750 m and the final validated node on a linked reboot.
+
 - Espoir-Minmus-Lander3, boot 011 at UT 6007638.9. Capture succeeded and
   SHAPE reached 89.98° in a roughly 15.0 × 15.2 km orbit. The 1.651 m/s
   plane burn stopped with a 0.050056509 m/s residual. The recovery test
   now covers this thrust-axis stop and rechecks the achieved orbit on
-  reboot. NEXT verify native SHAPE handoff to LAND_PREP and LANDING_REVIEW.
+  reboot. The flight reached LANDING_REVIEW and LAND_DEORBIT.
 
 - Espoir-Minmus-Lander3, 2026-12-18. Espoir-Minmus-Lander1_5811352
   boot 009 blocked at UT 5995012 after 0.0669 and 0.0746 m/s corrections

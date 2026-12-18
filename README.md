@@ -510,15 +510,17 @@ adjustment. `STATS deorbit powered-fit` reports actual downfield distance,
 the fresh lead aim, residual, cross-track and trial count. A hold includes
 `stop=trial-budget` or `stop=no-improving-step` and the remaining error.
 
-If the ballistic refinement stalls while the powered miss remains large,
-the orbital planner reuses the pre-burn refitter to measure powered residual
-against retrograde delta-v directly. It keeps the burn epoch and normal
-component, permits at most seven fresh forecasts and reserves that allowance
-inside the same 64-trial cap. Far-from-target inner steps preserve those
-slots; near-root polishing retains its existing budget. The refitter still
-checks terrain, fuel, light, cross-track, timing and interrupted-burn state.
-`STATS deorbit direct-fit` reports the reservation, outcome and last error.
-Intermediate refit rows stay compact; the final full model is retained once.
+If ballistic refinement stalls, the orbital planner can measure how changing
+retrograde delta-v affects the predicted position after braking. Once the
+lead is in range, a fixed-site mission with normal corrections enabled can
+use the remaining forecasts to measure and correct sideways error. This
+keeps the waypoint and burn time fixed. Only a temporary planning node can
+change its normal component. Each axis allows steps up to 5 m/s and a total
+change up to 10 m/s within the mission and fuel limits. Both axes share
+seven fresh forecasts within the same 64-trial cap. Each candidate still
+needs to pass geometry, powered distance, terrain, fuel, light and timing
+checks. `STATS deorbit lateral-fit` logs the signed error and remaining
+forecasts. `STATS deorbit direct-fit` reports the outcome and last error.
 
 Refinement prefers a candidate that meets all acceptance limits over one
 that fails a limit, before comparing their optimization scores. This avoids
