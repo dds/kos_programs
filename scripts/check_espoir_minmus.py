@@ -320,6 +320,12 @@ def check_contract_two_sites_return():
         env,_,_,events,updates,_=fixture(True,'minmus_contract_lander_return')
         assert env['excursionSelect'](fleet.native(dict(after=after)),False)
         assert updates['SEQUENCE'][-1]=='RETURN_SETUP' and not events
+    check_assisted_return(cfg)
+    print('PASS: B-plane/capture and SHAPE target15km polar parking without the surveyor contract/review; older high captures retain plane-first preparation, later visits retain return ledgers, and two fresh return boots keep52km entry/chutes/assistance/10m/s/no-autowarp')
+
+
+def check_assisted_return(cfg):
+    import check_surface_return as home
     # Execute both real return serializers with the real coast policy writer.
     writer=function_body(home.SETUP,'_writeCoastAutomation')
     rows=re.findall(r'LOG (.*?) TO profilePath\.',writer)
@@ -334,10 +340,34 @@ def check_contract_two_sites_return():
     assert surface['SEQUENCE']==['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']
     assert surface['PARKING_ALT']==15000 and surface['LAUNCH_INCLINATION']==0
     assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','AEROBRAKE','DESCENT','DONE']
-    assert returned['AEROBRAKE_PE']==returned['MCC_AEROBRAKE_SAFE_PE_MIN']==52000
+    assert returned['ESCAPE_PE']==returned['AEROBRAKE_PE']==returned['MCC_AEROBRAKE_SAFE_PE_MIN']==52000
+    assert returned['MCC_AEROBRAKE_SAFE_PE_MAX']==53000 and returned['AEROBRAKE_REENTRY_DIR']=='RETROGRADE'
+    assert returned['ESCAPE_KSC_TARGET']==returned['AEROBRAKE_TARGETING']==0
     assert returned['AEROBRAKE_AP_BURN']==1 and returned['AEROBRAKE_AP_RESERVE_DV']==10 and returned['COAST_AUTO_WARP']==0
     assert returned['AEROBRAKE_ARM_CHUTES']==1 and returned['DESCENT_DECOUPLER_TAG']=='none'
-    print('PASS: B-plane/capture and SHAPE target15km polar parking without the surveyor contract/review; older high captures retain plane-first preparation, later visits retain return ledgers, and two fresh return boots keep52km entry/chutes/assistance/10m/s/no-autowarp')
+
+
+def check_home_command():
+    import check_surface_return as home
+    source=function_body((ROOT/'cmd/home.ks').read_text(),'_cmdHome')
+    for case in ('science','done','node','abort','airborne','burn','throttle','route','missing'):
+        env,ship,state,events,_,_=fixture(True)
+        state.update(phase='DONE' if case=='done' else 'SURFACE_SCIENCE',
+                     burn_pending='true' if case=='burn' else 'false',hop_route_active=case=='route')
+        if case=='airborne':ship.STATUS='FLYING'
+        if case=='throttle':ship.CONTROL.PILOTMAINTHROTTLE=1
+        env.update(home.defaults(),BODY=ship.BODY,HASNODE=case=='node',ABORT=case=='abort',
+            bootLibLoadList=lambda libs:None,BOOT_LIB_RAN=fleet.Items([] if case=='missing' else ['return_setup','power']),
+            ADDONS=NS(KAC=NS(AVAILABLE=True)),kacShipAlarmName=lambda name:'Probe: '+name,
+            LISTALARMS=lambda _: [NS(NAME='Probe: Surface science review: Minmus',ID='review'),
+                                  NS(NAME='Other: Surface science review: Minmus',ID='other')],
+            DELETEALARM=events.append,phaseSurfaceReturnSetup=lambda:events.append('return'))
+        execute(source,env)
+        if case in ('science','done'):
+            assert events==['review','return'],events
+            check_assisted_return(env)
+        else:assert not events,case
+    print('PASS: home from settled science/DONE, scoped KAC cleanup, interrupted burn and control guards')
 
 
 def check_surface_review_stop():
@@ -434,5 +464,6 @@ if __name__=='__main__':
     check_excursion_block_reasons()
     check_per_visit_surface_science()
     check_contract_two_sites_return()
+    check_home_command()
     check_surface_review_stop()
     check_mun_contract_survey_return()

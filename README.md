@@ -1643,7 +1643,22 @@ remain explicit choices. No automatic warp is enabled.
 The original Minmus lander stops in `LANDING_REVIEW` for its first site; use `landsite`
 as described below. After each touchdown it takes ten minutes for science,
 with a KAC review alarm, sets the brakes and returns to the prompt. No relaunch
-is automatic. For another site, select a waypoint on Minmus and run:
+is automatic. To return directly from a settled Minmus or Mun landing, let
+science finish or interrupt it with Ctrl+C. Check for any active transmission,
+recharge, verify the engines and reaction wheels are enabled and run
+
+```ks
+RUNPATH("0:/cmd/home.ks").
+```
+
+This replaces the current mission with a 15 km eastward parking ascent and
+a Kerbin return. PRELAUNCH auto-arms after 30 seconds. Press H to hold or
+Space to arm sooner. The return targets 52 km Pe with a 52–53 km correction
+corridor, retrograde engine assistance and a 10 m/s assist reserve. Auto-warp
+and KSC targeting stay off. The stack stays together through entry. Provide
+thermal protection and parachutes for recovery. Without them expect a loss.
+
+For another site instead, select a waypoint on Minmus and run:
 
 ```ks
 RUNPATH("0:/cmd/visit.ks").
