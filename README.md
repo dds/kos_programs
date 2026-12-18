@@ -1218,14 +1218,21 @@ the departure corridor check rejects it. Inspect and delete that stale node
 in the map, then `REBOOT.` to let XING create the actual transfer. Keep the
 departure Pe corridor intact; a missing encounter is not a solved bad Pe.
 If a saved, never-ignited XING node has drifted outside that corridor, XING
-can polish its vector at the original epoch before execution. This applies
-only to a matching saved local-moon departure with the correct first encounter,
-idle controls and sufficient burn/alignment lead. The correction is bounded
-to1m/s and20 game seconds, then must pass the original Pe corridor again.
-A failed solve restores the original node; foreign nodes and flown or
-interrupted departures are retained for their existing recovery path.
-`STATS transfer resume-polish` records the result. No new departure is planned
-over a burn that has already started.
+can adjust its vector at the original epoch before execution. The saved
+departure must match, controls must be idle and sufficient time must remain
+for alignment and ignition. The adjustment is limited to 1 m/s and 20 game
+seconds. Local moon transfers require the correct first encounter and must
+pass the original Pe corridor again.
+
+For `moho_flyby`, a reboot can also recover a missing Moho encounter on
+an unflown Kerbin escape. Leave the saved node in place at 1×. XING checks
+the parent transit and tries up to 24 small changes across three axes. It
+rechecks the best direct positive Moho pass before resuming the burn wait.
+Look for `STATS transfer flyby-recheck` and `STATS transfer resume-polish`.
+A failed search restores the original node. If the probe is still in low
+Kerbin orbit and the departure never fired, delete the stale departure,
+run `RUNPATH("0:/cmd/transferretry.ks").` and then `REBOOT.` for a new plan.
+Flown or interrupted departures keep their separate recovery path.
 The installed addon exposes `ASCENT:ENABLED`; the handoff uses that signal
 and does not require the newer top-level `NODE` interface.
 

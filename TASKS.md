@@ -6,6 +6,12 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Moho-Probe-B1 at UT 6071269.2. Boot 005 rejected the unflown
+  1592.3 m/s XING node at UT 6077392.9. Boot 003 had predicted Moho Pe
+  7486.7 km. Bounded vector repair now permits the expected solar transit.
+  NEXT check initialPeKm, corrected Pe, burn wait and actual encounter in
+  flight. The older rejection log omitted the patch and Pe details.
+
 - Espoir-Moho-Probe-B2 at UT 6069008. XING stopped with 0.05639 m/s
   remaining. Its estimated closest approach was 9705.3 km against a
   9646.7 km SOI. Linked reboot during escape can hand an owned tiny tail

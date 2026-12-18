@@ -17,8 +17,6 @@ GLOBAL ESCAPE_AOP IS -1.
 LOCAL MAX_RETRIES IS 5.
 GLOBAL TRANSFER_POST_BURN_HANDOFF_SOI_MULT IS 1.0.
 
-GLOBAL TRANSFER_FLYBY_ACQUIRE IS 0.
-
 LOCAL FUNCTION _xingStoppedTail {
     PARAMETER report.
     LOCAL residual IS stateGetNum("burn_abort_residual",-1).
@@ -287,7 +285,11 @@ GLOBAL FUNCTION phaseTransfer {
         IF NOT maneuverBurnInterrupted() AND NOT maneuverDepartureFlown() {
             IF NOT transferRevalidateUnflown(existing, target, CAPTURE_PE) {
                 IF HASNODE AND NEXTNODE = existing { transferDepartureReady(existing,target,CAPTURE_PE). }
-                mLogError("Existing node is not a validated departure. It may be a parking/circularization remainder; inspect it, delete only if stale, then REBOOT to plan the transfer.").
+                mLogError("Existing node is not a validated departure. No burn authorized.").
+                IF pending = "true" AND stateGet("burn_started","") = "false" AND stateGet("burn_phase","") = "XING" {
+                    PRINT "Unflown XING. To replan from low Kerbin orbit, verify no thrust was applied,".
+                    PRINT "delete only the stale departure, run cmd/transferretry.ks, then REBOOT.".
+                } ELSE { PRINT "Check for an old parking node or a changed transfer before replanning.". }
                 yieldToPrompt().
                 RETURN.
             }

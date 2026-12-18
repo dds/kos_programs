@@ -39,7 +39,8 @@ def fixture(response=None):
         yieldToPrompt=lambda:events.append('hold'))
     env['fixture_wait']=lambda dt:setattr(env['TIME'],'SECONDS',env['TIME'].SECONDS+dt)
     for name in ('transferCorrectionFollows','transferImpactTargetEnabled','transferDepartureAim',
-                 'transferDepartureReady','_departurePeCanProbe','_refineLocalDeparturePe','transferRevalidateUnflown'):
+                 'transferDepartureReady','_departurePeCanProbe','_refineLocalDeparturePe','_flybyDeparturePath',
+                 '_repairFlybyDeparture','transferRevalidateUnflown'):
         env[name]=lambda *args,name=name:harness.invoke(SOURCE,name,env,*args)
     return env,nd,target,saved,events
 
@@ -97,6 +98,68 @@ def check_failed_probe_restores_and_guards():
     print('PASS: flat/over-cap/late/unsafe/unowned/interrupted/wrong-body/missing-patch cases preserve the exact original node and mission; Abort/control/phase changes during probing restore its vector, and a foreign node is untouched')
 
 
+def check_moho_saved_departure():
+    for case in ('missing','impact','settles','wrong-primary','intervening','disabled','unknown',
+                 'launched','excess','late','lost','abort','unsafe','foreign','wrong-target','no-solve'):
+        env,nd,target,saved,events=fixture()
+        sun=NS(NAME='Sun')
+        target.NAME,target.BODY,target.RADIUS,target.SOIRADIUS=Text('Moho'),sun,250000,9646663
+        ship=env['SHIP']
+        ship.BODY.HASBODY,ship.BODY.BODY=True,sun
+        nd.TIME=6077392.90366
+        nd.PROGRADE=1592.317833
+        transit=NS(BODY=sun,HASNEXTPATCH=False,NEXTPATCH=NS(BODY=target))
+        nd.ORBIT=NS(BODY=ship.BODY,HASNEXTPATCH=True,NEXTPATCH=transit)
+        saved.update(mission_id='moho_flyby',burn_mission_id='moho_flyby',target=target.NAME,
+                     burn_launch_time=6063843,launch_time=6063843,burn_node_time=nd.TIME,burn_dv=nd.DELTAV.MAG)
+        env.update(TRANSFER_FLYBY_ACQUIRE=1,CAPTURE_INC=-1,CAPTURE_DIR='',CAPTURE_PE=25000,
+                   _firstPatchBodyName=lambda _:transit.BODY.NAME)
+        env['TIME'].SECONDS=6071269
+        original=vector(nd)
+        samples=[]
+        def patch(node,body):
+            if case=='settles' and samples:return NS(PERIAPSIS=7486700)
+            if case=='impact' and node.NORMAL==0:return NS(PERIAPSIS=-40000)
+            if case=='no-solve':return 0
+            if node.NORMAL>0:return NS(PERIAPSIS=-1)
+            if node.RADIALOUT>0:return NS(PERIAPSIS=9646663)
+            if node.NORMAL<=-.099 and (case!='lost' or len(samples)<26):
+                return NS(PERIAPSIS=25000+abs(node.NORMAL+.35)*1e6)
+            return 0
+        def wait(dt):
+            env['TIME'].SECONDS+=dt
+            samples.append(vector(nd))
+            if len(samples)==3:
+                if case=='abort':env['ABORT']=True
+                if case=='unsafe':ship.THRUST=.5
+                if case=='foreign':env['NEXTNODE']=NS(TIME=40,PROGRADE=60)
+        env.update(_getTargetPatch=patch,fixture_wait=wait)
+        if case=='wrong-primary':transit.BODY=NS(NAME='Mun')
+        if case=='intervening':transit.HASNEXTPATCH=True;transit.NEXTPATCH.BODY=NS(NAME='Eve')
+        if case=='disabled':env['TRANSFER_FLYBY_ACQUIRE']=0
+        if case=='unknown':del saved['burn_mission_id']
+        if case=='launched':env['maneuverDepartureFlown']=lambda:True
+        if case=='wrong-target':saved['target']='Eve'
+        if case=='excess':saved['burn_dv']-=1
+        if case=='late':env['TIME'].SECONDS=nd.TIME-90
+        before=saved.copy()
+        if case in ('missing','impact','settles'):
+            def burn():
+                assert env['transferDepartureReady'](nd,target,25000,False)
+                events.append('burn');return True
+            env['executeManeuver']=burn
+            harness.invoke(CONTROL,'phaseTransfer',env)
+            assert events==['burn','record','advance'],case
+            assert nd.NORMAL==(0 if case=='settles' else -.35)
+        else:
+            assert not env['transferRevalidateUnflown'](nd,target,25000),case
+            if case=='foreign':assert env['NEXTNODE'].PROGRADE==60
+            else:assert vector(nd)==original,case
+        assert saved==before
+        assert all(row[0]==original[0] and math.dist(row[1:],original[1:])<=1.000001 for row in samples)
+    print('PASS: B1 unflown departure reacquires direct Moho at fixed epoch, checks settled conics, restores failures, leaves unsafe/foreign/flown paths alone')
+
+
 def check_real_saved_node_phase():
     env,nd,target,saved,events=fixture()
     def burn():
@@ -111,4 +174,5 @@ def check_real_saved_node_phase():
 if __name__=='__main__':
     check_reported_boundary_drift()
     check_failed_probe_restores_and_guards()
+    check_moho_saved_departure()
     check_real_saved_node_phase()

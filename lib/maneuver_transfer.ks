@@ -24,6 +24,7 @@ GLOBAL TRANSFER_TMI_HANDOFF_SOI_MULT IS 1.0.
 GLOBAL TRANSFER_TMI_HANDOFF_MAX_STEPS IS 6.
 GLOBAL TRANSFER_PE_TOL IS 2000.
 GLOBAL TRANSFER_PE_REFINE_DV_CAP IS 100.
+GLOBAL TRANSFER_FLYBY_ACQUIRE IS 0.
 // Prefer a cheap airless impact only when BPLANE is the immediate next phase.
 // CAPTURE_PE remains the later safe periapsis; positive departure is a fallback.
 GLOBAL TRANSFER_IMPACT_TARGET IS 0.
@@ -252,7 +253,12 @@ GLOBAL FUNCTION transferDepartureReady {
         LOCAL encounter IS _getTargetPatch(nd,targetBody).
         LOCAL valid IS encounter <> 0 AND encounter:PERIAPSIS > 0
             AND encounter:PERIAPSIS < targetBody:SOIRADIUS-targetBody:RADIUS.
-        IF report AND NOT valid { mLogError("Departure blocked: missing or unsafe interplanetary encounter."). }
+        IF report AND NOT valid {
+            LOCAL predicted IS "missing".
+            IF encounter <> 0 { SET predicted TO ROUND(encounter:PERIAPSIS/1000,3). }
+            mLogError("Departure blocked: missing or unsafe interplanetary encounter. target="+targetBody:NAME
+                +" first="+_firstPatchBodyName(nd)+" predictedPeKm="+predicted+" nodeUt="+nd:TIME).
+        }
         RETURN valid.
     }
     LOCAL patch IS _getTargetPatch(nd, targetBody).
@@ -444,6 +450,59 @@ LOCAL FUNCTION _refineLocalDeparturePe {
     RETURN accepted.
 }
 
+// A saved flyby departure can lose the target patch on reload.
+// Try small changes around the original vector, keeping its epoch and
+// requiring a direct parent transit. Never authorize a closest approach alone.
+LOCAL FUNCTION _flybyDeparturePath {
+    PARAMETER nd, targetBody.
+    IF nd:ORBIT:BODY <> SHIP:BODY OR NOT nd:ORBIT:HASNEXTPATCH { RETURN FALSE. }
+    LOCAL transit IS nd:ORBIT:NEXTPATCH.
+    RETURN transit:BODY = targetBody:BODY AND (NOT transit:HASNEXTPATCH
+        OR transit:NEXTPATCH:BODY = targetBody).
+}
+
+LOCAL FUNCTION _repairFlybyDeparture {
+    PARAMETER nd, targetBody, targetPe, stopUt.
+    LOCAL cap IS MIN(1,TRANSFER_PE_REFINE_DV_CAP).
+    IF NOT (cap > 0 AND cap <= 1) { RETURN FALSE. }
+    LOCAL bestError IS 1e30.
+    LOCAL bestAxis IS "".
+    LOCAL bestValue IS 0.
+    LOCAL probes IS 0.
+    FOR fraction IN LIST(0.02,0.1,0.35,1) {
+        FOR axis IN LIST("PROGRADE","NORMAL","RADIALOUT") {
+            LOCAL original IS _nodeAxisGet(nd,axis).
+            FOR sign_ IN LIST(1,-1) {
+                IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+                LOCAL value_ IS original+sign_*cap*fraction.
+                _nodeAxisSet(nd,axis,value_).
+                WAIT 0.1.
+                IF NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+                SET probes TO probes+1.
+                IF _flybyDeparturePath(nd,targetBody) AND transferDepartureReady(nd,targetBody,targetPe,FALSE) {
+                    LOCAL hit IS _getTargetPatch(nd,targetBody).
+                    IF hit <> 0 AND ABS(hit:PERIAPSIS-targetPe) < bestError {
+                        SET bestError TO ABS(hit:PERIAPSIS-targetPe).
+                        SET bestAxis TO axis.
+                        SET bestValue TO value_.
+                    }
+                }
+            }
+            _nodeAxisSet(nd,axis,original).
+        }
+    }
+    IF bestAxis = "" OR NOT _departurePeCanProbe(nd,stopUt) { RETURN FALSE. }
+    _nodeAxisSet(nd,bestAxis,bestValue).
+    WAIT 0.2.
+    IF NOT _departurePeCanProbe(nd,stopUt) OR NOT _flybyDeparturePath(nd,targetBody)
+            OR NOT transferDepartureReady(nd,targetBody,targetPe,FALSE) { RETURN FALSE. }
+    LOCAL finalHit IS _getTargetPatch(nd,targetBody).
+    IF finalHit = 0 { RETURN FALSE. }
+    mLog("STATS transfer flyby-repair probes="+probes+" axis="+bestAxis
+        +" predictedPeKm="+ROUND(finalHit:PERIAPSIS/1000,3)).
+    RETURN TRUE.
+}
+
 // A saved, never-ignited XING node can drift a little while coasting or
 // reloading. Polish ONLY its vector, at most1m/s and20s, retaining the
 // original Pe/first-body gate. Failure restores the exact original node.
@@ -455,7 +514,7 @@ GLOBAL FUNCTION transferRevalidateUnflown {
     IF transferDepartureReady(nd,targetBody,targetPe,FALSE) { RETURN TRUE. }
     IF ABORT OR WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL
             OR NOT HASNODE OR ALLNODES:LENGTH <> 1 OR NEXTNODE <> nd
-            OR stateGet("phase","") <> "XING" OR targetBody:BODY <> SHIP:BODY
+            OR stateGet("phase","") <> "XING"
             OR stateGet("burn_pending","false") <> "true"
             OR stateGet("burn_started","false") <> "false"
             OR stateGet("burn_phase","") <> "XING" OR stateGet("burn_body","") <> SHIP:BODY:NAME
@@ -464,8 +523,23 @@ GLOBAL FUNCTION transferRevalidateUnflown {
             OR NOT (ABS(nd:TIME-stateGetNum("burn_node_time",-1)) < 0.5)
             OR NOT (SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
                 AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
-                AND SHIP:MASS > 0 AND SHIP:AVAILABLETHRUST > 0)
-            OR _firstPatchBodyName(nd) <> targetBody:NAME OR _getTargetPatch(nd,targetBody) = 0 {
+                AND SHIP:MASS > 0 AND SHIP:AVAILABLETHRUST > 0) { RETURN FALSE. }
+    LOCAL interplanetary IS targetBody:BODY <> SHIP:BODY.
+    IF interplanetary {
+        IF TRANSFER_FLYBY_ACQUIRE <> 1 OR NOT transferCorrectionFollows(SEQUENCE)
+                OR maneuverDepartureFlown() OR NOT (targetPe > 0 AND targetPe < targetBody:SOIRADIUS-targetBody:RADIUS)
+                OR NOT SHIP:BODY:HASBODY OR SHIP:BODY:BODY <> targetBody:BODY
+                OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
+                OR stateGet("mission_id","") = "" OR stateGet("burn_mission_id","") <> stateGet("mission_id","")
+                OR stateGetNum("burn_launch_time",-1) <> stateGetNum("launch_time",0)
+                OR stateGet("target","") <> targetBody:NAME OR NOT _flybyDeparturePath(nd,targetBody) {
+            RETURN FALSE.
+        }
+        LOCAL prior IS _getTargetPatch(nd,targetBody).
+        LOCAL priorPe IS "missing".
+        IF prior <> 0 { SET priorPe TO ROUND(prior:PERIAPSIS/1000,3). }
+        mLog("STATS transfer flyby-recheck target="+targetBody:NAME+" initialPeKm="+priorPe+" nodeUt="+nd:TIME).
+    } ELSE IF _firstPatchBodyName(nd) <> targetBody:NAME OR _getTargetPatch(nd,targetBody) = 0 {
         RETURN FALSE.
     }
     LOCAL nodeUt IS nd:TIME.
@@ -476,10 +550,20 @@ GLOBAL FUNCTION transferRevalidateUnflown {
     IF NOT (cost > 0 AND cost < 1e30 AND ABS(cost-stateGetNum("burn_dv",-1)) < 0.5) { RETURN FALSE. }
     LOCAL stopUt IS MIN(TIME:SECONDS+20,nodeUt-MAX(180,cost/(SHIP:AVAILABLETHRUST/SHIP:MASS)/2+60)).
     IF stopUt <= TIME:SECONDS+2 { RETURN FALSE. }
-    LOCAL savedCap IS TRANSFER_PE_REFINE_DV_CAP.
-    SET TRANSFER_PE_REFINE_DV_CAP TO MIN(savedCap,1).
-    LOCAL solved IS _refineLocalDeparturePe(nd,targetBody,transferDepartureAim(targetBody,targetPe),stopUt).
-    SET TRANSFER_PE_REFINE_DV_CAP TO savedCap.
+    LOCAL solved IS FALSE.
+    IF interplanetary {
+        // Let native conics settle once after loading a background vessel.
+        WAIT 0.5.
+        IF NOT _departurePeCanProbe(nd,stopUt) OR nd:TIME <> nodeUt OR nd:PROGRADE <> pro
+                OR nd:NORMAL <> nrm OR nd:RADIALOUT <> rad OR NOT _flybyDeparturePath(nd,targetBody) { RETURN FALSE. }
+        SET solved TO transferDepartureReady(nd,targetBody,targetPe,FALSE).
+        IF NOT solved { SET solved TO _repairFlybyDeparture(nd,targetBody,targetPe,stopUt). }
+    } ELSE {
+        LOCAL savedCap IS TRANSFER_PE_REFINE_DV_CAP.
+        SET TRANSFER_PE_REFINE_DV_CAP TO MIN(savedCap,1).
+        SET solved TO _refineLocalDeparturePe(nd,targetBody,transferDepartureAim(targetBody,targetPe),stopUt).
+        SET TRANSFER_PE_REFINE_DV_CAP TO savedCap.
+    }
     IF SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT HASNODE OR NEXTNODE <> nd { RETURN FALSE. }
     LOCAL change IS SQRT((nd:PROGRADE-pro)^2+(nd:RADIALOUT-rad)^2+(nd:NORMAL-nrm)^2).
     SET solved TO solved AND _departurePeCanProbe(nd,stopUt) AND nd:TIME = nodeUt AND change <= 1.001
