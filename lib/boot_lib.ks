@@ -237,7 +237,9 @@ GLOBAL FUNCTION bootLibArchiveOnly {
     PARAMETER ln.
     // A local intercept can reach PARK out of contact. Cache its solver
     // with the RDV band without expanding the usual XING installation.
-    IF ln = "lambert" AND SEQUENCE:CONTAINS("RDV") { RETURN FALSE. }
+    IF ln = "lambert" AND (SEQUENCE:CONTAINS("RDV")
+            OR SEQUENCE:CONTAINS("SOLAR_RETURN")
+            OR MISSION_CACHE_HANDOFF_PHASES:CONTAINS("SOLAR_RETURN")) { RETURN FALSE. }
     // The return correction executes in flight, including offline reboots.
     // XING can still leave the bulky legacy solver on the archive.
     IF ln = "maneuver_targeting" AND stateGet("lib_band", "") = "MCC" {

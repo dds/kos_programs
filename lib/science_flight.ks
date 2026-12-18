@@ -85,6 +85,7 @@ GLOBAL FUNCTION scienceFlightPulse {
     PARAMETER context.
     PARAMETER canTransmit.
     PARAMETER deferTag IS "".
+    PARAMETER observeOnly IS FALSE.
     // Enumerate modules by index: a part may carry several experiments.
     // kOS's typed API supports stock and selected DMagic modules; unsupported
     // modules (SCANsat, etc.) are left alone rather than guessing event names.
@@ -95,6 +96,7 @@ GLOBAL FUNCTION scienceFlightPulse {
             // A reserved instrument may still have a reading to send after
             // leaving low space. Defer only new deployments.
             IF experiment:ISTYPE("ScienceExperimentModule")
+                    AND (NOT observeOnly OR experiment:HASDATA)
                     AND (deferTag = "" OR part:TAG <> deferTag OR experiment:HASDATA) {
                 _scienceFlightStep(experiment,part:UID+":"+index,context,canTransmit).
             }

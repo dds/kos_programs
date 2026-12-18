@@ -10,6 +10,13 @@ GLOBAL FLYBY_SCIENCE_LOW_ALT IS 0.
 GLOBAL FLYBY_SCIENCE_MIN_EC IS 0.3.
 GLOBAL FLYBY_SCIENCE_LOW_TAG IS "".
 
+GLOBAL FLYBY_RECOVERY_TAG IS "".
+
+LOCAL FUNCTION _flybyRecovery {
+    RETURN FLYBY_RECOVERY_TAG <> "" AND (SHIP:PARTSTAGGED(FLYBY_RECOVERY_TAG):LENGTH > 0
+        OR SHIP:PARTSNAMED("ScienceBox"):LENGTH > 0 OR stateGet("sample_return",FALSE)).
+}
+
 LOCAL FUNCTION _flybySample {
     PARAMETER target.
     IF FLYBY_SCIENCE <= 0 OR ABORT OR WARP <> 0 OR SHIP:BODY <> target
@@ -20,8 +27,23 @@ LOCAL FUNCTION _flybySample {
         SET situation TO "SPACE_LOW".
         SET deferTag TO "".
     }
+    LOCAL recover IS _flybyRecovery().
+    // Reusable experiments remember their most recent situation. Do not
+    // redeploy in high space on exit and fill the box with duplicates.
+    IF recover AND situation = "SPACE_HIGH" AND SHIP:VERTICALSPEED > 0 {
+        IF stateGet("science_flight_pending",LEXICON()):LENGTH > 0 {
+            scienceFlightPulse(stateGet("mission_id","")+":"+target:NAME+":SPACE_LOW",FALSE,"",TRUE).
+        }
+        sampleInventory(TRUE,FLYBY_SCIENCE_LOW_TAG).
+        RETURN.
+    }
+    IF recover AND NOT stateGet("sample_return",FALSE) {
+        stateSet("sample_return",TRUE).
+        mLog("STATS flyby sample-return storage="+(sampleBox() <> 0)+" transmit=False").
+    }
     scienceFlightPulse(stateGet("mission_id","")+":"+target:NAME+":"+situation,
-        shipPowerFraction() >= FLYBY_SCIENCE_MIN_EC,deferTag).
+        NOT recover AND shipPowerFraction() >= FLYBY_SCIENCE_MIN_EC,deferTag).
+    IF recover { sampleInventory(TRUE,FLYBY_SCIENCE_LOW_TAG). }
 }
 
 // Stop solar searches before the inbound low-space science boundary. Use
@@ -65,6 +87,10 @@ GLOBAL FUNCTION phaseFlyby {
     IF HASNODE {
         mLogError("FLYBY: existing maneuver retained; review before coasting.").
         yieldToPrompt(). RETURN.
+    }
+    IF _flybyRecovery() AND SHIP:BODY = SUN AND stateGet("sample_return",FALSE) {
+        _flybyReturn().
+        RETURN.
     }
     IF SHIP:BODY <> target {
         mLog("Flyby waiting for " + target:NAME + " SOI.").
@@ -112,7 +138,11 @@ GLOBAL FUNCTION phaseFlyby {
         // The close-pass window never starts an attitude search or blind
         // minute-long wait. Preserve the existing attitude and sample at2Hz.
         LOCAL delay IS MIN(60,MAX(0.1,endUt-TIME:SECONDS)).
-        IF FLYBY_SCIENCE > 0 AND TIME:SECONDS >= lowUt { SET delay TO MIN(delay,0.5). }
+        IF FLYBY_SCIENCE > 0 AND TIME:SECONDS >= lowUt {
+            SET delay TO MIN(delay,0.5).
+            IF stateGet("sample_return",FALSE) AND TIME:SECONDS > peUt+60
+                    AND SHIP:ALTITUDE > FLYBY_SCIENCE_LOW_ALT { SET delay TO MAX(0.1,MIN(10,endUt-TIME:SECONDS)). }
+        }
         ELSE {
             SET solarRef TO trySolarHoldTick(solarRef,lowUt).
             SET delay TO MIN(delay,MAX(0.1,lowUt-TIME:SECONDS)).
@@ -126,7 +156,7 @@ GLOBAL FUNCTION phaseFlyby {
         mLogError("FLYBY: coast context changed; existing maneuver retained.").
         yieldToPrompt(). RETURN.
     }
-    IF FLYBY_EXIT_SOI > 0 AND SHIP:BODY = target {
+    IF (FLYBY_EXIT_SOI > 0 OR _flybyRecovery()) AND SHIP:BODY = target {
         IF SHIP:ORBIT:ECCENTRICITY < 1 {
             mLogError("FLYBY: bound orbit cannot coast to SOI exit.").
             yieldToPrompt(). RETURN.
@@ -138,8 +168,10 @@ GLOBAL FUNCTION phaseFlyby {
         }
         UNTIL ABORT OR HASNODE OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR SHIP:BODY <> target {
             SET solarRef TO trySolarHoldTick(solarRef).
-            _flybySample(target).
-            WAIT 60.
+            LOCAL poll IS 60.
+            IF SHIP:ORBIT:HASNEXTPATCH { SET poll TO MIN(poll,MAX(1,SHIP:ORBIT:NEXTPATCHETA)). }
+            IF NOT _flybyRecovery() { _flybySample(target). }
+            WAIT poll.
         }
         IF exitAlarm <> "" { DELETEALARM(exitAlarm). }
     }
@@ -151,8 +183,38 @@ GLOBAL FUNCTION phaseFlyby {
     orbitSummary().
     mLog("STATS flyby result target="+target:NAME+" body="+SHIP:BODY:NAME
         +" remainingDv="+SHIP:DELTAV:VACUUM+" deliveryConfirmed=False").
+    IF _flybyRecovery() { _flybyReturn(). RETURN. }
     LOCAL nextTgt IS FLYBY_NEXT_TARGET.
     IF nextTgt = "" AND target:HASBODY { SET nextTgt TO target:BODY:NAME. }
     IF nextTgt <> "" { stateSet("target",nextTgt). }
     nextPhase(xferSeq).
+}
+
+// Replace the outbound sequence so repeated BPLANE/coast names cannot
+// send the vehicle back to Moho. Retain the original mission identity.
+LOCAL FUNCTION _flybyReturn {
+    IF ABORT OR HASNODE OR SHIP:BODY <> SUN OR SHIP <> KUNIVERSE:ACTIVEVESSEL
+            OR SHIP:PARTSTAGGED(FLYBY_RECOVERY_TAG):LENGTH <> 1
+            OR NOT sampleInventory(FALSE,FLYBY_SCIENCE_LOW_TAG) {
+        mLogError("Sample return held. Check low-space readings, pending experiments, storage and separator.").
+        yieldToPrompt(). RETURN.
+    }
+    LOCAL settings IS LEXICON("TARGET_","KERBIN",
+        "SEQUENCE",LIST("SOLAR_RETURN","BPLANE","COAST_1HALF","REFINE_BPLANE",
+            "COAST_2HALF","CAPTURE","SAMPLE_ENTRY","SAMPLE_DESCENT","DONE"),
+        "MISSION_CACHE_HANDOFF_PHASES",LIST(),"LIBS_EXTRA",LIST(),
+        "BPLANE_TARGET","KERBIN","CAPTURE_PE",100000,"CAPTURE_MIN_PE",80000,"CAPTURE_MAX_PE",120000,
+        "TARGET_AP",9500000,"CAPTURE_ACCEPT_BOUND",1,"CAPTURE_RESERVE_DV",25,
+        "BPLANE_ARRIVAL_MODE","ORBIT","BPLANE_PE_ONLY",1,"BPLANE_PE_TOL",5000,
+        "BPLANE_MINIMUM_PE_TOL",18000,"BPLANE_CAPTURE_MARGIN",30,"BPLANE_TRIM_RESERVE_DV",30,
+        "REENTRY_PE",52000,"AEROBRAKE_TARGETING",0,"AEROBRAKE_PE_TARGETING",0,
+        "AEROBRAKE_AP_BURN",0,"AEROBRAKE_DECOUPLE_TAG","","AEROBRAKE_REENTRY_DIR","RETROGRADE",
+        "DESCENT_FAIRING_TAG","none","DESCENT_DECOUPLER_TAG","none",
+        "BURN_PROTECT_TAG","return_decoupler").
+    stateSet("sample_low_tag",FLYBY_SCIENCE_LOW_TAG).
+    stateSet("sample_release_tag",FLYBY_RECOVERY_TAG).
+    missionOverrideUpdate(settings).
+    stateSet("target","KERBIN").
+    stateSaveReloadState("SAMPLE_RETURN","SOLAR_RETURN","SOLAR_RETURN").
+    REBOOT.
 }

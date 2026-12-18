@@ -1,8 +1,11 @@
-// Unpowered Moho science pass. Leave the outgoing solar orbit for review.
+// Untagged probes transmit. A tagged sample carrier retains its data.
+SET BURN_PROTECT_TAG TO "science_decoupler".
+SET FLYBY_RECOVERY_TAG TO "science_decoupler".
 SET MISSION_ID TO "moho_flyby".
 SET MISSION_NAME TO "Espoir — Moho Science Flyby".
 SET MISSION_TYPE TO "interplanetary".
 SET MISSION_CACHE_NEXT_BAND TO 1.
+SET MISSION_CACHE_HANDOFF_PHASES TO LIST("SOLAR_RETURN").
 SET TARGET_ TO "MOHO".
 SET PAYLOADS TO LIST("PROBE").
 SET SEQUENCE TO LIST("PRELAUNCH","LAUNCH","FAIR","ANTS","PARK","XING","BPLANE",

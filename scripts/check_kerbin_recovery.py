@@ -146,7 +146,7 @@ def check_large_recovery_budget_and_staging():
     # Execute the existing stage recovery owner, not a replacement stager.
     burn=(ROOT/'lib/maneuver.ks').read_text()
     source=function_body(burn,'_burnRecoverThrust').replace('_burnTraceAdd(', 'mLog(')
-    for mode in ('powered','normal','delayed','protected','abort'):
+    for mode in ('powered','normal','delayed','protected','tagged','abort'):
         env,saved,_=fixture();events=[]
         current=NS(NAME='lander',STAGE=2,DECOUPLEDIN=1,IGNITION=True,
                    FLAMEOUT=mode!='powered',AVAILABLETHRUST=10 if mode=='powered' else 0)
@@ -162,9 +162,12 @@ def check_large_recovery_budget_and_staging():
         floor=execute(function_body(COMMAND,'_kerbinRecoveryStageFloor'),env)
         assert floor==1
         nd=NS(DELTAV=NS(MAG=300),TIME=1100)
-        env.update(nd=nd,trace=None,ABORT=mode=='abort',BURN_STAGE_LIMIT=2 if mode=='protected' else floor,
+        env.update(nd=nd,trace=None,BURN_PROTECT_TAG="",ABORT=mode=='abort',BURN_STAGE_LIMIT=2 if mode=='protected' else floor,
                    BURN_STAGE_TIMEOUT=10,BURN_STAGE_MAX_EVENTS=4,BURN_STAGE_SETTLE=.5,
                    BURN_STAGE_MANUAL_WAIT=.2,LIST=lambda *xs:KList(xs))
+        if mode=='tagged':
+            env['BURN_PROTECT_TAG']='science_decoupler'
+            env['SHIP'].PARTSTAGGED=lambda tag:[separator] if tag=='science_decoupler' else []
         ignition_due=[None]
         def sma():return sum(e.AVAILABLETHRUST for e in engines if e.IGNITION and not e.FLAMEOUT)
         def wait(dt):

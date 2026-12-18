@@ -212,7 +212,7 @@ def check_module_enumeration():
     # KOS string concatenation coerces numeric index; translate that single
     # expression for this fixture, not the module enumeration/control flow.
     body=function_body(FLIGHT,'scienceFlightPulse').replace('part:UID+":"+index','instrumentKey(index)')
-    execute(body,dict(context='test',canTransmit=True,deferTag='',ABORT=False,SHIP=NS(PARTS=[part]),
+    execute(body,dict(context='test',canTransmit=True,deferTag='',observeOnly=False,ABORT=False,SHIP=NS(PARTS=[part]),
                      instrumentKey=lambda i:'part-id:'+str(i),
                      _scienceFlightStep=lambda *args:calls.append(args)))
     assert [row[1] for row in calls]==['part-id:0','part-id:2']

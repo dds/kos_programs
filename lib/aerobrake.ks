@@ -520,7 +520,7 @@ LOCAL FUNCTION _aerobrakeSetEntryAlarm {
 // Orient for solar and hold (auto-warping) until `wakeUt`, then return so
 // the caller can get ready for entry. No-op if already in the atmosphere
 // or wakeUt is already here.
-LOCAL FUNCTION _aerobrakeSolarWait {
+GLOBAL FUNCTION _aerobrakeSolarWait {
     PARAMETER wakeUt.
     PARAMETER wakeAlarm IS "".
     LOCAL atmHeight IS _aerobrakeAtmoHeight().

@@ -30,6 +30,7 @@ GLOBAL BURN_STAGE_TIMEOUT IS 10.
 GLOBAL BURN_STAGE_SETTLE IS 0.5.
 GLOBAL BURN_STAGE_MAX_EVENTS IS 4.
 GLOBAL BURN_STAGE_LIMIT IS 0.
+GLOBAL BURN_PROTECT_TAG IS "".
 GLOBAL BURN_STAGE_MANUAL_WAIT IS 120.
 GLOBAL BURN_RESUME_REQUESTED IS FALSE.
 // Independent limits: do not trust a maneuver residual as the sole cutoff.
@@ -1169,6 +1170,11 @@ LOCAL FUNCTION _burnRecoverThrust {
     IF _sma() > 0 { RETURN TRUE. }
     // Include an engine whose slot has already fired but needs activation.
     // Never advance beyond the selected engine into payload/chute slots.
+    IF BURN_PROTECT_TAG <> "" {
+        FOR boundary IN SHIP:PARTSTAGGED(BURN_PROTECT_TAG) {
+            SET BURN_STAGE_LIMIT TO MAX(BURN_STAGE_LIMIT,boundary:STAGE+1).
+        }
+    }
     LOCAL engineStage IS -1.
     FOR eng IN SHIP:ENGINES {
         _burnTraceAdd(trace, "STATS burn staging engine=" + eng:NAME

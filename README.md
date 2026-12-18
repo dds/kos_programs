@@ -1342,7 +1342,7 @@ launch the target first and wait for its parking confirmation.
 | `minmus_lander` |15km polar parking, selected-site landing, repeat orbital excursions by command | Minmus transfer and local operations |
 | `mun_contract_survey_return` |1737680m Ap /1543150m Pe,180deg/AoP34.3deg contract orbit; review,70×90km polar mapping, Kerbin return | Mun transfer and local operations,400m/s return floor |
 | `eeloo_flyby` |25km science flyby; optional25km Pe /5000km Ap polar capture, then review | Window-dependent; live capture budget |
-| `moho_flyby` | 25 km unpowered science pass, then operator review | Window-dependent departure, up to 250 m/s of corrections with 150 m/s held in reserve |
+| `moho_flyby` | 25 km unpowered science pass, optional sample return | Window-dependent departure, up to 250 m/s of corrections with 150 m/s held in reserve |
 | `moho_orbital_surveyor` | Powered70×90km polar Moho mapping orbit | Budget departure and capture for the actual window |
 | `moho_lander` |25km polar Moho parking, later site selection and powered surface science | Capture must retain1200m/s for descent |
 | `mun_relay_tripack` | Three passive relays in a1000km equatorial Mun ring | Carrier deployment about158m/s plus trim/reserve |
@@ -1384,13 +1384,40 @@ their original timing policy.
 It skips capture entirely. Use a Kerbin-range antenna and stay with the
 active probe at 1× through the close pass. The science alarm is scheduled
 30 seconds before [Moho's 80 km low-space boundary](https://ksp-planet-data.netlify.app/).
-The probe holds in `SCIENCE_OPS` ten minutes after Pe so you can check the
-data and decide what to do with the outgoing trajectory.
+Probes without a recovery separator or storage box transmit when power and
+link permit and hold in `SCIENCE_OPS` ten minutes after Pe. Tag the second
+of two one-use instruments `flyby_low` to reserve it for low space.
 
-For two one-use instruments of the same type, leave one untagged for high
-space and give the other the kOS part tag `flyby_low`. This profile reserves
-tagged instruments for low space. Stored readings can still transmit on
-the way out when the link and power recover. The tag is optional.
+#### Moho sample return on Espoir Probe B
+
+Keep the same `moho_flyby` profile. A connected boot before the flyby
+refreshes the profile and libraries. Keep an active burn running to completion.
+
+- Tag the Science Jr and one Goo can `flyby_low`. Leave the other Goo can,
+  thermometer and barometer untagged. Keep the Experiment Storage Unit,
+  shield with ablator, probe core and chute on the capsule.
+- Tag the separator below the return engines `science_decoupler` and the one
+  between the propulsion section and capsule `return_decoupler`. Keep fuel
+  isolated. The first tag or a stock ScienceBox suppresses flyby transmission.
+  Both separators and verified storage are required for recovery.
+- Stay active at 1× through sampling. Look for `STATS sample collection`.
+  After Moho SOI exit, `SOLAR_RETURN` searches the outgoing orbit for a
+  direct transfer to Kerbin. The cost includes powered capture and 60 m/s
+  for corrections and entry. No affordable verified encounter means a hold
+  with the science stage still attached.
+- Press **R** within 120 seconds at the approval prompt to authorize the
+  return including both releases. Any other key or timeout holds. Reboot
+  to search again after declining. The approved departure survives a
+  reboot. The KAC wake is 20 minutes before departure. Auto-warp stays off.
+- At wake the probe rechecks stored records and the native trajectory,
+  drops the science rack with the transfer engine, activates the return
+  engines and replans from the measured post-separation orbit. The rack
+  stays on a solar trajectory. There is no targeted Moho disposal burn.
+- B-plane corrections target 100 km above Kerbin. After capture into a
+  9,500 km apoapsis orbit, the probe lowers Pe to 52 km, releases propulsion
+  and the radios about five minutes before entry, and flies shield-first
+  through atmospheric passes with parachute descent. Both controllers load
+  before radio separation. Recover the landed capsule in KSP for science.
 
 `FLYBY_SCIENCE=1` samples supported science in high/low space, using60km as
 Eeloo's low-space boundary. A conic-clock wake alarm precedes that boundary;

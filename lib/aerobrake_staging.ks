@@ -7,7 +7,7 @@
 
 // Own-stage enabled mixture, independent of KSP's sometimes stale dV.
 // -1 means unmodelled hardware; zero means a valid, empty fuel group.
-LOCAL FUNCTION _aeroStageFuelDv {
+GLOBAL FUNCTION _aeroStageFuelDv {
     PARAMETER enginePart.
     PARAMETER fuelGroup.
     PARAMETER wetMass.

@@ -96,6 +96,19 @@ GLOBAL FUNCTION rendezvousNode {
     LOCAL craftRef IS SHIP.
     IF NOT rendezvousContext(craftRef,other) OR NOT (dvVec:MAG > 0 AND dvVec:MAG < 1e6)
             OR NOT (burnUt > TIME:SECONDS + 60 AND burnUt < 1e30) { RETURN 0. }
+    LOCAL nd IS nativeVectorNode(burnUt,dvVec).
+    IF nd <> 0 AND NOT rendezvousContext(craftRef,other,TRUE) {
+        rendezvousRelease(craftRef,nd,rendezvousStamp(nd)). RETURN 0.
+    }
+    RETURN nd.
+}
+
+GLOBAL FUNCTION nativeVectorNode {
+    PARAMETER burnUt, dvVec.
+    LOCAL craftRef IS SHIP.
+    IF ABORT OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR HASNODE OR WARP <> 0
+            OR NOT (dvVec:MAG > 0 AND dvVec:MAG < 1e6)
+            OR NOT (burnUt > TIME:SECONDS + 60 AND burnUt < 1e30) { RETURN 0. }
     LOCAL nd IS NODE(burnUt,1,0,0). ADD nd.
     LOCAL stamp IS rendezvousStamp(nd). WAIT 0.02.
     IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
@@ -109,8 +122,7 @@ GLOBAL FUNCTION rendezvousNode {
     SET nd:PROGRADE TO VDOT(dvVec,proAxis).
     SET stamp TO rendezvousStamp(nd). WAIT 0.02.
     IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
-    IF NOT rendezvousContext(craftRef,other,TRUE)
-            OR NOT ((nd:DELTAV-dvVec):MAG <= MAX(0.001,dvVec:MAG*0.00001)) {
+    IF ABORT OR WARP <> 0 OR NOT ((nd:DELTAV-dvVec):MAG <= MAX(0.001,dvVec:MAG*0.00001)) {
         rendezvousRelease(craftRef,nd,stamp). RETURN 0.
     }
     RETURN nd.

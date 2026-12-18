@@ -255,7 +255,10 @@ def flyby_fixture(link=True, power=.8, mission='eeloo_flyby'):
         assert clock.SECONDS<deadline or deadline==0
         return .8
     cfg.setdefault('FLYBY_SCIENCE_LOW_TAG','')
-    env=dict(cfg,**MATH,SHIP=ship,KUNIVERSE=NS(ACTIVEVESSEL=ship),TIME=clock,ETA=NS(PERIAPSIS=300),
+    cfg.setdefault('FLYBY_RECOVERY_TAG','')
+    ship.PARTSTAGGED=lambda tag:Items(p for p in ship.PARTS if p.TAG==tag)
+    ship.PARTSNAMED=lambda name:Items()
+    env=dict(cfg,**MATH,SHIP=ship,observeOnly=False,KUNIVERSE=NS(ACTIVEVESSEL=ship),TIME=clock,ETA=NS(PERIAPSIS=300),
         ABORT=False,WARP=0,HASNODE=False,xferSeq=cfg['SEQUENCE'],LEXICON=lex,LIST=lambda *xs:Items(xs),
         stateGet=lambda key,default='':saved.get(key,default),stateGetNum=lambda key,default=0:saved.get(key,default),
         stateSet=put,fixture_wait=wait,thrustCutoffOk=lambda:True,missionTargetBody=lambda:target,
@@ -264,7 +267,7 @@ def flyby_fixture(link=True, power=.8, mission='eeloo_flyby'):
         yieldToPrompt=lambda:events.append('hold'),nextPhase=lambda _:events.append('next'),
         kacEnsureAlarm=alarm,DELETEALARM=lambda key:alarms.pop(key),
         _scienceFlightDeployAfter=Map(),_scienceFlightTransmitAfter=Map(),HOMECONNECTION=NS(ISCONNECTED=link))
-    for source,names in ((FLYBY,('_flybySample','_flybyLowEntryUt','_flybyPeriapsisUt')),
+    for source,names in ((FLYBY,('_flybyRecovery','_flybySample','_flybyLowEntryUt','_flybyPeriapsisUt')),
                          (FLIGHT,('scienceFlightPulse','_scienceFlightStep'))):
         for name in names:env[name]=lambda *args,source=source,name=name:invoke(source,name,env,*args)
     env['conicTimeFromPe']=lambda *args:call(CONIC,'conicTimeFromPe',env,*args)

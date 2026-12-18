@@ -8,7 +8,10 @@ GLOBAL FUNCTION dependencyLibs {
         "capture_config", LIST(),
         "capture", LIST("capture_config", "maneuver", "maneuver_plan", "orbit", "coast_wait", "midcourse", "orbit_burn_recovery"),
         "orbit_burn_recovery", LIST("maneuver"),
-        "flyby", LIST("coast_wait", "orbit", "science_flight", "conic_time", "thrust_cutoff"),
+        "sample_storage", LIST(),
+        "solar_return", LIST("capture_config", "sample_storage", "lambert", "rendezvous_geometry", "maneuver", "coast_wait", "aerobrake_staging"),
+        "sample_entry", LIST("sample_storage", "aerobrake"),
+        "flyby", LIST("sample_storage", "coast_wait", "orbit", "science_flight", "conic_time", "thrust_cutoff"),
         "coast_wait", LIST("solar"),
         "midcourse", LIST(),
         "deorbit_burn", LIST("vessel_hardware", "landing_light", "coast_wait"),
@@ -179,6 +182,9 @@ GLOBAL FUNCTION dependencyPhases {
         "CAPTURE", LIST("capture"),
         "ASSIST", LIST("assist_plan"),
         "ASSIST_COAST", LIST("assist_coast"),
+        "SOLAR_RETURN", LIST("solar_return"),
+        "SAMPLE_ENTRY", LIST("sample_entry"),
+        "SAMPLE_DESCENT", LIST("descent"),
         "FLYBY", LIST("flyby"),
         "CIRC", LIST("maneuver_orbit"),
         "RAISE", LIST("maneuver_orbit"),
@@ -240,6 +246,8 @@ GLOBAL FUNCTION dependencyBands {
         "FREE_RT", LIST("FREE_RT_BPLANE"),
         "RETURN_TRIM", LIST("RETURN_TRIM"),
         "XFER_ARRIVE", LIST("COAST_1HALF", "COAST_2HALF", "CAPTURE"),
+        "SOLAR_RETURN", LIST("SOLAR_RETURN"),
+        "SAMPLE_ENTRY", LIST("SAMPLE_ENTRY", "SAMPLE_DESCENT"),
         "FLYBY", LIST("FLYBY"),
         "XFER_ORBIT", LIST("CIRC", "RAISE", "INCLINE", "ELLIPTICAL"),
         "PAYLOAD_OPS", LIST("TARGETED_DEORBIT", "RELEASE_PROBE"),
@@ -321,6 +329,9 @@ GLOBAL FUNCTION dependencyBindPhase {
     ELSE IF phaseKey = "COAST_1HALF" { phaseMapSet(phaseMap, phaseKey, phaseCoast1half@). }
     ELSE IF phaseKey = "COAST_2HALF" { phaseMapSet(phaseMap, phaseKey, phaseCoast2half@). }
     ELSE IF phaseKey = "CAPTURE" { phaseMapSet(phaseMap, phaseKey, phaseCapture@). }
+    ELSE IF phaseKey = "SOLAR_RETURN" { phaseMapSet(phaseMap, phaseKey, phaseSolarReturn@). }
+    ELSE IF phaseKey = "SAMPLE_ENTRY" { phaseMapSet(phaseMap, phaseKey, phaseSampleEntry@). }
+    ELSE IF phaseKey = "SAMPLE_DESCENT" { phaseMapSet(phaseMap, phaseKey, phaseDescent@). }
     ELSE IF phaseKey = "FLYBY" { phaseMapSet(phaseMap, phaseKey, phaseFlyby@). }
     ELSE IF phaseKey = "CIRC" { phaseMapSet(phaseMap, phaseKey, phaseCirc@). }
     ELSE IF phaseKey = "RAISE" { phaseMapSet(phaseMap, phaseKey, phaseRaise@). }
