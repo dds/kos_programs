@@ -41,6 +41,11 @@ GLOBAL FUNCTION missionExcursionCommands {
     PRINT "Orbit and review: RUNPATH(" + CHAR(34) + "0:/cmd/orbit.ks" + CHAR(34) + ").".
     PRINT "Visit selected waypoint via15km polar orbit: RUNPATH(" + CHAR(34) + "0:/cmd/visit.ks" + CHAR(34) + ").".
     PRINT "Custom orbit: pass ap/pe/inc/lan/aop; custom site: pass lat/lng. Quoted keys; metres/degrees.".
+    IF SHIP:STATUS = "LANDED" AND (BODY:NAME = "Minmus" OR BODY:NAME = "Mun")
+            AND NOT stateGet("hop_route_active",FALSE) {
+        PRINT "Kerbin entry at 52 km, whole stack, reboots to auto-arm in 30s".
+        PRINT "RUNPATH(" + CHAR(34) + "0:/cmd/home.ks" + CHAR(34) + ").".
+    }
 }
 
 // Detect mission type from effective globals plus runtime state.

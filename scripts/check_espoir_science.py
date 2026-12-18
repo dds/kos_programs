@@ -168,6 +168,40 @@ def check_retry_and_one_shot():
     print('PASS: asynchronous/unavailable deployment retries at10s, unsuccessful queueing at30s; one-shot instruments become inoperable without an illicit reset')
 
 
+def check_surface_transmissions():
+    env,saved,first,step=instrument_fixture()
+    saved['phase']='SURFACE_SCIENCE'
+    first.reading()
+    first.transmitter=False  # Module keeps its data even after the request.
+    env['canTransmit']=False
+    step()
+    env['canTransmit']=True
+    env['HOMECONNECTION'].ISCONNECTED=False
+    step()
+    assert 'surface_science_requests' not in saved and not first.events
+    env['HOMECONNECTION'].ISCONNECTED=True
+    step()
+    assert first.events==['request'] and first.HASDATA
+    second=Experiment()
+    second.reading()
+    env.update(experiment=second,instrumentId='p:1')
+    step()
+    assert not second.events
+    fresh,_,_,retry=instrument_fixture(saved)
+    fresh.update(experiment=second,instrumentId='p:1')
+    fresh['TIME'].SECONDS=129
+    retry()
+    assert not second.events
+    fresh['TIME'].SECONDS=130
+    retry()
+    assert second.events==['request']
+    fresh.update(experiment=first,instrumentId='p:0')
+    fresh['TIME'].SECONDS=200
+    retry()
+    assert first.events==['request'] and first.HASDATA
+    print('PASS: one landed request per instrument per visit, with 30s shared spacing across reboots and retained data')
+
+
 def check_module_enumeration():
     calls=[]
     class Module:
@@ -404,6 +438,7 @@ if __name__=='__main__':
     check_profile_and_boot()
     check_data_lifecycle()
     check_retry_and_one_shot()
+    check_surface_transmissions()
     check_module_enumeration()
     check_wakes_and_moon_geometry()
     check_resident_wait()

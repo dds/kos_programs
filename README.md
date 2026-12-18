@@ -1640,10 +1640,14 @@ floors, not a proven whole-campaign budget. They do not guarantee two sites
 and a return on any particular hardware. Extra visits and an early return
 remain explicit choices. No automatic warp is enabled.
 
-The original Minmus lander stops in `LANDING_REVIEW` for its first site; use `landsite`
-as described below. After each touchdown it takes ten minutes for science,
-with a KAC review alarm, sets the brakes and returns to the prompt. No relaunch
-is automatic. To return directly from a settled Minmus or Mun landing, let
+The original Minmus lander stops in `LANDING_REVIEW` for its first site. Use
+`landsite` as described below. After each touchdown it sets the brakes,
+gives science ten minutes with a KAC review alarm and returns to the prompt.
+Both Minmus lander profiles require at least 80% charge to request a surface
+transmission. Readings can still be gathered below that threshold. A queued
+transmission can continue drawing power, so check the battery before launch.
+
+To return directly from a settled Minmus or Mun landing, let
 science finish or interrupt it with Ctrl+C. Check for any active transmission,
 recharge, verify the engines and reaction wheels are enabled and run
 
@@ -1789,8 +1793,10 @@ landing engine and legs together, with Ike surface TWR preferably around2 or mor
 Capture's650m/s reserve is a planning floor, not a measured landing guarantee.
 
 After settled touchdown, `SURFACE_SCIENCE` brakes and holds attitude idle while
-the existing typed science sampler gathers and requests transmission for600s
-at1x. A KAC review alarm and persistent deadline survive a reboot; no KAC or
+the science sampler gathers readings for 600 seconds at 1×. The radio gets
+at most one request per instrument per visit, at least 30 seconds apart.
+Rebooting preserves those limits. Check retained data manually if a request
+fails. A KAC review alarm and persistent deadline survive a reboot. No KAC or
 home link is required to keep the clock running. It never turns the grounded
 probe for solar or launches it. The small surface provider is retained in the
 LANDING band for the post-touchdown handoff without an archive link. At the end

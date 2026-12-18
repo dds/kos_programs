@@ -245,28 +245,38 @@ def check_excursion_block_reasons():
 
 
 def check_per_visit_surface_science():
+    for profile in ('minmus_lander','minmus_contract_lander_return'):
+        threshold=fleet.profile(profile)['SCIENCE_SURFACE_MIN_EC']
+        assert threshold==.8
+        env,_,events=fleet.surface_fixture()
+        env.update(SCIENCE_SURFACE_MIN_EC=threshold,
+                   shipPowerFraction=lambda:.127 if env['TIME'].SECONDS<105 else .8)
+        fleet.surface_run(env)
+        assert [e[2] for e in events if isinstance(e,tuple) and e[0]=='sample']==[False]*5+[True]*5
     env,saved,events=fleet.surface_fixture()
     saved['surface_visit']=fleet.native(1)
     fleet.surface_run(env)
     context1=[e[1] for e in events if isinstance(e,tuple) and e[0]=='sample'][0]
     assert ':visit1' in context1 and saved['surface_science_deadline']==110
     # Same visit, fresh boot: deadline stays elapsed; no repeated dwell/science.
+    saved['surface_science_requests']={'p:0':True}
     fresh,_,events2=fleet.surface_fixture(saved);fresh['TIME'].SECONDS=115
     fleet.surface_run(fresh)
     assert saved['surface_science_deadline']==110 and not any(isinstance(e,tuple) and e[0]=='sample' for e in events2)
+    assert saved['surface_science_requests']=={'p:0':True}
     saved['surface_visit']=fleet.native(2)
     fresh,_,events3=fleet.surface_fixture(saved);fresh['TIME'].SECONDS=120
     fleet.surface_run(fresh)
     samples=[e for e in events3 if isinstance(e,tuple) and e[0]=='sample']
     assert samples and ':visit2' in samples[0][1] and samples[0][1]!=context1
     assert saved['surface_science_deadline']==130
+    assert 'surface_science_requests' not in saved
     assert events3.index(('alarm',130))<events3.index(samples[0])
     assert 'advance' in events3 and not any('launch' in str(e).lower() for e in events3)
     print('PASS: each explicit landing visit gets a distinct science context and KAC dwell before returning to prompt; rebooting the same visit preserves its deadline and samples ledger')
 
 
 def check_contract_two_sites_return():
-    import check_surface_return as home
     cfg=fleet.profile('minmus_contract_lander_return')
     assert [cfg['SHAPE_'+key] for key in ('AP','PE','INC','LAN','AOP')]==[15000,15000,90,-1,-1]
     assert cfg['PARKING_ALT']==85000 and cfg['LAUNCH_PLANE_MODE']=='BODY_ORBIT'

@@ -1,6 +1,6 @@
 // ============================================================
 // science_flight.ks — nonblocking stock/DMagic flight science
-// (0:/lib/science_flight.ks). Loaded only by SCIENCE_ENTRY.
+// (0:/lib/science_flight.ks). Shared by flyby, entry and landed science.
 // TRANSMIT queues and removes data in native kOS; it is NOT an R&D receipt.
 // ============================================================
 @LAZYGLOBAL OFF.
@@ -34,6 +34,18 @@ LOCAL FUNCTION _scienceFlightStep {
         IF NOT canTransmit OR NOT HOMECONNECTION:ISCONNECTED { RETURN. }
         IF _scienceFlightTransmitAfter:HASKEY(instrumentId) {
             IF TIME:SECONDS < _scienceFlightTransmitAfter[instrumentId] { RETURN. }
+        }
+        // A landed visit can wait. Space requests across the whole radio
+        // and leave retained data for review instead of draining the battery
+        // on retries. Save before handing the request to the native queue.
+        IF stateGet("phase","") = "SURFACE_SCIENCE" {
+            LOCAL requests IS stateGet("surface_science_requests",LEXICON()).
+            IF requests:HASKEY(instrumentId) { RETURN. }
+            IF requests:HASKEY("nextUt") AND TIME:SECONDS < requests["nextUt"] { RETURN. }
+            SET requests TO requests:COPY.
+            SET requests[instrumentId] TO TRUE.
+            SET requests["nextUt"] TO TIME:SECONDS+30.
+            stateSet("surface_science_requests",requests).
         }
         SET _scienceFlightTransmitAfter[instrumentId] TO TIME:SECONDS+30.
         mLog("STATS science-flight transmit-request instrument=" + instrumentId

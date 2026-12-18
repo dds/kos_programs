@@ -33,6 +33,7 @@ GLOBAL FUNCTION phaseSurfaceScience {
     IF stateGetNum("surface_visit",0) > 0 { SET context TO context+":visit"+stateGetNum("surface_visit",0). }
     LOCAL flightId IS context+":"+stateGetNum("launch_time",0).
     IF stateGet("surface_science_id","") <> flightId {
+        stateRemove("surface_science_requests").
         stateSet("surface_science_deadline",TIME:SECONDS+SCIENCE_SURFACE_DWELL).
         stateSet("surface_science_id",flightId).
     }
@@ -47,11 +48,18 @@ GLOBAL FUNCTION phaseSurfaceScience {
             "Landed science session; review stored/transmitted science. No automatic ascent.",1).
     }
     mLog("STATS surface-science setup body=" + groundBody:NAME
-        + " deadline=" + deadline + " alarm=" + alarm + " resident=True").
+        + " deadline=" + deadline + " alarm=" + alarm + " resident=True minTxEC=" + SCIENCE_SURFACE_MIN_EC).
+    LOCAL txPaused IS FALSE.
     UNTIL ABORT OR TIME:SECONDS >= deadline OR SHIP:BODY <> groundBody OR SHIP:STATUS <> groundStatus {
         // Remain at1x so native data gathering and transmission can progress.
         // Never turn the landed probe to search for solar power.
-        scienceFlightPulse(context,shipPowerFraction() >= SCIENCE_SURFACE_MIN_EC).
+        LOCAL charge IS shipPowerFraction().
+        LOCAL lowPower IS NOT (charge >= SCIENCE_SURFACE_MIN_EC).
+        IF lowPower <> txPaused {
+            SET txPaused TO lowPower.
+            mLog("STATS surface-science txPowerHold=" + txPaused + " ec=" + ROUND(charge,3)).
+        }
+        scienceFlightPulse(context,NOT txPaused).
         WAIT MIN(1,MAX(0.1,deadline-TIME:SECONDS)).
     }
     SET WARP TO 0.

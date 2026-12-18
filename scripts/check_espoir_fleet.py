@@ -380,6 +380,7 @@ def surface_fixture(saved=None):
              stateGet=lambda key,default='':saved.get(key,default),
              stateGetNum=lambda key,default=0:saved.get(key,default),
              stateSet=lambda key,value:saved.__setitem__(key,value),
+             stateRemove=lambda key:saved.pop(key,None),
              flightStamp=lambda:Text('123'),
              fixture_settled=lambda:None,fixture_unlock=lambda:events.append('unlock'),
              fixture_brakes=lambda:events.append('brakes'),

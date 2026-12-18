@@ -46,10 +46,18 @@ record remaining uncertainty before closing a task.
   archive-only deorbitcompare replay ranks it first by combined cost.
   Boot 048 revalidated the node and boot 049 entered landing coast.
   Diagnostic 5944863541 showed the capped vertical ETA repeatedly pushing
-  KAC back to 100 s. See the landing coast alarm task below. Compare
-  handoff error, terrain and time above the Kerbin margin with actual
-  release, flare and touchdown. Try cmd/deorbitcompare on a future unflown
-  node at an idle prompt. No save edits.
+  KAC back to 100 s. Verify the new alarm timing on the next landing.
+  Actual release at 1,992 m, second braking at 968 m, vertical handoff
+  47 m from target. Touchdown at UT 5945740.9 missed by 8.9 m with zero
+  target shift and 942.6 m/s remaining. Try cmd/deorbitcompare on a future
+  unflown node at an idle prompt.
+  Boot 050 requested four science transmissions within 1.2 seconds. Boot
+  053 repeated both Goo requests. Observed EC 52/410, later 269/410 at DONE.
+  Verify once-per-visit requests, 30 s spacing and Minmus 80% threshold
+  in flight. Operator chose cmd/home.ks for a 52 km assisted test entry
+  despite missing shield and chutes. Verify ascent, escape, MCC and entry.
+  For recovery, test a retained protected core with chutes and power before
+  extending the precision landing platform to Kerbin, Ike and Duna.
 
 - Minmus return departure investigation(2026-12-17): new craft is
   Espoir-Minmus-Lander3; saved log slug still Espoir-Minmus-Lander1_5810572.
