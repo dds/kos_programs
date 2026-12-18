@@ -862,14 +862,21 @@ not a finite-duration transfer optimizer.
 
 CAPTURE and SHAPE can automatically reconcile a small harmless residual
 without weakening the executor's cutoff tolerance. Recovery requires a
-normal trim/axis/reversal stop, a residual at most0.25m/s **and**1% of the
-planned burn, the matching mission/body/phase and owned(or deleted) old
+normal trim/axis/reversal stop, a residual normally limited to both 0.25 m/s
+and 1% of the planned burn, the matching mission/body/phase and owned (or deleted) old
 node, idle controls and a fresh verified physical cutoff. The achieved
 orbit must be bound, above the phase's Pe floor and wholly inside its SOI;
 capture Pe corridor and remaining-fuel reserves still apply. Watchdogs,
 rebound, forced shutdown, wrong nodes, unsafe orbits and larger/invalid
 residuals continue to hold. `ORBIT_RESIDUAL_RECOVERY_DV=0` disables this
-phase-level recovery; its default ceiling is0.25m/s.
+phase-level recovery. Its default ceiling is 0.25 m/s.
+
+SHAPE alone can exceed the 1% limit after a thrust-axis trim **if all
+requested orbit elements already pass**. The recorded cutoff must match the
+configured trim tolerance (at most 0.05 m/s). The residual may exceed that
+tolerance by at most 0.001 m/s or half the tolerance, whichever is smaller.
+It must stay within 5% of the burn and the configured recovery ceiling.
+All other checks still apply, including on reboot.
 
 The raw `last_burn_report` keeps the original residual failure.
 `last_burn_handoff` separately records acceptance of the achieved orbit.

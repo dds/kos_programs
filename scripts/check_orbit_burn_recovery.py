@@ -7,12 +7,18 @@ from types import SimpleNamespace as NS
 
 import check_relay_constellation as harness
 from check_codebase import ROOT, function_body, dependency_tables, closure
-from check_espoir_fleet import Items, Text, native
+from check_espoir_fleet import Items, Text, native, profile
 
 RECOVERY=(ROOT/'lib/orbit_burn_recovery.ks').read_text()
 BURN=(ROOT/'lib/maneuver.ks').read_text().replace('REMOVE NEXTNODE.','fixture_remove(NEXTNODE).')
 CAPTURE=(ROOT/'lib/capture.ks').read_text()
 SHAPE=(ROOT/'lib/orbit_shape.ks').read_text().replace('REMOVE NEXTNODE.','fixture_remove(NEXTNODE).')
+
+
+class Record(harness.Record):
+    def ADD(self,key,value):
+        assert not self.HASKEY(key)
+        self[key]=value
 
 
 def fixture(phase='CAPTURE'):
@@ -33,7 +39,7 @@ def fixture(phase='CAPTURE'):
     env=dict(SHIP=ship,KUNIVERSE=NS(ACTIVEVESSEL=ship,TIMEWARP=NS(ISSETTLED=True)),
         TIME=NS(SECONDS=5187840),ABORT=False,WARP=0,phaseShouldYield=False,BURN_RESUME_REQUESTED=True,
         HASNODE=True,NEXTNODE=node,ALLNODES=Items([node]),ORBIT_RESIDUAL_RECOVERY_DV=.25,
-        LIST=lambda *xs:Items(xs),LEXICON=lambda *xs:harness.Record(zip(xs[::2],xs[1::2])),
+        LIST=lambda *xs:Items(xs),LEXICON=lambda *xs:Record(zip(xs[::2],xs[1::2])),
         MIN=min,MAX=max,ABS=abs,ROUND=round,_fs=lambda n,p:Text(str(round(n,p))),
         stateGet=lambda k,d='':state.get(str(k),d),stateGetNum=lambda k,d=0:state.get(str(k),d),
         stateRemove=lambda k:state.pop(str(k),None),fixture_wait=lambda _:None,
@@ -185,7 +191,7 @@ def check_shape_remeasure_and_library_isolation():
         assert ('hold' in events)==(not reaches_goal)
     # The phase adapter must apply its actual floor and fuel reserve.
     env,ship,state,node,events,_=fixture('SHAPE')
-    env.update(SHAPE_RESERVE_DV=650,_peFloor=lambda:13000)
+    env.update(SHAPE_RESERVE_DV=650,SHAPE_BURN_TOLERANCE=-1,_peFloor=lambda:13000)
     env['_shapeRecoverResidual']=lambda label:harness.invoke(SHAPE,'_shapeRecoverResidual',env,label)
     assert env['_shapeRecoverResidual'](Text('SHAPE'))
     # Cleanup may already have removed the interruption markers when a new
@@ -206,8 +212,73 @@ def check_shape_remeasure_and_library_isolation():
     print('PASS: recovered SHAPE remeasures the real orbit, advances only on original goal convergence, preserves budget/floor admission, and does not add the recovery provider to departure/BPLANE/entry bands')
 
 
+def lander():
+    env,ship,state,node,events,world=fixture('SHAPE')
+    mission=Text('minmus_contract_lander_return')
+    env.update(profile(mission))
+    ship.BODY.NAME=Text('Minmus');ship.BODY.RADIUS=60000;ship.BODY.SOIRADIUS=2247428
+    ship.PERIAPSIS=14970;ship.APOAPSIS=15154;ship.DELTAV.VACUUM=2190
+    ship.ORBIT.ECCENTRICITY=.0012;ship.ORBIT.INCLINATION=89.98;ship.ORBIT.LAN=105.17
+    env['TIME'].SECONDS=6007639
+    node.TIME=6007635.725;node.DELTAV.MAG=.050056509
+    state.update(mission_id=mission,burn_mission_id=mission,burn_body=ship.BODY.NAME,
+        launch_time=5811352,burn_launch_time=5811352,burn_node_time=node.TIME,
+        burn_start_time=6007634.7,burn_abort_time=6007638.9,burn_dv=1.65111475654369,
+        burn_abort_residual=node.DELTAV.MAG,shape_budget_spent=1.65111475654369,
+        last_burn_report=Text('STATS last-burn phase=SHAPE body=Minmus ut=6007638.62 '
+            'plannedDv=1.651115 thrustDv=1.60035 impulseCap=1.701 residual=0.050056509 '
+            'residualLimit=0.05 reason=live-thrust-axis-trim cutoffFault=residual-outside-tolerance '
+            'shutdownAttempted=False thrustStopped=True'))
+    env.update(BURN_TRIM_ABS_COMPLETE_DV=.05,MAX_SHAPE_BURNS=5,
+        _targetSummary=lambda _:Text(''),_errorSummary=lambda _:Text(''),
+        _shipNormal=lambda:ship.ORBIT.INCLINATION,planeNormalFromIncLan=lambda inc,lan:inc,
+        VANG=lambda a,b:abs(a-b),_angDiff=lambda a,b:a-b)
+    for name in ('shapeTargetsWithPrefix','shapeTargets','shapeErrors','shapeConverged',
+                 '_shapeRecoverResidual','_shapeInterruptedHold','_peFloor','_shapePlanningReady','_runShapePhase'):
+        env[name]=lambda *args,name=name:harness.invoke(SHAPE,name,env,*args)
+    return env,ship,state,node,events,world
+
+
+def check_achieved_shape_axis_trim():
+    for immediate in (True,False):
+        env,ship,state,node,events,_=lander()
+        before=state.copy()
+        if immediate:assert env['_shapeRecoverResidual'](Text('SHAPE'))
+        else:
+            env['_runShapePhase'](Text('SHAPE'),Text('SHAPE_'))
+            assert events[-1]=='advance' and 'hold' not in events
+        assert events.count('remove')==1 and not env['HASNODE'] and 'burn_pending' not in state
+        assert state['orbit_burn_recovery']['ACHIEVED_TRIM']==.05
+        assert all(state[k]==before[k] for k in ('last_burn_report','shape_budget_spent'))
+        # Power lost just after writing the receipt. Recheck the live goal.
+        env,ship,saved,node,events,_=lander()
+        saved['orbit_burn_recovery']=native(json.loads(json.dumps(state['orbit_burn_recovery'])))
+        ship.ORBIT.INCLINATION=89.38
+        assert not env['_shapeRecoverResidual'](Text('SHAPE')) and env['HASNODE']
+        ship.ORBIT.INCLINATION=89.98
+        assert env['_shapeRecoverResidual'](Text('SHAPE')) and not env['HASNODE']
+    for fault in ('plane','nan','apsis','fuel','fraction','tail','live','precision','reason','disabled','foreign'):
+        env,ship,state,node,events,_=lander()
+        if fault=='plane':ship.ORBIT.INCLINATION=89.38
+        if fault=='nan':ship.ORBIT.INCLINATION=math.nan
+        if fault=='apsis':ship.APOAPSIS=16001
+        if fault=='fuel':ship.DELTAV.VACUUM=899
+        if fault=='fraction':state['burn_dv']=1
+        if fault=='tail':state['burn_abort_residual']=.051001
+        if fault=='live':node.DELTAV.MAG=.051001
+        if fault=='precision':env['SHAPE_BURN_TOLERANCE']=.0499
+        if fault=='reason':state['last_burn_report']=Text(state['last_burn_report'].replace('axis-trim','rebound'))
+        if fault=='disabled':env['ORBIT_RESIDUAL_RECOVERY_DV']=.05
+        if fault=='foreign':node.TIME+=1
+        before=state.copy()
+        assert not env['_shapeRecoverResidual'](Text('SHAPE')),fault
+        assert state==before and env['HASNODE'] and not events,fault
+    print('PASS: Minmus Lander3 axis trim at 0.050056509 m/s reconciles only on an achieved SHAPE orbit, including reboot and receipt replay')
+
+
 if __name__=='__main__':
     check_reported_capture_reboot_and_immediate_handoff()
     check_guard_matrix()
     check_cleanup_crash_receipt_and_context()
     check_shape_remeasure_and_library_isolation()
+    check_achieved_shape_axis_trim()

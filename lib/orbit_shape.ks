@@ -305,10 +305,10 @@ GLOBAL FUNCTION shapeConverged {
     LOCAL altTol IS SHAPE_ALT_TOL.
     LOCAL angTol IS SHAPE_ANG_TOL.
     LOCAL aopTol IS SHAPE_AOP_TOL.
-    IF errs:HASKEY("AP")    AND ABS(errs["AP"]) > altTol    { RETURN FALSE. }
-    IF errs:HASKEY("PE")    AND ABS(errs["PE"]) > altTol    { RETURN FALSE. }
-    IF errs:HASKEY("PLANE") AND errs["PLANE"]   > angTol    { RETURN FALSE. }
-    IF errs:HASKEY("AOP")   AND ABS(errs["AOP"]) > aopTol   { RETURN FALSE. }
+    IF errs:HASKEY("AP")    AND NOT (ABS(errs["AP"]) <= altTol)    { RETURN FALSE. }
+    IF errs:HASKEY("PE")    AND NOT (ABS(errs["PE"]) <= altTol)    { RETURN FALSE. }
+    IF errs:HASKEY("PLANE") AND NOT (ABS(errs["PLANE"]) <= angTol) { RETURN FALSE. }
+    IF errs:HASKEY("AOP")   AND NOT (ABS(errs["AOP"]) <= aopTol)   { RETURN FALSE. }
     RETURN TRUE.
 }
 
@@ -1326,8 +1326,15 @@ GLOBAL FUNCTION shapeReserveBurn {
 
 LOCAL FUNCTION _shapeRecoverResidual {
     PARAMETER phaseLabel.
-    RETURN (SHAPE_RESERVE_DV < 0 OR SHIP:DELTAV:VACUUM >= SHAPE_RESERVE_DV)
-        AND orbitBurnRecover(phaseLabel,_peFloor(),-1).
+    IF NOT (SHAPE_RESERVE_DV < 0 OR SHIP:DELTAV:VACUUM >= SHAPE_RESERVE_DV) { RETURN FALSE. }
+    LOCAL achievedTrim IS 0.
+    IF phaseLabel = "SHAPE" AND SHAPE_BURN_TOLERANCE > 0 AND maneuverBurnInterrupted() {
+        LOCAL requested IS shapeTargets().
+        IF requested:LENGTH > 0 AND shapeConverged(requested) {
+            SET achievedTrim TO MIN(BURN_TRIM_ABS_COMPLETE_DV, MAX(0.001, SHAPE_BURN_TOLERANCE)).
+        }
+    }
+    RETURN orbitBurnRecover(phaseLabel,_peFloor(),-1,achievedTrim).
 }
 
 LOCAL FUNCTION _shapeInterruptedHold {
@@ -1345,7 +1352,7 @@ LOCAL FUNCTION _shapeInterruptedHold {
     IF _shapeRecoverResidual(phaseLabel) { RETURN FALSE. }
     mLogError(phaseLabel + ": interrupted burn retained; inspect node/orbit before replanning.").
     IF phaseLabel = "SHAPE" {
-        PRINT "RUNPATH('0:/cmd/shaperetry.ks'). then REBOOT. to replan from the achieved orbit.".
+        PRINT "RUNPATH(" + CHAR(34) + "0:/cmd/shaperetry.ks" + CHAR(34) + "). then REBOOT. to replan from the achieved orbit.".
     }
     yieldToPrompt().
     RETURN TRUE.
