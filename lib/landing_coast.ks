@@ -87,13 +87,17 @@ GLOBAL FUNCTION _landingCoastTick {
     IF ctx["HAS_TARGET"] AND nextBrakeEta < 999999 {
         SET coastTransitionEta TO nextBrakeEta - LANDING_BRAKE_ALIGN_LEAD.
     }
-    _landingCoastAlarm(ctx,coastTransitionEta).
+    // An unresolved vertical crossing gives only a lower bound. Keep the
+    // live gate and MCC calculations intact, but don't count down to it.
+    LOCAL etaLimited IS gate["V_ETA_LIMITED"] AND gate["H_ETA"] > gate["V_ETA"].
+    IF NOT etaLimited { _landingCoastAlarm(ctx,coastTransitionEta). }
 
     _landingHudText(ctx, "COAST d=" + ROUND(gate["DIST"],0)
         + " dr=" + ROUND(gate["DOWNRANGE"],0)
         + " hBrake=" + ROUND(gate["H_BRAKE"],0)
         + " hEta=" + ROUND(gate["H_ETA"],0)
         + " vEta=" + ROUND(gate["V_ETA"],0)
+        + " vLimited=" + _landingBoolText(gate["V_ETA_LIMITED"])
         + " hSupp=" + _landingBoolText(gate["H_SUPPRESSED"])
         + " hModel=" + _landingBoolText(gate["H_MODEL_VALID"])
         + " hOver=" + _landingBoolText(gate["H_OVERSHOT"])
@@ -103,11 +107,12 @@ GLOBAL FUNCTION _landingCoastTick {
         + " stageDv=" + ROUND(ctx["BRAKE_STAGE_DV"],1),
         1, 2, 13, WHITE, FALSE, coastTransitionEta).
 
-    IF ctx["HAS_TARGET"] AND nextBrakeEta < 999999 {
-        _landingHudEtaNotice(ctx, "Braking alignment",
-            nextBrakeEta - LANDING_BRAKE_ALIGN_LEAD, YELLOW).
-    } ELSE IF nextBrakeEta < 999999 {
-        _landingHudEtaNotice(ctx, "Braking burn", nextBrakeEta, YELLOW).
+    IF NOT etaLimited AND nextBrakeEta < 999999 {
+        IF ctx["HAS_TARGET"] {
+            _landingHudEtaNotice(ctx, "Braking alignment", coastTransitionEta, YELLOW).
+        } ELSE {
+            _landingHudEtaNotice(ctx, "Braking burn", coastTransitionEta, YELLOW).
+        }
     }
 
     IF LANDING_COAST_MCC_THROTTLE_MAX > 0 AND ctx["HAS_TARGET"]

@@ -163,6 +163,8 @@ GLOBAL FUNCTION _landingClearCoastAlarm {
         DELETEALARM(ctx["COAST_ALARM_ID"]).
     }
     SET ctx["COAST_ALARM_ID"] TO "".
+    SET ctx["COAST_ALARM_UT"] TO 0.
+    SET ctx["COAST_ALARM_CHECK"] TO 0.
 }
 
 GLOBAL FUNCTION _landingCoastAlarm {
@@ -170,6 +172,7 @@ GLOBAL FUNCTION _landingCoastAlarm {
     PARAMETER transitionEta.
     IF NOT ctx:HASKEY("COAST_ALARM_ID") {
         SET ctx["COAST_ALARM_ID"] TO "".
+        SET ctx["COAST_ALARM_UT"] TO 0.
         SET ctx["COAST_ALARM_CHECK"] TO 0.
         SET ctx["COAST_ALARM_UNAVAILABLE"] TO FALSE.
     }
@@ -179,7 +182,17 @@ GLOBAL FUNCTION _landingCoastAlarm {
     }
     // Informational warp-stop only: the resident guidance loop still owns
     // the live gates. Never solar-aim, warp or block during descent.
-    IF TIME:SECONDS < ctx["COAST_ALARM_CHECK"] { RETURN. }
+    LOCAL wakeUt IS TIME:SECONDS + transitionEta.
+    LOCAL priorUt IS ctx["COAST_ALARM_UT"].
+    // One warning per coast. Keep an earlier warning even when the live
+    // forecast slips later, and never re-arm it after its deadline.
+    IF priorUt > 0 {
+        IF priorUt <= TIME:SECONDS { RETURN. }
+        SET wakeUt TO MIN(wakeUt,priorUt).
+    }
+    IF TIME:SECONDS < ctx["COAST_ALARM_CHECK"] {
+        IF wakeUt >= ctx["COAST_ALARM_CHECK"] OR wakeUt >= priorUt-1 { RETURN. }
+    }
     SET ctx["COAST_ALARM_CHECK"] TO TIME:SECONDS + 5.
     IF NOT ADDONS:KAC:AVAILABLE {
         IF NOT ctx["COAST_ALARM_UNAVAILABLE"] {
@@ -189,14 +202,14 @@ GLOBAL FUNCTION _landingCoastAlarm {
         RETURN.
     }
     SET ctx["COAST_ALARM_UNAVAILABLE"] TO FALSE.
-    LOCAL wakeUt IS TIME:SECONDS + transitionEta.
     LOCAL label IS "Landing braking alignment".
     IF NOT ctx["HAS_TARGET"] { SET label TO "Landing braking burn". }
     LOCAL alarmId IS kacEnsureAlarm(label,wakeUt,
-        "Estimated landing coast end. Stay with the craft; live guidance controls ignition.",1).
+        "Early coast warning. Stay with the craft. Live guidance controls ignition.",1).
     IF alarmId <> ctx["COAST_ALARM_ID"] {
+        SET ctx["COAST_ALARM_UT"] TO wakeUt.
         mLog("STATS landing coast-alarm wakeUt=" + wakeUt
-            + " eta=" + transitionEta + " alarm=" + alarmId
+            + " eta=" + (wakeUt-TIME:SECONDS) + " alarm=" + alarmId
             + " resident=True warp=0").
     }
     SET ctx["COAST_ALARM_ID"] TO alarmId.
@@ -492,7 +505,8 @@ GLOBAL FUNCTION _landingBrakeGateInfo {
     // Search a short coast horizon including the GROWING stopping distance.
     // Treat upward speed as zero here: alignment may be early, never late.
     LOCAL etaLo IS 0.
-    LOCAL etaHi IS MAX(120, LANDING_BRAKE_ALIGN_LEAD * 2).
+    LOCAL horizon IS MAX(120, LANDING_BRAKE_ALIGN_LEAD * 2).
+    LOCAL etaHi IS horizon.
     LOCAL iteration IS 0.
     UNTIL iteration >= 12 {
         LOCAL coastTime IS (etaLo + etaHi) / 2.
@@ -552,6 +566,7 @@ GLOBAL FUNCTION _landingBrakeGateInfo {
         "H_ACC", horizontalAcc,
         "V_GATE", vBurnGate,
         "V_ETA", vBurnEta,
+        "V_ETA_LIMITED", etaHi = horizon AND NOT vNow,
         "V_NOW", vNow,
         "V_REQ_ACC", verticalAcc,
         "MAX_ACC", maxAcc,

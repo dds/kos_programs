@@ -2,6 +2,7 @@
 import math
 
 import check_soi_alarms as soi
+import check_landing_braking as braking
 from check_codebase import ROOT, function_body
 
 
@@ -14,6 +15,58 @@ def fixture():
     for name in ('_landingCoastAlarm', '_landingClearCoastAlarm'):
         env[name] = lambda *args, name=name: soi.ks.call(name, env, *args)
     return env, events, alarms
+
+
+def check_minmus_coast():
+    # Lander2 boot 049. A 120 s lookahead repeatedly produced a 100 s alarm.
+    env, raw = braking.fixture(gravity=1765800026/60000**2, horizontal=142.3,
+                               down=.67, height=11939)
+    ctx = Context(raw, MAX_ACC=18.823, PLAN_ACC=3.371, BRAKE_STAGE_DV=1061,
+                  RESERVE_ACC=3.371, TAGGED_RELEASED=False, downrange=62004)
+    kac, events, alarms = fixture()
+    notices = []
+    env.update(TIME=kac['TIME'], _landingCoastAlarm=kac['_landingCoastAlarm'],
+               _landingHudEtaNotice=lambda *args: notices.append(args),
+               LANDING_ECONOMY_BRAKE=1, LANDING_STAGE_BRAKE_CREDIT=1,
+               LANDING_RELEASE_AFTER_BRAKE=1,
+               lmReleaseBrakeEnvelope=lambda *args: soi.ks.call('lmReleaseBrakeEnvelope', env, *args))
+    def tick():
+        soi.ks.call('_landingCoastTick', env, ctx)
+        assert ctx['STATE'] == 'COAST' and ctx['throttle'] == 0
+
+    for height, down in ((11939,.67), (11157,5.28), (9521,10.43)):
+        ctx.update(height=height, DOWN_SPEED=down, V_SPEED=-down)
+        gate = env['_landingBrakeGateInfo'](ctx)
+        assert gate['V_ETA_LIMITED'] and round(gate['V_ETA']) == 120
+        tick()
+        assert not alarms and not notices
+        env['TIME'].SECONDS += 5
+
+    # A nearer horizontal deadline still counts even with V out of range.
+    env['TERRAIN_SAFE_ALT'] = 12000
+    ctx['downrange'] = gate['H_GATE'] + gate['BRAKE_LEAD'] + gate['BRAKE_BIAS'] + 90*ctx['H_SPEED']
+    tick()
+    first = ctx['COAST_ALARM_ID']
+    deadline = alarms[first].TIME
+    assert abs(deadline-env['TIME'].SECONDS-70) < .01
+    env['TIME'].SECONDS += 5
+    tick()
+    assert alarms[first].TIME == deadline
+    # Vertical ETA now resolves and moves the warning earlier.
+    ctx.update(height=1500, downrange=40000)
+    env['TIME'].SECONDS += 5
+    tick()
+    second = ctx['COAST_ALARM_ID']
+    assert second != first and first not in alarms and alarms[second].TIME < deadline
+    env['TIME'].SECONDS = alarms[second].TIME + 1
+    kac['DELETEALARM'](second)
+    tick()
+    assert not alarms
+    assert sum(event[0] == 'created' for event in events) == 2
+    kac['_landingClearCoastAlarm'](ctx)
+    tick()
+    assert ctx['COAST_ALARM_ID'] in alarms  # A second coast gets its own warning.
+    print('PASS: Lander2 capped forecasts stay quiet, real H/V deadlines can advance a warning, slips and expiry never restart it')
 
 
 def check_lifecycle():
@@ -84,5 +137,6 @@ def check_fallback_and_wiring():
 
 
 if __name__ == '__main__':
+    check_minmus_coast()
     check_lifecycle()
     check_fallback_and_wiring()

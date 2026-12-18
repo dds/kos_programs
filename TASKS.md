@@ -44,9 +44,12 @@ record remaining uncertainty before closing a task.
   Boots 045–046 now target 0.221365,-47.220081. The retained node at
   UT 5944847.18 costs 38.15 m/s with 194.6 m/s projected braking. The
   archive-only deorbitcompare replay ranks it first by combined cost.
-  NEXT verify cmd/deorbitcompare on Deck at an idle prompt with the
-  node intact. Compare handoff error, terrain and time above the Kerbin
-  margin with the actual release, flare and touchdown. No save edits.
+  Boot 048 revalidated the node and boot 049 entered landing coast.
+  Diagnostic 5944863541 showed the capped vertical ETA repeatedly pushing
+  KAC back to 100 s. See the landing coast alarm task below. Compare
+  handoff error, terrain and time above the Kerbin margin with actual
+  release, flare and touchdown. Try cmd/deorbitcompare on a future unflown
+  node at an idle prompt. No save edits.
 
 - Minmus return departure investigation(2026-12-17): new craft is
   Espoir-Minmus-Lander3; saved log slug still Espoir-Minmus-Lander1_5810572.
@@ -2558,6 +2561,12 @@ record remaining uncertainty before closing a task.
   Landing preparation/route, polar mission, Kolniya and structural checks
   pass; native retry after a connected reboot remains pending.
 - [ ] **Landing coast: KAC alarm for braking alignment.** RO9-minmus4
+  and Espoir-Minmus-Lander2 follow-up. Boot 049 held vEta at 120 s
+  for over 228 s. The HUD and KAC now skip unresolved deadlines. During
+  one coast, a real forecast can advance the warning without postponing
+  or restarting it. Source replay passes. Verify once in native KAC with
+  the updated libraries, including after a second coast.
+  Original RO9-minmus4
   diagnostic3243569410/boot021 confirms a resident COAST/countdown, zero
   throttle and no braking alarm. Source only printed the HUD estimate;
   maneuver alarms cover the earlier deorbit burn, not landing coast.
