@@ -24,6 +24,8 @@ GLOBAL FUNCTION phaseSurfaceReview {
     PRINT "SURFACE REVIEW: science dwell complete; no automatic relaunch.".
     LOCAL quotes IS CHAR(34).
     IF MISSION_EXCURSIONS > 0 {
+        PRINT "15 km polar and hold: RUNPATH(" + quotes + "0:/cmd/orbit.ks" + quotes
+            + "," + quotes + "low" + quotes + "). then REBOOT.".
         PRINT "Next site: select a waypoint here, RUNPATH(" + quotes + "0:/cmd/visit.ks" + quotes + "). then REBOOT.".
         PRINT "Or RUNPATH(" + quotes + "0:/cmd/visit.ks" + quotes + ",LEXICON(" + quotes
             + "lat" + quotes + ",latitude," + quotes + "lng" + quotes + ",longitude)). then REBOOT.".

@@ -6,6 +6,12 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir Minmus relaunch. `cmd/orbit.ks` with `"low"` targets a 15 km
+  polar observation hold, then `cmd/visit.ks` takes the selected waypoint.
+  A direct surface visit skips the hold. Source tests cover both paths,
+  the return lander's 900 to 500 m/s reserve change on surface relaunch,
+  and preservation of the return route and SHAPE spending. NEXT verify
+  the polar ascent, observation hold and second descent in flight.
 - Espoir-Minmus-Lander3, boot 016 at UT 6008078. The final forecast met
   the lead tolerance but missed waypoint A by 1,088 m sideways. The orbital
   refit can now use leftover forecasts to correct normal delta-v. Tests

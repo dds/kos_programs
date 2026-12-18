@@ -56,6 +56,8 @@ SET SHAPE_BURN_TOLERANCE TO 0.05.
 SET SHAPE_DV_CAP TO 500.
 SET SHAPE_TOTAL_DV_CAP TO 1500.
 SET SHAPE_RESERVE_DV TO 900.
+// Once landed, share the follow-on reserve across orbital trim and descent.
+SET EXCURSION_REBASE_SHAPE TO 1.
 SET EXCURSION_RESERVE_DV TO 500.
 // LAND_PREP remains in the sequence for already-launched/redirected landers.
 // No contract review or orbital experiment delays the surface campaign.

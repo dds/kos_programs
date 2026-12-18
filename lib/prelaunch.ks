@@ -750,6 +750,13 @@ GLOBAL FUNCTION phasePrelaunch {
         _prelaunchToSuborbital().
         RETURN.
     }
+    // A map target must not redirect an explicit local ascent into a
+    // rendezvous and overwrite its saved orbit, waypoint and return leg.
+    IF planeMode = "" AND launchSeq:CONTAINS("EXCURSION_READY") {
+        mLog("PRELAUNCH: local ascent to the selected parking plane.").
+        nextPhase(launchSeq).
+        RETURN.
+    }
     IF planeMode = "INTERPLANETARY" {
         _prelaunchToInterplanetary(_interplanetaryTargetSpec()).
         RETURN.

@@ -108,8 +108,9 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/landlight.ks").` | Preview a lit ground-track site from Mun/Minmus parking orbit; `"status"` checks the saved target with live positions; `"apply", "AFTERNOON", 1` selects afternoon while preserving the return mission; final argument `0` waives direct Kerbin view |
 | `RUNPATH("0:/cmd/landlight.ks","policy","ANY",1).` | Allow a dark landing at the existing fixed site while retaining direct Kerbin visibility. Saves only policy overrides; preserves target/node/phase. Run idle in unflown LAND_DEORBIT, then reboot |
 | `RUNPATH("0:/cmd/setorbit.ks", ...).` | Set orbit targets for the next phases |
-| `RUNPATH("0:/cmd/orbit.ks",LEXICON("after","scan")).` | Enabled airless local mission: select70×90km polar mapping, keeping the probe together; then reboot |
-| `RUNPATH("0:/cmd/visit.ks").` | Enabled airless local mission: visit the selected same-body waypoint via15km polar parking; then reboot |
+| `RUNPATH("0:/cmd/orbit.ks","low").` | Select a 15 km polar orbit and stop for observation. Reboot after confirmation |
+| `RUNPATH("0:/cmd/orbit.ks",LEXICON("after","scan")).` | Select 70 × 90 km polar mapping with the probe intact. Reboot after confirmation |
+| `RUNPATH("0:/cmd/visit.ks").` | Visit the selected same-body waypoint via 15 km polar parking. Reboot after confirmation |
 | `RUNPATH("0:/cmd/geodistance.ks", lat1, lng1, lat2, lng2).` | Surface distance between two lat/lng points on the current body |
 | `RUNPATH("0:/cmd/kscsplash.ks").` | Target water splashdown offshore of KSC |
 | `RUNPATH("0:/cmd/zombie.ks").` | Power-cycle every *other* CPU on the vessel |
@@ -1647,8 +1648,8 @@ REBOOT.
 ```
 
 Both Espoir Minmus lander profiles rank fixed-site ground-track passes over
-up to two body rotations before trying the best eight passes. The64-trial
-Trajectories budget and10m/s normal-burn cap remain;250m cross-track is a
+up to two body rotations before trying the best eight passes. The planner
+allows 64 Trajectories trials and up to 110 m/s normal correction. A 250 m cross-track miss is a
 preference, and the existing physical acceptance/terrain/light/radio/fuel
 checks still decide admission. A selected waypoint may therefore get a
 deorbit several orbits later rather than an expensive sideways correction
@@ -1691,7 +1692,19 @@ corridor, retrograde engine assistance and a 10 m/s assist reserve. Auto-warp
 and KSC targeting stay off. The stack stays together through entry. Provide
 thermal protection and parachutes for recovery. Without them expect a loss.
 
-For another site instead, select a waypoint on Minmus and run:
+To lift off and observe Minmus before choosing another site, run this from
+the settled `SURFACE_REVIEW` or `DONE` prompt with an archive link.
+
+```ks
+RUNPATH("0:/cmd/orbit.ks","low").
+```
+
+After **Excursion saved**, run `REBOOT.` when ready for launch. PRELAUNCH
+arms automatically after 30 seconds. Press H to hold or Space to arm early.
+The probe targets a circular 15 km polar orbit and stops at `SCIENCE_OPS`.
+
+To land again, select a Minmus waypoint at that stop. You can also use
+the same command directly from the surface to skip the observation stop.
 
 ```ks
 RUNPATH("0:/cmd/visit.ks").
@@ -1699,11 +1712,11 @@ REBOOT.
 ```
 
 Or pass `LEXICON("lat",latitude,"lng",longitude)` using numeric degrees.
-`visit` works from settled surface review or safe orbital review. It uses
-15km polar parking, the existing targeted deorbit and powered descent,
-then another science stop. This is an orbital excursion; nearby destinations
-can instead use the existing local hop commands. To ascend into a custom
-orbit and stop for review, with all altitudes in metres ASL:
+`visit` uses 15 km polar parking, targeted deorbit and powered descent,
+then another science stop. For a nearby site, the separate suborbital
+command is `RUNPATH("0:/cmd/hop.ks").` with a waypoint selected on the
+surface. Follow its arming prompt. For a custom orbit and review, supply
+altitudes in metres ASL.
 
 ```ks
 RUNPATH("0:/cmd/orbit.ks",LEXICON("ap",659734,"pe",554472,"inc",0,"aop",0.4)).
@@ -1711,13 +1724,19 @@ REBOOT.
 ```
 
 Omit `lan`/`aop` to leave those elements unconstrained. With no arguments,
-`orbit` selects70km polar and stops for review; `after="scan"` starts scanning
-instead. These commands opt in through `MISSION_EXCURSIONS=1` (both Minmus
-profiles), operate only on the mission's current airless target, and require
+`orbit` selects 70 km polar and stops for review. The `after="scan"` option
+selects 70 × 90 km polar and starts scanning. These orbital commands require
+`MISSION_EXCURSIONS=1` (both Minmus lander profiles), the mission's current airless target,
 idle controls, Abort clear, no existing/interrupted burn or node, and a review
 or DONE prompt. Surface ascent requires measured active thrust and current-stage
-fuel for a conservative ascent estimate plus `EXCURSION_RESERVE_DV` (300m/s).
-Future stages do not supply speculative launch credit. Later native planners
+fuel for a conservative ascent estimate plus `EXCURSION_RESERVE_DV`. On Minmus
+allow at least 654 m/s for the lander (300 m/s reserve) or 854 m/s for
+the return lander (500 m/s reserve) in the current stage. The same reserve
+applies to the next approach whether or not you stop for observation.
+The return lander protects 900 m/s during initial SHAPE and descent.
+After surface relaunch, `EXCURSION_REBASE_SHAPE=1` moves its shared
+SHAPE reserve to 500 m/s too. Independent SHAPE limits and spending
+history are preserved. Later native planners
 still enforce their own fuel, terrain, sunlight and radio checks. The lander
 uses the shared AUTO radio policy, requiring15deg Kerbin elevation until
 relays are explicitly declared. It retains5deg terrain and15deg emergency

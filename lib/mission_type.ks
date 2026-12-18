@@ -36,10 +36,12 @@ GLOBAL MISSION_EXCURSIONS IS 0.
 GLOBAL FUNCTION missionExcursionCommands {
     IF MISSION_EXCURSIONS <= 0 { RETURN. }
     PRINT "Local excursions (then REBOOT.):".
-    PRINT "70km polar mapping: RUNPATH(" + CHAR(34) + "0:/cmd/orbit.ks" + CHAR(34)
+    PRINT "70 x 90 km polar mapping: RUNPATH(" + CHAR(34) + "0:/cmd/orbit.ks" + CHAR(34)
         + ",LEXICON(" + CHAR(34) + "after" + CHAR(34) + "," + CHAR(34) + "scan" + CHAR(34) + ")).".
-    PRINT "Orbit and review: RUNPATH(" + CHAR(34) + "0:/cmd/orbit.ks" + CHAR(34) + ").".
-    PRINT "Visit selected waypoint via15km polar orbit: RUNPATH(" + CHAR(34) + "0:/cmd/visit.ks" + CHAR(34) + ").".
+    PRINT "15 km polar and hold: RUNPATH(" + CHAR(34) + "0:/cmd/orbit.ks" + CHAR(34)
+        + "," + CHAR(34) + "low" + CHAR(34) + ").".
+    PRINT "70 km polar and hold: RUNPATH(" + CHAR(34) + "0:/cmd/orbit.ks" + CHAR(34) + ").".
+    PRINT "Land at selected waypoint via 15 km polar: RUNPATH(" + CHAR(34) + "0:/cmd/visit.ks" + CHAR(34) + ").".
     PRINT "Custom orbit: pass ap/pe/inc/lan/aop; custom site: pass lat/lng. Quoted keys; metres/degrees.".
     IF SHIP:STATUS = "LANDED" AND (BODY:NAME = "Minmus" OR BODY:NAME = "Mun")
             AND NOT stateGet("hop_route_active",FALSE) {

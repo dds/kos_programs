@@ -2,6 +2,7 @@
 @LAZYGLOBAL OFF.
 
 GLOBAL EXCURSION_RESERVE_DV IS 300.
+GLOBAL EXCURSION_REBASE_SHAPE IS 0.
 
 GLOBAL FUNCTION excursionBlockReason {
     IF NOT (MISSION_EXCURSIONS > 0) { RETURN "mission-disabled". }
@@ -157,14 +158,19 @@ GLOBAL FUNCTION excursionSelect {
         SET values["LAUNCH_PLANE_MODE"] TO "".
         SET values["CAPTURE_LAN"] TO -1.
         SET values["ASCENT_STAGED"] TO FALSE.
+        // The same relaunch can stop for observation before the next visit.
+        // Persist its approach reserve across that stop and later commands.
+        IF TARGET_DEORBIT_RESERVE_DV > 0 AND EXCURSION_RESERVE_DV > 0 {
+            SET values["TARGET_DEORBIT_RESERVE_DV"] TO EXCURSION_RESERVE_DV.
+            // Rebase only a shared first-landing reserve. Keep independent
+            // SHAPE limits and the cumulative spending ledger intact.
+            IF EXCURSION_REBASE_SHAPE = 1 AND SHAPE_RESERVE_DV = TARGET_DEORBIT_RESERVE_DV {
+                SET values["SHAPE_RESERVE_DV"] TO EXCURSION_RESERVE_DV.
+            }
+        }
     }
     LOCAL visitId IS stateGetNum("surface_visit",0).
     IF visit {
-        // An explicit surface relaunch spends the first landing's reserve.
-        // Protect this leg's own budget after its descent instead.
-        IF surface AND TARGET_DEORBIT_RESERVE_DV > 0 AND EXCURSION_RESERVE_DV > 0 {
-            SET values["TARGET_DEORBIT_RESERVE_DV"] TO EXCURSION_RESERVE_DV.
-        }
         SET visitId TO visitId+1.
         SET values["TARGET_LAT"] TO lat. SET values["TARGET_LNG"] TO lng.
         SET values["TARGET_LOCK"] TO 1. SET values["TARGET_WAYPOINT"] TO "".

@@ -26,7 +26,8 @@ def fixture(surface=False,profile='minmus_lander'):
     state.update(vehicle='Espoir',mission_id=profile,phase='DONE',launch_time=fleet.native(1000),
         shape_budget_id='Minmus:1000',shape_budget_spent=70,science_flight_samples='preserved')
     updates={};world=dict(waypoint=0,loaded=True)
-    env.update(fleet.profile(profile),EXCURSION_RESERVE_DV=300,HASNODE=False,
+    env.update(EXCURSION_REBASE_SHAPE=0,EXCURSION_RESERVE_DV=300)
+    env.update(fleet.profile(profile),HASNODE=False,
         LIST=lambda *xs:fleet.Items(xs),LEXICON=lambda *xs:fleet.Map(zip(xs[::2],xs[1::2])),
         fixtureScalar=lambda:fleet.native(999),getTarget=lambda:ship.BODY.NAME,
         launchSeq=fleet.Items(),
@@ -128,7 +129,8 @@ def check_surface_relaunch_and_visit_checkpoint():
                 cfg=dict(env,**updates,confirmLaunch=lambda:True,_prelaunchClearPlanState=lambda:None,
                     _prelaunchRdvTarget=lambda:'',launchSeq=fleet.Items(expected),fixture_wait=lambda *_:None)
                 def forbidden(*_):raise AssertionError('local ascent attempted an interbody departure')
-                cfg.update(_prelaunchToBodyOrbit=forbidden,_prelaunchToInterplanetary=forbidden)
+                cfg.update(_prelaunchToBodyOrbit=forbidden,_prelaunchToInterplanetary=forbidden,
+                           _prelaunchRdvTarget=forbidden)
                 cfg['_prelaunchNextPhaseIs']=lambda phase:entry.call((ROOT/'lib/prelaunch.ks').read_text(),'_prelaunchNextPhaseIs',cfg,phase)
                 entry.call((ROOT/'lib/prelaunch.ks').read_text(),'phasePrelaunch',cfg)
                 assert events==['advance'];events.clear()
@@ -147,6 +149,45 @@ def check_surface_relaunch_and_visit_checkpoint():
             assert env['excursionSelect'](fleet.native(dict(lat=1,lng=2)),True)
             assert state['excursion']['SITE']==2
     print('PASS: surface/orbit waypoints use only local flight phases; real prelaunch avoids interbody timing, post-ascent restores mission epoch without resetting budgets, and checkpoint reboots do not replay/increment visits')
+
+
+def check_polar_stop_then_visit():
+    for profile,reserve,tail in (('minmus_lander',300,'DONE'),
+                                 ('minmus_contract_lander_return',500,'RETURN_SETUP')):
+        env,ship,state,events,updates,world=fixture(True,profile)
+        state['phase']='SURFACE_REVIEW' if tail=='RETURN_SETUP' else 'DONE'
+        env.update(opts=fleet.Text('low'),
+                   LEXICON=lambda *xs:fleet.native(dict(zip(xs[::2],xs[1::2]))))
+        entry.call((ROOT/'cmd/orbit.ks').read_text(),'_cmdOrbit',env)
+        assert state['phase']=='PRELAUNCH' and not events
+        assert updates['SEQUENCE']==['PRELAUNCH','LAUNCH','PARK','EXCURSION_READY','SHAPE','SCIENCE_OPS',tail]
+        assert updates['SHAPE_AP']==updates['SHAPE_PE']==updates['PARKING_ALT']==15000
+        assert updates['SHAPE_INC']==updates['LAUNCH_INCLINATION']==90
+        assert updates['SCIENCE_OPS_HOLD']==1 and updates['SCIENCE_OPS_RUN_ALL']==0
+        assert updates['TARGET_DEORBIT_RESERVE_DV']==reserve
+        assert 'TARGET_LAT' not in updates and 'TARGET_LNG' not in updates
+        # Reapply the saved values from disk, then choose a site at the hold.
+        saved='\n'.join('SET '+k+' TO '+str(fleet.literal(v))+'.' for k,v in updates.items())
+        env.update(fleet.native(read_settings(saved,{})))
+        assert env['SHAPE_RESERVE_DV']==reserve
+        ship.STATUS='ORBITING'
+        state.update(phase='EXCURSION_READY',launch_time=2000)
+        env['phaseExcursionReady']()
+        assert not state.get('surface_visit') and state['launch_time']==1000
+        state['phase']='SCIENCE_OPS'
+        world['waypoint']=NS(GEOPOSITION=NS(LAT=fleet.native(1.214),LNG=fleet.native(-45.2)))
+        updates.clear()
+        env['opts']=fleet.Map()
+        entry.call((ROOT/'cmd/visit.ks').read_text(),'_cmdVisit',env)
+        assert state['phase']=='EXCURSION_READY' and state['shape_budget_spent']==70
+        assert updates['TARGET_LAT']==1.214 and updates['TARGET_LNG']==-45.2
+        assert updates['SEQUENCE'][:4]==['EXCURSION_READY','SHAPE','LAND_DEORBIT','LAND_ASSIST']
+        assert updates['SEQUENCE'][-1]==('SURFACE_RETURN_SETUP' if tail=='RETURN_SETUP' else 'DONE')
+        assert updates.get('TARGET_DEORBIT_RESERVE_DV',env['TARGET_DEORBIT_RESERVE_DV'])==reserve
+        assert updates.get('SHAPE_RESERVE_DV',env['SHAPE_RESERVE_DV'])==reserve
+        env['phaseExcursionReady']()
+        assert state['surface_visit']==1
+    print('PASS: low polar review then visit keeps the relaunch reserve, original epoch and return route without a second launch')
 
 
 def check_command_and_checkpoint_guards():
@@ -321,11 +362,18 @@ def check_contract_two_sites_return():
         state.update(phase='SURFACE_REVIEW',surface_visit=visit-1)
         assert env['excursionSelect'](fleet.native(dict(lat=-10*visit,lng=20*visit)),True)
         assert updates['SEQUENCE'][-3:]==['SURFACE_SCIENCE','SURFACE_REVIEW','SURFACE_RETURN_SETUP']
-        assert updates['TARGET_DEORBIT_RESERVE_DV']==500
+        assert updates['TARGET_DEORBIT_RESERVE_DV']==updates['SHAPE_RESERVE_DV']==500
         assert state['shape_budget_spent']==70 and not events
         fresh=read_settings('\n'.join('SET '+key+' TO '+str(fleet.literal(value))+'.' for key,value in updates.items()),dict(cfg))
         for key in ('RETURN_PE','RETURN_PE_MIN','RETURN_ARM_CHUTES','AEROBRAKE_AP_BURN','AEROBRAKE_AP_RESERVE_DV','COAST_AUTO_WARP'):
             assert fresh[key]==cfg[key]
+    assert cfg['SHAPE_RESERVE_DV']==cfg['TARGET_DEORBIT_RESERVE_DV']==900
+    for surface in (False,True):
+        env,_,_,_,updates,_=fixture(surface,'minmus_contract_lander_return')
+        if surface:env['SHAPE_RESERVE_DV']=1000
+        assert env['excursionSelect'](fleet.Map(),False)
+        assert 'SHAPE_RESERVE_DV' not in updates
+        if not surface:assert 'TARGET_DEORBIT_RESERVE_DV' not in updates
     for after in ('review','scan'):
         env,_,_,events,updates,_=fixture(True,'minmus_contract_lander_return')
         assert env['excursionSelect'](fleet.native(dict(after=after)),False)
@@ -399,6 +447,7 @@ def check_surface_review_stop():
         assert events[-1]=='hold' and 'advance' not in events
         assert ('brakes' in events)==(fault=='ok')
         if fault=='ok':
+            assert any('RUNPATH("0:/cmd/orbit.ks","low")' in row for row in printed)
             assert any('RUNPATH("0:/cmd/visit.ks")' in row for row in printed)
             assert any('RUNPATH("0:/cmd/setphase.ks","SURFACE_RETURN_SETUP")' in row for row in printed)
     print('PASS: surface review brakes and prints runnable visit/return commands then yields; unsafe context/interruption/cutoff cannot progress or relaunch, no invented KAC deadline')
@@ -470,6 +519,7 @@ def check_mun_contract_survey_return():
 if __name__=='__main__':
     check_profiles_and_scanner_handoff()
     check_surface_relaunch_and_visit_checkpoint()
+    check_polar_stop_then_visit()
     check_command_and_checkpoint_guards()
     check_excursion_block_reasons()
     check_per_visit_surface_science()
