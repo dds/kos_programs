@@ -19,21 +19,31 @@ LOCAL FUNCTION _landingLeadStateAt {
     PARAMETER hullClearance.
     LOCAL positionVec IS lmGroundPositionAt(ut).
     LOCAL velocityVec IS lmGroundVelocityAt(ut).
+    RETURN landingLeadSample(positionVec,velocityVec,lmGroundGeoAt(ut),targetElevation,hullClearance).
+}
+
+// The archive comparison supplies a separate rotating-frame conic. Keep
+// the height datum and both ignition gates identical to flight planning.
+GLOBAL FUNCTION landingLeadSample {
+    PARAMETER positionVec.
+    PARAMETER velocityVec.
+    PARAMETER geo.
+    PARAMETER targetElevation.
+    PARAMETER hullClearance.
     LOCAL upVec IS positionVec:NORMALIZED.
-    LOCAL geo IS lmGroundGeoAt(ut).
     LOCAL asl IS positionVec:MAG-SHIP:BODY:RADIUS.
     LOCAL terrain IS geo:TERRAINHEIGHT.
     RETURN LEXICON("HS",VXCL(upVec,velocityVec):MAG,
         "DOWN",MAX(0,-VDOT(velocityVec,upVec)),
         "HEIGHT",MIN(asl-targetElevation,asl-terrain-hullClearance),
-        "LAT",geo:LAT,"LNG",geo:LNG,"ASL",asl,"TERRAIN",terrain,"HULL",hullClearance).
+        "POS",positionVec,"VEL",velocityVec,"LAT",geo:LAT,"LNG",geo:LNG,"ASL",asl,"TERRAIN",terrain,"HULL",hullClearance).
 }
 
 // Enclose every box corner about CoM, in any future attitude. Subtracting
 // ALT:RADAR and BOTTOMALTRADAR mixes KSP and kOS terrain samples; their
 // difference is not a physical hull dimension (native RO9 reported >2km).
 // Snapshot the expensive vessel bounds once per forecast, not per gate probe.
-LOCAL FUNCTION _landingLeadHullClearance {
+GLOBAL FUNCTION _landingLeadHullClearance {
     PARAMETER vesselBounds.
     PARAMETER centerOfMass.
     RETURN vesselBounds:EXTENTS:MAG+(vesselBounds:ABSCENTER-centerOfMass):MAG.
@@ -55,6 +65,20 @@ LOCAL FUNCTION _landingLeadGateAt {
     PARAMETER stack.
     PARAMETER hullClearance.
     LOCAL sample IS _landingLeadStateAt(ut,elevation,hullClearance).
+    RETURN landingLeadGate(sample,targetLat,targetLng,elevation,activeAcc,planAcc,stageDv,gravAcc,delay,stack).
+}
+
+GLOBAL FUNCTION landingLeadGate {
+    PARAMETER sample.
+    PARAMETER targetLat.
+    PARAMETER targetLng.
+    PARAMETER elevation.
+    PARAMETER activeAcc.
+    PARAMETER planAcc.
+    PARAMETER stageDv.
+    PARAMETER gravAcc.
+    PARAMETER delay.
+    PARAMETER stack.
     LOCAL envelope IS lmStagedBrakeEnvelope(sample["HS"],sample["DOWN"],
         activeAcc,planAcc,stageDv,gravAcc,delay,TRUE).
     IF LANDING_RELEASE_AFTER_BRAKE > 0 AND stack["STAGES"]:LENGTH > 1 {
@@ -63,8 +87,8 @@ LOCAL FUNCTION _landingLeadGateAt {
     }
     IF sample["HEIGHT"] <= envelope["V"] { RETURN TRUE. }
     IF LANDING_FLEXIBLE_SITE > 0 { RETURN FALSE. }
-    LOCAL velocityVec IS lmGroundVelocityAt(ut).
-    LOCAL positionVec IS lmGroundPositionAt(ut).
+    LOCAL velocityVec IS sample["VEL"].
+    LOCAL positionVec IS sample["POS"].
     LOCAL hVel IS VXCL(positionVec:NORMALIZED,velocityVec).
     IF hVel:MAG <= APPROACH_HSPEED { RETURN FALSE. }
     LOCAL targetVec IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
@@ -98,6 +122,18 @@ LOCAL FUNCTION _landingLeadGateAt {
             activeAcc,planAcc,gravAcc,MIN(envelope["H"],nominal),side).
     }
     RETURN downrange <= hGate.
+}
+
+// Count only propellant still on the modeled landing engine at capture.
+GLOBAL FUNCTION landingLeadRetainedDv {
+    PARAMETER stack.
+    PARAMETER forecast.
+    IF forecast["STAGES_USED"] <> stack["STAGES"]:LENGTH { RETURN -1. }
+    LOCAL engine_ IS stack["STAGES"][forecast["STAGES_USED"]-1].
+    IF forecast["MASS"] > forecast["FUEL_LEFT"] AND forecast["FUEL_LEFT"] > 0 {
+        RETURN engine_["EXHAUST"]*LN(forecast["MASS"]/(forecast["MASS"]-forecast["FUEL_LEFT"])).
+    }
+    RETURN 0.
 }
 
 // The attached node is included by native POSITIONAT propagation. Find the
@@ -178,18 +214,12 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     LOCAL targetPosition IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
     LOCAL forecast IS landingPredictBrake(lmGroundPositionAt(hi),lmGroundVelocityAt(hi),stack,elevation,1,targetPosition,hullClearance).
     IF NOT forecast["VALID"] { SET policy["REASON"] TO forecast["REASON"]. RETURN policy. }
-    // Count only propellant still on the modeled landing engine at capture.
-    // SHIP:DELTAV alone would credit fuel jettisoned with the transfer stage.
     LOCAL retainedDv IS -1.
     IF TARGET_DEORBIT_RESERVE_DV > 0 {
         IF forecast["STAGES_USED"] <> stack["STAGES"]:LENGTH {
             SET policy["REASON"] TO "unconfirmed-retained-stage". RETURN policy.
         }
-        LOCAL engine_ IS stack["STAGES"][forecast["STAGES_USED"]-1].
-        SET retainedDv TO 0.
-        IF forecast["MASS"] > forecast["FUEL_LEFT"] AND forecast["FUEL_LEFT"] > 0 {
-            SET retainedDv TO engine_["EXHAUST"]*LN(forecast["MASS"]/(forecast["MASS"]-forecast["FUEL_LEFT"])).
-        }
+        SET retainedDv TO landingLeadRetainedDv(stack,forecast).
         IF NOT (retainedDv >= TARGET_DEORBIT_RESERVE_DV AND retainedDv < 1e30
                 AND SHIP:DELTAV:VACUUM-nd:DELTAV:MAG-forecast["IMPULSE"] >= TARGET_DEORBIT_RESERVE_DV) {
             SET policy["REASON"] TO "approach-reserve".

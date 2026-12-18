@@ -75,6 +75,11 @@ GLOBAL FUNCTION landingPredictBrake {
     PARAMETER stepSeconds IS 1.
     PARAMETER targetPosition IS V(0,0,0).
     PARAMETER hullClearance IS -1.
+    // Manual reports leave CPU settings untouched. Permit more elapsed
+    // time on slow processors, with identical integration bounds.
+    PARAMETER diagnosticOnly IS FALSE.
+    LOCAL secondsLimit IS 20.
+    IF diagnosticOnly { SET secondsLimit TO 100. }
     LOCAL failure IS LEXICON("VALID",FALSE,"REASON","prediction-budget").
     IF NOT stack["VALID"] { RETURN stack. }
     LOCAL omega IS landingRotationVector().
@@ -88,7 +93,7 @@ GLOBAL FUNCTION landingPredictBrake {
     LOCAL iteration IS 0.
     LOCAL taggedSite IS LANDING_RELEASE_AFTER_BRAKE > 0 AND LANDING_FLEXIBLE_SITE <= 0
         AND targetPosition:MAG > 0 AND stack["STAGES"]:LENGTH > 1.
-    LOCAL checkPath IS taggedSite AND hullClearance >= 0 AND TERRAIN_VALIDATE.
+    LOCAL checkPath IS (taggedSite OR diagnosticOnly) AND hullClearance >= 0 AND TERRAIN_VALIDATE.
     LOCAL samples IS 0.
     LOCAL minClear IS -1.
     LOCAL flareHeight IS -1.
@@ -103,8 +108,10 @@ GLOBAL FUNCTION landingPredictBrake {
             LOCAL clearance IS pos:MAG-SHIP:BODY:RADIUS-ground-hullClearance.
             IF NOT (clearance >= MAX(0,TERRAIN_MIN_CLEARANCE) AND clearance < 1e30) {
                 SET failure["REASON"] TO "powered-terrain-clearance".
-                mLogWarn("STATS deorbit powered-terrain blocked t="+ROUND(elapsed,1)
-                    +" terrain="+ROUND(ground,1)+" clearance="+ROUND(clearance,1)).
+                IF NOT diagnosticOnly {
+                    mLogWarn("STATS deorbit powered-terrain blocked t="+ROUND(elapsed,1)
+                        +" terrain="+ROUND(ground,1)+" clearance="+ROUND(clearance,1)).
+                }
                 RETURN failure.
             }
             IF samples = 0 OR clearance < minClear { SET minClear TO clearance. }
@@ -193,7 +200,9 @@ GLOBAL FUNCTION landingPredictBrake {
             SET pauseLeft TO 2*MAX(0.05,LANDING_STAGE_SETTLE).
         }
         SET iteration TO iteration+1.
-        IF TIME:SECONDS-started > 20 { RETURN failure. }
+        IF TIME:SECONDS-started > secondsLimit { RETURN failure. }
+        IF diagnosticOnly AND (WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT HASNODE
+                OR NOT HOMECONNECTION:ISCONNECTED) { RETURN failure. }
     }
     IF ABORT { SET failure["REASON"] TO "abort". }
     RETURN failure.

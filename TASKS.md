@@ -20,7 +20,7 @@ record remaining uncertainty before closing a task.
 
 - Espoir-Minmus-Lander2, 2026-12-17. Boot 028 ended at UT 5826740.9
   after 64 trials. Three good footprints failed policy, two dark and one
-  with Kerbin below the horizon. The saved fixed site is 12.16655,-45.22197.
+  with Kerbin below the horizon. The original site was 12.16655,-45.22197.
   Use `scripts/deck-diagnostics lander --craft Espoir-Minmus-Lander2` for
   read-only persistent-save diagnostics. Boot 032 removed the 28 m/s trial.
   Boots 034–036 found the tagged stage-0 Decoupler.0 (UID 3201166149)
@@ -41,10 +41,12 @@ record remaining uncertainty before closing a task.
   steering and drift lead give 29.9 m in the boot 037 reconstruction
   (29.6 m with inertial RK4). Post-release alignment now anticipates the
   1 km flare. A synthetic ridge fails the new hull clearance checks.
-  NEXT after power and link recover, reboot LAND_DEORBIT with the node
-  intact. Compare captureDistM, minClearM and secondIgnitionM with the
-  native release, flare, brake-complete and touchdown logs. Check actual
-  fuel spent and prediction runtime on Deck. No save or flight edits.
+  Boots 045–046 now target 0.221365,-47.220081. The retained node at
+  UT 5944847.18 costs 38.15 m/s with 194.6 m/s projected braking. The
+  archive-only deorbitcompare replay ranks it first by combined cost.
+  NEXT verify cmd/deorbitcompare on Deck at an idle prompt with the
+  node intact. Compare handoff error, terrain and time above the Kerbin
+  margin with the actual release, flare and touchdown. No save edits.
 
 - Minmus return departure investigation(2026-12-17): new craft is
   Espoir-Minmus-Lander3; saved log slug still Espoir-Minmus-Lander1_5810572.

@@ -106,7 +106,7 @@ LOCAL FUNCTION _landingKerbinClear {
 
 // Reject even partial eclipses by an ancestor body. Surface horizon and
 // ridge shadows are separate: the elevation margin is not a terrain model.
-LOCAL FUNCTION _landingSunClear {
+GLOBAL FUNCTION _landingSunClear {
     PARAMETER sitePos.
     PARAMETER toSun.
     PARAMETER ut.

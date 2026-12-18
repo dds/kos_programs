@@ -91,6 +91,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/burnclear.ks").` | Explicitly dismiss a stopped manual review burn's residual-only tail up to0.25m/s after deleting its node; safe enabled airless review orbit required. Keeps phase, reports and budget |
 | `RUNPATH("0:/cmd/burncheck.ks").` | Read-only ignition check: engine availability, autopilot suppression, CPU roles/IPU, and timed throttle-governor probes against the retained node; never fires engines |
 | `RUNPATH("0:/cmd/deorbitcheck.ks").` | Read-only deorbit snapshot: keep the suspect node attached and run in manual mode with an archive link; saves and verifies the report under `0:/logs/archive/_diagnostics/` |
+| `RUNPATH("0:/cmd/deorbitcompare.ks").` | Compare the attached airless deorbit with upcoming passes for the locked site. Run at a stopped `LAND_DEORBIT` prompt, linked at 1×, at least 600 seconds before the node. |
 | `RUNPATH("0:/cmd/deorbitretry.ks").` | Discard the next unflown moon landing node while preserving the configured target, mission and overrides; then reboot to replan. Refuses committed/interrupted burns or unsafe controls/orbits |
 | `RUNPATH("0:/cmd/landingcheck.ks").` | Print and archive landing hardware, current-stage dV, next-stage acceleration and the last brake decision; requires an archive link |
 | `RUNPATH("0:/cmd/divertcheck.ks").` | Archive nearby raw terrain heights/slopes, correction-time estimates, policy/hardware and a copy of the flight log; no flight control; sample limit/spacing optional |
@@ -3071,6 +3072,38 @@ the search; a hold does not claim that all four orbits were exhausted.
 Unflown retained nodes are rechecked against the current limits; rejection
 preserves the node. Legacy profiles retain the 10–20 km downfield ballistic
 lead; RO9's fixed-site profile derives its lead from the powered-range model.
+
+**Compare other landing opportunities.** Keep the single unflown node
+attached in near-circular parking orbit (eccentricity ≤ 0.03). At the
+manual prompt, with Abort and throttle off, run
+`RUNPATH("0:/cmd/deorbitcompare.ks").` The command requires a locked
+powered landing, terrain checks, a stable archive link and Trajectories
+2.2+ reporting impact. It leaves the node, KAC alarms, target, mission
+and controls alone. Allow several minutes at 1×. Check time remaining
+afterward and run `REBOOT.` to resume the existing plan.
+
+The report at `0:/logs/archive/_diagnostics/deorbitcompare_<vessel>_<UT>.log`
+labels the existing maneuver `attached`. Only this row uses the live
+Trajectories time and native post-burn orbit. The comparison propagates
+the unburned orbit independently across the configured search span
+(up to 64 orbits). It estimates one turn and deorbit a quarter orbit
+before each distinct pass. After checking lighting, radio and maneuver
+limits, it forecasts up to three alternatives, selecting by lowest burn
+cost, earliest time and highest Kerbin elevation. Other candidates show
+`screen-only` or a rejection reason. The comparison cannot certify a
+global optimum or authorize any burn.
+
+The numbered list ranks passing forecasts by total Δv through braking.
+`handoffMissM` measures the distance from the site at approach entry.
+Final approach and touchdown are outside the model. Compare `retainedDv`
+separately when a stage will be discarded. The report includes the
+ballistic descent angle in degrees, sampled coast and powered clearance
+in metres, and the waiting time in 3,600-second hours. From estimated
+ballistic arrival, `sunMin`, `directMin` and `aboveFloorMin` sample
+sunlight, direct Kerbin visibility and the configured Kerbin margin
+every two minutes for up to an hour. Local ridge shadows, antenna
+strength and relays can change actual coverage.
+
 For an accepted node that looks wrong, stop automation and keep that node
 attached, then run `RUNPATH("0:/cmd/deorbitcheck.ks").` before clearing or
 replanning it. The command writes directly to

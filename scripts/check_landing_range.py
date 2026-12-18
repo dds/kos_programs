@@ -501,7 +501,8 @@ def check_geometric_hull_clearance():
         env['ALT'].RADAR=12000+false_hull
         bounds.BOTTOMALTRADAR=12000
         states.append(env['_landingLeadStateAt'](1234,4196,radius))
-    assert all(state==states[0] for state in states)
+    assert all((state[key] == states[0][key]).all() if key in ("POS","VEL") else state[key] == states[0][key]
+               for state in states for key in states[0])
     assert abs(states[0]['HEIGHT']-4595.7)<1e-7
     old_height=min(8791.7-4196,8791.7-2460.5-2299.01)
     assert old_height<=4039.5<states[0]['HEIGHT']

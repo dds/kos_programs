@@ -35,7 +35,7 @@ LOCAL FUNCTION _targetWidePassEnabled {
         AND SHIP:ORBIT:ECCENTRICITY <= 0.03 AND NOT SHIP:BODY:ATM:EXISTS.
 }
 
-LOCAL FUNCTION _targetDeorbitBudget {
+GLOBAL FUNCTION _targetDeorbitBudget {
     LOCAL available IS SHIP:DELTAV:VACUUM.
     IF NOT (available > 0 AND available < 1e30) { RETURN 0. }
     IF TARGET_DEORBIT_RESERVE_DV = 0 { RETURN available. }
@@ -1243,6 +1243,33 @@ LOCAL FUNCTION _targetDownfieldDistance {
     RETURN offset["DOWNFIELD"].
 }
 
+// Analytic seed only. May also be used without attaching a test node.
+GLOBAL FUNCTION deorbitTurnEstimate {
+    PARAMETER radialVec.
+    PARAMETER speedVec.
+    PARAMETER aimVec.
+    PARAMETER surfaceRadius.
+    PARAMETER desiredDownfield.
+    LOCAL world IS SHIP:BODY.
+    LOCAL best IS LEXICON("VALID",FALSE).
+    IF NOT (radialVec:MAG > surfaceRadius AND surfaceRadius > 0 AND world:MU > 0
+            AND aimVec:MAG > 0 AND speedVec:MAG > 0) { RETURN best. }
+    LOCAL tangent IS VXCL(radialVec,aimVec).
+    LOCAL forwardVec IS VXCL(radialVec,speedVec).
+    IF tangent:MAG < 1 OR forwardVec:MAG < 1 { RETURN best. }
+    LOCAL arcDeg IS VANG(radialVec,aimVec)+desiredDownfield*180/(CONSTANT:PI*world:RADIUS).
+    IF NOT (arcDeg > 0 AND arcDeg < 180) { RETURN best. }
+    // r(theta) = r_apo * (1-e) / (1-e*cos(theta)).
+    LOCAL ecc IS (radialVec:MAG-surfaceRadius)/(radialVec:MAG-surfaceRadius*COS(arcDeg)).
+    IF NOT (ecc > 0 AND ecc < 1) { RETURN best. }
+    LOCAL speed IS SQRT(world:MU*(1-ecc)/radialVec:MAG).
+    LOCAL turn IS VANG(forwardVec,tangent).
+    LOCAL retro IS speedVec:MAG-speed*COS(turn).
+    LOCAL lateral IS speed*SIN(turn).
+    LOCAL cost IS SQRT(retro^2+lateral^2).
+    RETURN LEXICON("VALID",TRUE,"TURN",turn,"RETRO",retro,"LATERAL",lateral,"DV",cost).
+}
+
 // Near-circular airless parking orbit. Rotate the post-burn tangent toward
 // the future site while decreasing its magnitude to intersect the surface.
 // A normal impulse alone adds speed and can prevent an impact.
@@ -1266,22 +1293,13 @@ LOCAL FUNCTION _targetDeorbitWideSeed {
     LOCAL radialVec IS POSITIONAT(SHIP,burnUT)-world:POSITION.
     LOCAL speedVec IS POSITIONAT(SHIP,burnUT+0.5)-POSITIONAT(SHIP,burnUT-0.5).
     LOCAL aimVec IS landingSurfaceOffsetAt(targetLat,targetLng,passUT).
-    LOCAL surfaceRadius IS world:RADIUS+LATLNG(targetLat,targetLng):TERRAINHEIGHT.
-    IF NOT (radialVec:MAG > surfaceRadius AND surfaceRadius > 0 AND world:MU > 0
-            AND aimVec:MAG > 0 AND speedVec:MAG > 0) { RETURN best. }
-    LOCAL tangent IS VXCL(radialVec,aimVec).
-    LOCAL forwardVec IS VXCL(radialVec,speedVec).
-    IF tangent:MAG < 1 OR forwardVec:MAG < 1 { RETURN best. }
-    LOCAL arcDeg IS VANG(radialVec,aimVec)+desiredDownfield*180/(CONSTANT:PI*world:RADIUS).
-    IF NOT (arcDeg > 0 AND arcDeg < 180) { RETURN best. }
-    // r(theta) = r_apo * (1-e) / (1-e*cos(theta)).
-    LOCAL ecc IS (radialVec:MAG-surfaceRadius)/(radialVec:MAG-surfaceRadius*COS(arcDeg)).
-    IF NOT (ecc > 0 AND ecc < 1) { RETURN best. }
-    LOCAL speed IS SQRT(world:MU*(1-ecc)/radialVec:MAG).
-    LOCAL turn IS VANG(forwardVec,tangent).
-    LOCAL retro IS speedVec:MAG-speed*COS(turn).
-    LOCAL lateral IS speed*SIN(turn).
-    LOCAL cost IS SQRT(retro^2+lateral^2).
+    LOCAL estimate IS deorbitTurnEstimate(radialVec,speedVec,aimVec,
+        world:RADIUS+LATLNG(targetLat,targetLng):TERRAINHEIGHT,desiredDownfield).
+    IF NOT estimate["VALID"] { RETURN best. }
+    LOCAL turn IS estimate["TURN"].
+    LOCAL retro IS estimate["RETRO"].
+    LOCAL lateral IS estimate["LATERAL"].
+    LOCAL cost IS estimate["DV"].
     mLog("STATS deorbit wide passUT=" + ROUND(passUT,1) + " leadSec=" + ROUND(passUT-burnUT,1)
         + " turnDeg=" + ROUND(turn,2) + " retro=" + ROUND(retro,2) + " normalAbs=" + ROUND(lateral,2)
         + " dv=" + ROUND(cost,2)).
