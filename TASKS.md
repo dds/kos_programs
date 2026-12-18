@@ -6,6 +6,14 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir Moho flyby, 2026-12-18. New `moho_flyby` targets 25 km on the
+  natural plane, skips capture and stops for review at Pe + 600 s.
+  Optional `flyby_low` kOS tags reserve instruments for below 80 km.
+  Source replay covers 4.2 km/s arrival, both science bands, KAC wake
+  times and a reserved one-shot reading sent after link recovery.
+  NEXT verify native XING, B-plane corrections, close-pass timing and
+  R&D receipt with interplanetary antennas.
+
 - Espoir-Minmus-Lander-B1, 2026-12-18. Espoir-Minmus-Lander-B_5972917
   boot 003 rejected all seven XING attempts, best Pe 59.310 km vs 15 ± 2 km.
   Fresh planning now tries a turn at constant departure speed after retiming.

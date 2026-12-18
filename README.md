@@ -1328,6 +1328,7 @@ The two local Kerbin profiles below launch directly to100km polar parking.
 | `minmus_lander` |15km polar parking, selected-site landing, repeat orbital excursions by command | Minmus transfer and local operations |
 | `mun_contract_survey_return` |1737680m Ap /1543150m Pe,180deg/AoP34.3deg contract orbit; review,70×90km polar mapping, Kerbin return | Mun transfer and local operations,400m/s return floor |
 | `eeloo_flyby` |25km science flyby; optional25km Pe /5000km Ap polar capture, then review | Window-dependent; live capture budget |
+| `moho_flyby` | 25 km unpowered science pass, then operator review | Window-dependent departure, up to 250 m/s of corrections with 150 m/s held in reserve |
 | `moho_orbital_surveyor` | Powered70×90km polar Moho mapping orbit | Budget departure and capture for the actual window |
 | `moho_lander` |25km polar Moho parking, later site selection and powered surface science | Capture must retain1200m/s for descent |
 | `mun_relay_tripack` | Three passive relays in a1000km equatorial Mun ring | Carrier deployment about158m/s plus trim/reserve |
@@ -1350,8 +1351,21 @@ node leaves150m/s. If that unflown capture is unaffordable, it removes its own
 node and continues into `FLYBY`. This opt-in fallback requires a safe upcoming
 airless pass, idle controls, no interrupted/foreign maneuver, and `FLYBY`
 immediately after `CAPTURE`; invalid telemetry and execution failures still
-hold. Other profiles keep mandatory capture. There is no automatic SHAPE
+hold. The surveyor and lander profiles keep mandatory capture. There is no automatic SHAPE
 circularization, landing or Kerbin return on this mission.
+
+Select `moho_flyby` on a new Espoir pad boot. The probe parks at 85 km
+above Kerbin and targets a 25 km Moho pass on the natural arrival plane.
+It skips capture entirely. Use a Kerbin-range antenna and stay with the
+active probe at 1× through the close pass. The science alarm is scheduled
+30 seconds before [Moho's 80 km low-space boundary](https://ksp-planet-data.netlify.app/).
+The probe holds in `SCIENCE_OPS` ten minutes after Pe so you can check the
+data and decide what to do with the outgoing trajectory.
+
+For two one-use instruments of the same type, leave one untagged for high
+space and give the other the kOS part tag `flyby_low`. This profile reserves
+tagged instruments for low space. Stored readings can still transmit on
+the way out when the link and power recover. The tag is optional.
 
 `FLYBY_SCIENCE=1` samples supported science in high/low space, using60km as
 Eeloo's low-space boundary. A conic-clock wake alarm precedes that boundary;
@@ -1361,7 +1375,7 @@ without KAC. The periapsis epoch survives reboot, including a capture that
 finishes just after Pe. After ten minutes past Pe, `SCIENCE_OPS` holds for
 review of the flown orbit and data. Power below30% or loss of link retains
 data; a queued transmission is not a delivery receipt. One-use instruments
-can be consumed in high space; this does not ration duplicates for low space.
+can be consumed in high space unless reserved with `FLYBY_SCIENCE_LOW_TAG`.
 
 For Eeloo, the earlier3928m/s LKO build and the operator's3410m/s estimate
 leave518m/s before additional corrections. The

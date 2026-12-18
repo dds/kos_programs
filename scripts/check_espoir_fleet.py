@@ -145,7 +145,7 @@ def check_profiles_and_dependencies():
     assert {p.stem for p in (ROOT/'missions/Espoir').glob('*.ks')}=={
         'duna_orbital_surveyor','ike_orbital_surveyor','duna_lander','ike_lander',
         'kerbin_orbital_surveyor','kerbin_lander','minmus_orbital_surveyor','minmus_lander',
-        'eeloo_flyby','moho_orbital_surveyor','moho_lander',
+        'eeloo_flyby','moho_flyby','moho_orbital_surveyor','moho_lander',
         'mun_relay_tripack','minmus_relay_tripack','minmus_contract_lander_return',
         'kerbin_molniya_north','kerbin_molniya_south','kerbin_molniya_pair',
         'mun_contract_survey_return','kerbin_mapping_retask'}

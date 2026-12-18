@@ -8,15 +8,20 @@ GLOBAL FLYBY_NEXT_TARGET IS "".
 GLOBAL FLYBY_SCIENCE IS 0.
 GLOBAL FLYBY_SCIENCE_LOW_ALT IS 0.
 GLOBAL FLYBY_SCIENCE_MIN_EC IS 0.3.
+GLOBAL FLYBY_SCIENCE_LOW_TAG IS "".
 
 LOCAL FUNCTION _flybySample {
     PARAMETER target.
     IF FLYBY_SCIENCE <= 0 OR ABORT OR WARP <> 0 OR SHIP:BODY <> target
             OR SHIP <> KUNIVERSE:ACTIVEVESSEL { RETURN. }
     LOCAL situation IS "SPACE_HIGH".
-    IF SHIP:ALTITUDE < FLYBY_SCIENCE_LOW_ALT { SET situation TO "SPACE_LOW". }
+    LOCAL deferTag IS FLYBY_SCIENCE_LOW_TAG.
+    IF SHIP:ALTITUDE < FLYBY_SCIENCE_LOW_ALT {
+        SET situation TO "SPACE_LOW".
+        SET deferTag TO "".
+    }
     scienceFlightPulse(stateGet("mission_id","")+":"+target:NAME+":"+situation,
-        shipPowerFraction() >= FLYBY_SCIENCE_MIN_EC).
+        shipPowerFraction() >= FLYBY_SCIENCE_MIN_EC,deferTag).
 }
 
 // Stop solar searches before the inbound low-space science boundary. Use

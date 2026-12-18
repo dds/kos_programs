@@ -620,9 +620,9 @@ GLOBAL FUNCTION newtonTarget {
                     BREAK.
                 }
             }
-            _ntSetAxis(nd, param, oldVal).
-
+            // A live patch may reflect the restored node immediately.
             LOCAL current2 IS _ntReadParam(p2, param).
+            _ntSetAxis(nd, param, oldVal).
             LOCAL delta IS current2 - current.
             IF isAngle {
                 IF delta >  180 { SET delta TO delta - 360. }

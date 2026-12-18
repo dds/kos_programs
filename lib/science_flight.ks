@@ -84,6 +84,7 @@ LOCAL FUNCTION _scienceFlightStep {
 GLOBAL FUNCTION scienceFlightPulse {
     PARAMETER context.
     PARAMETER canTransmit.
+    PARAMETER deferTag IS "".
     // Enumerate modules by index: a part may carry several experiments.
     // kOS's typed API supports stock and selected DMagic modules; unsupported
     // modules (SCANsat, etc.) are left alone rather than guessing event names.
@@ -91,7 +92,10 @@ GLOBAL FUNCTION scienceFlightPulse {
         LOCAL index IS 0.
         UNTIL index >= part:MODULES:LENGTH OR ABORT {
             LOCAL experiment IS part:GETMODULEBYINDEX(index).
-            IF experiment:ISTYPE("ScienceExperimentModule") {
+            // A reserved instrument may still have a reading to send after
+            // leaving low space. Defer only new deployments.
+            IF experiment:ISTYPE("ScienceExperimentModule")
+                    AND (deferTag = "" OR part:TAG <> deferTag OR experiment:HASDATA) {
                 _scienceFlightStep(experiment,part:UID+":"+index,context,canTransmit).
             }
             SET index TO index+1.

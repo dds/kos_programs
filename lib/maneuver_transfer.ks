@@ -162,8 +162,20 @@ GLOBAL FUNCTION planTransfer {
     } ELSE IF captureInc >= 0 {
         SET bplaneHandoffOk TO _refineEjectionTarget(
             nd, targetBody, targetPe, captureInc, lanTarget).
-    } ELSE IF isEscape {
-        newtonTarget(nd, targetBody, "PE", 0).
+    } ELSE IF NOT isEscape AND targetPe > 0 {
+        // A free arrival plane still has a requested altitude. Keep a
+        // positive Lambert encounter if the scalar polish overshoots.
+        LOCAL seedPatch IS _getTargetPatch(nd,targetBody).
+        LOCAL seedPe IS -1.
+        IF seedPatch <> 0 { SET seedPe TO seedPatch:PERIAPSIS. }
+        LOCAL seedPro IS nd:PROGRADE.
+        newtonTarget(nd,targetBody,"PE",targetPe).
+        LOCAL trial IS _getTargetPatch(nd,targetBody).
+        IF seedPe > 0 AND (trial = 0 OR NOT (trial:PERIAPSIS > 0
+                AND ABS(trial:PERIAPSIS-targetPe) <= ABS(seedPe-targetPe))) {
+            SET nd:PROGRADE TO seedPro.
+            WAIT 0.1.
+        }
     } ELSE {
         newtonTarget(nd, targetBody, "PE", 0).
     }
@@ -191,6 +203,9 @@ GLOBAL FUNCTION planTransfer {
     }
 
     LOCAL transferMode IS "dumb-departure".
+    IF NOT isLocal AND NOT isEscape AND captureInc < 0 AND targetPe > 0 {
+        SET transferMode TO "pe-only".
+    }
     IF captureInc >= 0 {
         SET transferMode TO "targeted-bplane".
         IF NOT bplaneHandoffOk { SET transferMode TO "coarse-bplane". }
@@ -230,7 +245,16 @@ GLOBAL FUNCTION transferDepartureReady {
     PARAMETER targetBody.
     PARAMETER targetPe.
     PARAMETER report IS TRUE.
-    IF targetBody:BODY <> BODY { RETURN TRUE. }
+    IF targetBody:BODY <> BODY {
+        // A free-plane interplanetary pass still needs a real encounter.
+        // BPLANE owns the exact altitude after the finite ejection burn.
+        IF targetBody = BODY:BODY OR targetPe <= 0 OR CAPTURE_INC >= 0 OR CAPTURE_DIR <> "" { RETURN TRUE. }
+        LOCAL encounter IS _getTargetPatch(nd,targetBody).
+        LOCAL valid IS encounter <> 0 AND encounter:PERIAPSIS > 0
+            AND encounter:PERIAPSIS < targetBody:SOIRADIUS-targetBody:RADIUS.
+        IF report AND NOT valid { mLogError("Departure blocked: missing or unsafe interplanetary encounter."). }
+        RETURN valid.
+    }
     LOCAL patch IS _getTargetPatch(nd, targetBody).
     LOCAL pe IS -1.
     IF patch <> 0 { SET pe TO patch:PERIAPSIS. }

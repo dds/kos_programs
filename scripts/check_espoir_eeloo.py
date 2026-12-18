@@ -49,7 +49,18 @@ def check_profiles():
     assert 'SHAPE' not in eeloo['SEQUENCE'] and eeloo['FLYBY_NEXT_TARGET'] == 'EELOO'
     assert eeloo['FLYBY_EXIT_SOI'] == eeloo['SCIENCE_OPS_RUN_ALL'] == 0
     assert eeloo['SCIENCE_OPS_HOLD'] == 1
-    for cfg in (eeloo, profile('moho_lander'), profile('moho_orbital_surveyor')):
+    moho = profile('moho_flyby')
+    assert moho['MISSION_ID'] == 'moho_flyby' and moho['TARGET_'] == moho['FLYBY_NEXT_TARGET'] == 'MOHO'
+    assert moho['SEQUENCE'] == [p for p in eeloo['SEQUENCE'] if p != 'CAPTURE']
+    assert moho['PARKING_ALT'] == 85000 and moho['LAUNCH_PLANE_MODE'] == 'INTERPLANETARY'
+    assert moho['CAPTURE_INC'] == -1 and moho['CAPTURE_DIR'] == ''
+    assert moho['BPLANE_ARRIVAL_MODE'] == 'FLYBY' and moho['CAPTURE_PE'] == 25000
+    assert moho['BPLANE_PE_ONLY'] == 1 and moho['BPLANE_REQUIRE_PLANE'] == 0
+    assert moho['BPLANE_TRIM_RESERVE_DV'] == moho['BPLANE_CAPTURE_MARGIN'] == 150
+    assert moho['FLYBY_SCIENCE_LOW_ALT'] == 80000 and moho['FLYBY_POST_PE_HOLD'] == 600
+    assert moho['FLYBY_SCIENCE'] == moho['SCIENCE_OPS_HOLD'] == 1
+    assert moho['FLYBY_EXIT_SOI'] == moho['SCIENCE_OPS_RUN_ALL'] == 0
+    for cfg in (eeloo, moho, profile('moho_lander'), profile('moho_orbital_surveyor')):
         assert cfg['MISSION_TYPE'] == 'interplanetary' and cfg['COAST_AUTO_WARP'] == 0
         assert cfg['MISSION_CACHE_NEXT_BAND'] == 1 and cfg['CAPTURE_LAN'] == -1
         for phase in cfg['SEQUENCE']:
@@ -155,18 +166,20 @@ def check_capture_and_safe_fallback():
     print('PASS: real capture planner matches independent conic energy at three arrival speeds; finite affordable burns execute, unaffordable captures remove only their node and fly by, unsafe/invalid/interrupted contexts still hold')
 
 
-def flyby_fixture(link=True, power=.8):
-    cfg = native(profile('eeloo_flyby'))
+def flyby_fixture(link=True, power=.8, mission='eeloo_flyby'):
+    cfg = native(profile(mission))
     clock = NS(SECONDS=700.)
-    target = NS(NAME=Text('Eeloo'),RADIUS=210000,MU=7.4410815e10,SOIRADIUS=119082940,HASBODY=False,ATM=NS(EXISTS=False))
-    rp,vinf=235000,1760
+    radius, mu, soi, vinf = {'eeloo_flyby':(210000,7.4410815e10,119082940,1760),
+                             'moho_flyby':(250000,1.6860938e11,9646663,4200)}[mission]
+    target = NS(NAME=Text(cfg['TARGET_'].title()),RADIUS=radius,MU=mu,SOIRADIUS=soi,HASBODY=False,ATM=NS(EXISTS=False))
+    rp=radius+cfg['CAPTURE_PE']
     ecc=1+rp*vinf**2/target.MU
     orbit=NS(ECCENTRICITY=ecc,PERIOD=20000)
-    ship=NS(BODY=target,ORBIT=orbit,PERIAPSIS=25000,VERTICALSPEED=-1,ALTITUDE=1e6,
+    ship=NS(BODY=target,ORBIT=orbit,PERIAPSIS=cfg['CAPTURE_PE'],VERTICALSPEED=-1,ALTITUDE=1e6,
             DELTAV=NS(VACUUM=800))
-    saved={'mission_id':Text('eeloo_flyby')}; events=[]; alarms={}; observed=[]; exp=Experiment()
+    saved={'mission_id':Text(mission)}; events=[]; alarms={}; observed=[]; exp=Experiment()
     exp.ISTYPE=lambda kind:kind=='ScienceExperimentModule'
-    part=NS(UID=Text('p'),MODULES=Items(['science']),GETMODULEBYINDEX=lambda _:exp)
+    part=NS(UID=Text('p'),TAG='',MODULES=Items(['science']),GETMODULEBYINDEX=lambda _:exp)
     ship.PARTS=Items([part])
     def lex(*rows):return Map(zip(rows[::2],rows[1::2]))
     def put(key,value):
@@ -187,6 +200,7 @@ def flyby_fixture(link=True, power=.8):
         events.append(('solar',clock.SECONDS,deadline))
         assert clock.SECONDS<deadline or deadline==0
         return .8
+    cfg.setdefault('FLYBY_SCIENCE_LOW_TAG','')
     env=dict(cfg,**MATH,SHIP=ship,KUNIVERSE=NS(ACTIVEVESSEL=ship),TIME=clock,ETA=NS(PERIAPSIS=300),
         ABORT=False,WARP=0,HASNODE=False,xferSeq=cfg['SEQUENCE'],LEXICON=lex,LIST=lambda *xs:Items(xs),
         stateGet=lambda key,default='':saved.get(key,default),stateGetNum=lambda key,default=0:saved.get(key,default),
@@ -205,6 +219,31 @@ def flyby_fixture(link=True, power=.8):
 
 
 def check_science_and_resident_clock():
+    env,ship,saved,events,alarms,observed,exp=flyby_fixture(mission='moho_flyby')
+    wakes={}
+    def alarm(name,ut,*_):
+        wakes[str(name)]=alarms[name]=ut
+        return name
+    env['kacEnsureAlarm']=alarm
+    invoke(FLYBY,'phaseFlyby',env)
+    assert events[-1]=='next' and saved['target']=='MOHO' and not alarms
+    assert wakes['Flyby Pe: Moho']==1000 and wakes['Flyby review: Moho']==1600
+    assert 920 < wakes['Flyby science: Moho'] < 940
+    assert observed[:2]==['moho_flyby:Moho:SPACE_HIGH','moho_flyby:Moho:SPACE_LOW']
+    assert exp.events.count('request') >= 2 and env['TIME'].SECONDS >= 1600
+    env,ship,saved,events,alarms,observed,exp=flyby_fixture(link=False,mission='moho_flyby')
+    ship.PARTS[0].TAG='flyby_low'
+    exp.RERUNNABLE=False
+    wait=env['fixture_wait']
+    def restore_link_on_exit(dt):
+        wait(dt)
+        if ship.VERTICALSPEED>0 and ship.ALTITUDE>80000:
+            env['HOMECONNECTION'].ISCONNECTED=True
+    env['fixture_wait']=restore_link_on_exit
+    invoke(FLYBY,'phaseFlyby',env)
+    assert observed==['moho_flyby:Moho:SPACE_LOW'] and exp.events==['deploy','request']
+    assert exp.INOPERABLE and not alarms and events[-1]=='next'
+    print('PASS: fast Moho pass triggers inbound science alarm, samples both altitude bands and queues transmissions before review')
     for link,power in ((True,.8),(False,.8),(True,.1)):
         env,ship,saved,events,alarms,observed,exp=flyby_fixture(link,power)
         low=env['_flybyLowEntryUt'](ship.BODY,1000)

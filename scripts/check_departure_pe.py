@@ -188,6 +188,34 @@ def check_minmus_transverse_miss():
     print('PASS: independent normal and radial corrections solve 12 synthetic Minmus near misses at the original departure time and reject insufficient budgets')
 
 
+def check_interplanetary_pass():
+    from check_espoir_fleet import profile
+    cfg = profile('moho_flyby')
+    for initial,trial,expected in ((900000,25000,25000),(900000,-1,900000),
+                                   (900000,None,900000),(900000,950000,900000),
+                                   (-500,-1,None),(None,None,None)):
+        def response(node):
+            return initial if node.PROGRADE == 860 else trial
+        env,nd,target=fixture(response,first='Sun')
+        target.NAME,target.RADIUS,target.SOIRADIUS='Moho',250000,9646663
+        env['BODY'].BODY=target.BODY=NS(NAME='Sun')
+        aims=[]
+        def polish(node,destination,param,aim):
+            assert destination is target and param=='PE'
+            aims.append(aim)
+            node.PROGRADE+=.01
+        env.update(cfg, HASNODE=True, planInterplanetaryTransfer=lambda *_:nd,
+                   newtonTarget=polish, maneuverUiArchiveLog=lambda *_:None)
+        result=ks.call('planTransfer',env,target,cfg['CAPTURE_PE'])
+        assert aims==[25000]
+        assert (result is nd)==(expected is not None)
+        if result is nd:
+            assert response(nd)==expected
+        nd.PROGRADE=861
+        assert env['transferDepartureReady'](nd,target,25000,False)==(trial is not None and trial>0)
+    print('PASS: Moho flyby targets 25 km, restores better seeds and rejects missing or impact encounters on fresh and saved nodes')
+
+
 def check_plan_gate():
     for pe, first, accepted in ((2200000, 'Mun', False), (15000, 'Mun', True),
                                 (13000, 'Mun', True), (17000, 'Mun', True),
@@ -215,4 +243,5 @@ if __name__ == '__main__':
     check_alternate_windows()
     check_minmus_close_pass_probe()
     check_minmus_transverse_miss()
+    check_interplanetary_pass()
     check_plan_gate()
