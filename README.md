@@ -920,12 +920,13 @@ node. Only after successful capture into a bound orbit, use
 `RUNPATH("0:/cmd/setphase.ks","SHAPE").` then `REBOOT.` for a mission whose
 next phase is SHAPE. `resumeburn.ks` remains scoped to interrupted XING.
 
-The Espoir Minmus lander profiles aim for15km capture Pe and accept13–20km.
-An otherwise valid correction at or below the0.3m/s execution floor may
-hand forward without burning only when the actual encounter also fits that
-capture window, the required plane and the capture fuel reserve. The normal
-solver still targets its2km Pe tolerance; the wider5km no-burn tolerance
-cannot waive the13km floor or20km ceiling. A capture rejection logs the
+The Espoir Minmus lander profiles aim for 15 km Pe and 90° inclination
+with solver tolerances of 2 km and 0.5°. If the calculated correction is
+at or below 0.3 m/s, they may continue without burning when the actual
+encounter has 13–20 km Pe, 88–92° inclination and enough fuel for capture
+plus reserve. SHAPE still targets polar orbit within 0.5° after capture.
+The wider 5 km no-burn tolerance cannot waive either capture limit.
+A capture rejection logs the
 actual Pe and both configured bounds. For an existing17.4km Pe hold with no
 node or started burn, pull while linked and `REBOOT.` in CAPTURE to replan
 from the current trajectory with the updated profile.
@@ -2461,7 +2462,9 @@ If the unburned encounter is safe, within its permitted Pe/plane corridor and
 has capture/reserve fuel, mission execution continues through the normal SOI
 coast; a consumed retry checkpoint cannot block this no-burn handoff. The SOI
 alarm is retained/refreshed. `BPLANE_MINIMUM_PE_TOL` optionally sets a coarser
-Pe corridor for this case; its default retains `BPLANE_PE_TOL`. RO9 Kolniya
+Pe corridor for this case. `BPLANE_MINIMUM_ANG_TOL` sets the corresponding
+plane tolerance in degrees. Both default to the normal solver tolerances.
+RO9 Kolniya
 and Tundra profiles allow1500m and use matching7.8–10.8km capture limits.
 Their required1deg arrival-plane limit and final100m/0.1deg SHAPE objective
 remain. Unsafe/out-of-corridor encounters still hold for review.

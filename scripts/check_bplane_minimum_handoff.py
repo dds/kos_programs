@@ -19,7 +19,7 @@ def fixture(kac=True,profile='kolniya'):
     if profile=='tundra':
         cfg=read_settings((ks.ROOT/'missions/RO9/minmus_tundra_survey_return.ks').read_text(),cfg)
     env.update(cfg)
-    env.update(BPLANE_MINIMUM_PE_TOL=1500,
+    env.update(BPLANE_MINIMUM_PE_TOL=1500,BPLANE_MINIMUM_ANG_TOL=-1,
                SHIP=env['SHIP'],bplaneCaptureCost=lambda *_:425)
     env['SHIP'].DELTAV=NS(VACUUM=2324.1)
     env['ADDONS'].KAC.AVAILABLE=kac
@@ -190,6 +190,34 @@ def check_capture_corridor_fences_minimum_handoff():
     print('PASS: orbital no-burn handoff cannot cross either configured capture boundary even with a widened tolerance; flyby goals keep their own arrival policy')
 
 
+def check_lander_plane_handoff():
+    for name in ('minmus_contract_lander_return','minmus_lander'):
+        for inc,dv in ((89.38,.066909),(89.38,.074573),(88,.3),(92,.3)):
+            env,saved,events,alarms,moon,hit,node,removed,cfg=lander_fixture(name)
+            assert cfg['BPLANE_MINIMUM_ANG_TOL']==2
+            assert cfg['SHAPE_ANG_TOL']==cfg['BPLANE_ANG_TOL']==.5
+            assert cfg['SEQUENCE'][10:12]==['CAPTURE','SHAPE'] and cfg['SHAPE_INC']==90
+            hit['patch'].PERIAPSIS=15100
+            hit['patch'].INCLINATION=inc
+            saved['bplane_retry_wait']['checkpoint']='final'
+            node.DELTAV.MAG=dv
+            assert not env['_bplaneCurrentCorridorOk'](moon,15000,90,-1)
+            run(function_body(mid.SOURCE,'phaseRefineBplane'),env)
+            assert removed==[node] and not env['HASNODE'] and not env['phaseShouldYield']
+            assert saved['phase']=='COAST_2HALF' and 'bplane_retry_wait' not in saved
+            assert 'SOI Minmus' in alarms and not any(e[0]=='alarm' for e in events)
+        for inc in (87.999,92.001,86.73,math.nan):
+            hit['patch'].INCLINATION=inc
+            assert not env['_bplaneMinimumArrivalOk'](moon,15000,90,-1)
+        hit['patch'].INCLINATION=89.38
+        env['BPLANE_MINIMUM_ANG_TOL']=-1
+        assert not env['_bplaneMinimumArrivalOk'](moon,15000,90,-1)
+        env['BPLANE_MINIMUM_ANG_TOL']=2
+        env['SHIP'].DELTAV.VACUUM=cfg['CAPTURE_RESERVE_DV']+424
+        assert not env['_bplaneMinimumArrivalOk'](moon,15000,90,-1)
+    print('PASS: Lander3 0.0669 and 0.0746 m/s skips advance to SOI coast within 2 degrees, preserving regular plane, SHAPE and fuel checks')
+
+
 def check_capture_config_loading():
     deps,phases,_=dependency_tables((ks.ROOT/'lib/dependencies.ks').read_text())
     for phase in ('bplane','refine_bplane','capture'):
@@ -205,5 +233,6 @@ if __name__=='__main__':
     check_handoff_revalidates()
     check_both_phases_and_solver_modes()
     check_reported_lander_upper_miss()
+    check_lander_plane_handoff()
     check_capture_corridor_fences_minimum_handoff()
     check_capture_config_loading()

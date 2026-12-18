@@ -90,10 +90,10 @@ GLOBAL BPLANE_REVIEW_UNCONVERGED IS 0.
 GLOBAL BPLANE_REVIEW_MIN_PE IS 10000.
 // One final refinement after the normal midpoint, with time to align/burn.
 GLOBAL BPLANE_FINAL_REFINE_LEAD IS 900.
-// Optional no-burn Pe corridor for a converged sub-minimum correction.
-// Profiles may use a coarser capture corridor than the solver's aim point;
-// required plane and capture/return fuel constraints still apply.
+// Optional no-burn tolerances for a converged sub-minimum correction.
+// Negative values keep the corresponding solver tolerance.
 GLOBAL BPLANE_MINIMUM_PE_TOL IS -1.
+GLOBAL BPLANE_MINIMUM_ANG_TOL IS -1.
 
 
 LOCAL DEFAULT_DV_CAP   IS 150.
@@ -139,14 +139,21 @@ LOCAL FUNCTION _bplaneMinimumArrivalOk {
     IF BPLANE_ARRIVAL_MODE = "ORBIT" AND NOT capturePeriapsisOk(pe) { RETURN FALSE. }
     LOCAL planeErr IS _bplaneElementPlaneError(patch:INCLINATION,patch:LAN,wantInc,wantLan).
     IF NOT (planeErr >= 0 AND planeErr < 1e30) { RETURN FALSE. }
-    IF BPLANE_REQUIRE_PLANE <> 0 AND planeErr > BPLANE_ANG_TOL { RETURN FALSE. }
+    LOCAL planeTol IS BPLANE_ANG_TOL.
+    IF BPLANE_MINIMUM_ANG_TOL >= 0 { SET planeTol TO BPLANE_MINIMUM_ANG_TOL. }
+    IF BPLANE_REQUIRE_PLANE <> 0 AND NOT (planeErr <= planeTol) {
+        mLog("STATS bplane minimum-handoff rejected=plane PeKm=" + ROUND(pe/1000,3)
+            + " inc=" + ROUND(patch:INCLINATION,3) + " planeErr=" + ROUND(planeErr,3)
+            + " planeTol=" + planeTol).
+        RETURN FALSE.
+    }
     LOCAL reserve IS MAX(0,MAX(BPLANE_CAPTURE_MARGIN,BPLANE_TRIM_RESERVE_DV)).
     IF NOT arrivalGoalPolicyOk(hit,targetBody,wantPe) { RETURN FALSE. }
     LOCAL needed IS arrivalRequiredCaptureDv(patch,targetBody)+reserve.
     IF NOT (needed >= 0 AND needed <= SHIP:DELTAV:VACUUM) { RETURN FALSE. }
     mLog("STATS bplane minimum-handoff PeKm=" + ROUND(pe/1000,3)
         + " peTolerance=" + tolerance + " planeErr=" + ROUND(planeErr,3)
-        + " neededDv=" + ROUND(needed,1) + " noBurn=True").
+        + " planeTol=" + planeTol + " neededDv=" + ROUND(needed,1) + " noBurn=True").
     RETURN TRUE.
 }
 
