@@ -183,8 +183,8 @@ def lead_environment():
     lead_body=function_body(LEAD,'landingDeorbitLeadPolicy')
     lead_body=re.sub(r'LOCAL diagnostic IS .*?capture=true"\.',
                      'LOCAL diagnostic IS "fixture diagnostic".',lead_body,flags=re.S)
-    env['landingDeorbitLeadPolicy']=lambda nd,lat,lng,legacy=15000:run(lead_body,
-        dict(env,nd=nd,targetLat=lat,targetLng=lng,legacyAim=legacy))
+    env['landingDeorbitLeadPolicy']=lambda nd,lat,lng,legacy=15000,preview=-1:run(lead_body,
+        dict(env,nd=nd,targetLat=lat,targetLng=lng,legacyAim=legacy,previewDownfield=preview))
     env['LEXICON']=lambda *xs:solver.Lex(zip(xs[::2],xs[1::2]))
     env['landingBrakeStack']=stack
     env['LANDING_FLEXIBLE_SITE']=1
@@ -254,6 +254,26 @@ def check_lead_refusals():
         result=env['landingDeorbitLeadPolicy'](nd,0,0)
         assert not result['VALID'],(kind,result)
     print('PASS: unsupported models, insufficient/unknown transfer fuel, underpowered stages, missing/late impacts, absent coast, abort and invalid/upfield ranges cannot authorize a deorbit')
+
+
+def check_range_preview():
+    env,nd,_=lead_environment()
+    env['LANDING_FLEXIBLE_SITE']=0
+    calls=[]
+    integrate=env['landingPredictBrake']
+    env['landingPredictBrake']=lambda *args:calls.append(1) or integrate(*args)
+    lead=env['landingDeorbitLeadPolicy']
+    far=lead(nd,0,50,15000,15000)
+    assert not far['VALID'] and far['REASON']=='range-preview' and not calls
+    assert env['landingPoweredFootprintReason'](far)!='accepted'
+    near=lead(nd,0,50,15000,far['AIM'])
+    assert near['VALID'] and len(calls)==1 and abs(near['AIM']-far['AIM'])<1500
+    assert lead(nd,0,50)==near and len(calls)==2
+    env['TARGET_DEORBIT_RESERVE_DV']=99999
+    env['SHIP'].DELTAV=NS(VACUUM=100000)
+    denied=lead(nd,0,50,15000,far['AIM'])
+    assert not denied['VALID'] and denied['REASON']=='approach-reserve' and len(calls)==3
+    print('PASS: distant staged estimate cannot authorize descent, nearby and default forecasts integrate and enforce reserve')
 
 
 def powered_source():
@@ -558,6 +578,7 @@ def check_powered_cross_fit():
 
 
 if __name__=='__main__':
+    check_range_preview()
     check_powered_cross_fit()
     check_reported_ignition()
     check_range_physics()

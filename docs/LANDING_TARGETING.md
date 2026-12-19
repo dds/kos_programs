@@ -179,10 +179,23 @@ current mass, without extra per-tick tank scans. The H gate remains capped by
 the old reserved bound. The V envelope, gravity/80% net reserve, latency,
 terrain/hull clearance, stage floor and actual-facing cutoff are unchanged.
 
+With terrain validation enabled, the planner checks the fixed waypoint's
+20 m terrain grade before surveying orbital passes. A steep or unavailable
+grade produces `reason=waypoint-slope` and leaves the waypoint unchanged.
+Final admission repeats the grade check and verifies the approach path.
+
 `landing_deorbit_lead` samples the attached node's native conic using numeric
 POSITIONAT derivatives. Twelve bisections find ignition using the live fixed-site
 H and V policies, including local terrain and H suppression. The deorbit impulse
 is charged against both mass and current-stage fuel exactly once.
+Temporary fixed-site trials can estimate powered travel from staged braking
+range, ignition margins and release drift. When the estimated miss exceeds
+both 10 km and half that range, a `range-preview` can guide the next trial.
+It cannot authorize a maneuver. The direct refit can reuse the last rejected
+measurement for the same maneuver within that search. Selected nodes,
+retained nodes and preburn checks always require fresh full forecasts when
+powered lead is enabled.
+
 `landing_prediction` then integrates the shared live descent/thrust law in a
 rotating body-fixed frame using midpoint steps, variable mass flow, dry-mass
 jettison and the real two-settle staging interval. Cross-product handedness is
@@ -198,7 +211,7 @@ execution allowance plus five seconds before the existing deadline.
 It is not an arbitrary-terrain touchdown or attitude-slew simulation.
 
 Ballistic minus powered travel defines the phantom lead. Fresh passes refine
-under the original64-trial cap, retro/normal/cross/FPA limits and final native
+under the original 64-trial cap, retro/normal/cross/FPA limits and final native
 terrain/light/fuel checks. Model failure, exhausted local landing fuel, no coast,
 nonpositive lead or no convergence retain orbit. No probes survive. New,
 retained and pre-burn admissions share this policy. RO9's fixed-site Mun and

@@ -114,14 +114,30 @@ GLOBAL FUNCTION landingLeadGate {
         }
         IF NOT lmHorizontalBrakeGateArmed(sample["HEIGHT"],etaLo,stack["VALID"]) { RETURN FALSE. }
     }
-    LOCAL hGate IS MIN(envelope["H"],nominal)+BRAKE_MARGIN
+    RETURN downrange <= _landingLeadRange(sample,MIN(envelope["H"],nominal),hVel,targetVec,
+        activeAcc,planAcc,stageDv,gravAcc,stack).
+}
+
+// Share the ignition offsets and post-release drift with the coarse search.
+LOCAL FUNCTION _landingLeadRange {
+    PARAMETER sample.
+    PARAMETER nominal.
+    PARAMETER hVel.
+    PARAMETER targetVec.
+    PARAMETER activeAcc.
+    PARAMETER planAcc.
+    PARAMETER stageDv.
+    PARAMETER gravAcc.
+    PARAMETER stack.
+    LOCAL hGate IS nominal+BRAKE_MARGIN
         + MAX(0,LANDING_BRAKE_GATE_LEAD_DIST)+MAX(0,LANDING_BRAKE_UNDERSHOOT_BIAS).
     IF LANDING_RELEASE_AFTER_BRAKE > 0 AND stack["STAGES"]:LENGTH > 1 AND stageDv >= sample["HS"] {
+        LOCAL positionVec IS sample["POS"].
         LOCAL side IS VXCL(hVel,VXCL(positionVec:NORMALIZED,targetVec-positionVec)):MAG.
         SET hGate TO hGate+lmReleaseDriftLead(sample["HEIGHT"],sample["DOWN"],sample["HS"],
-            activeAcc,planAcc,gravAcc,MIN(envelope["H"],nominal),side).
+            activeAcc,planAcc,gravAcc,nominal,side).
     }
-    RETURN downrange <= hGate.
+    RETURN hGate.
 }
 
 // Count only propellant still on the modeled landing engine at capture.
@@ -146,6 +162,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     PARAMETER targetLat.
     PARAMETER targetLng.
     PARAMETER legacyAim IS 15000.
+    PARAMETER previewDownfield IS -1.
     LOCAL policy IS landingDeorbitLegacyLead(legacyAim).
     IF LANDING_POWERED_LEAD <= 0 { RETURN policy. }
     SET policy["VALID"] TO FALSE.
@@ -212,7 +229,30 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         SET gate["V"] TO MAX(gate["V"],handoff["V"]).
     }
     LOCAL targetPosition IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
-    LOCAL forecast IS landingPredictBrake(lmGroundPositionAt(hi),lmGroundVelocityAt(hi),stack,elevation,1,targetPosition,hullClearance).
+    LOCAL ballistic IS lmSurfaceTrackOffset(ignition["LAT"],ignition["LNG"],
+        impactGeo:LAT,impactGeo:LNG,lmGroundVelocityAt(impactUT)).
+    IF NOT ballistic["VALID"] { SET policy["REASON"] TO "no-powered-range". RETURN policy. }
+    LOCAL tolerance IS MAX(250,MIN(2500,TARGET_TOLERANCE)).
+    IF LANDING_FLEXIBLE_SITE <= 0 { SET tolerance TO MIN(tolerance,MAX(250,APPROACH_RADIUS)). }
+    // Temporary search nodes only. A distant miss may steer another
+    // probe, but has no validated terrain path, capture or fuel reserve.
+    IF previewDownfield >= 0 AND previewDownfield < 1e30
+            AND LANDING_FLEXIBLE_SITE <= 0 AND ignition["HS"] > APPROACH_HSPEED {
+        LOCAL nominal IS lmNominalBrakeRange(ignition["HS"],activeAcc,planAcc,stageDv,gravAcc,0,
+            SHIP:BODY:RADIUS,ignition["ASL"],2*MAX(0.05,LANDING_STAGE_SETTLE),stack).
+        IF nominal > 0 AND nominal < 1e30 {
+            LOCAL estimate IS _landingLeadRange(ignition,nominal,VXCL(ignition["POS"]:NORMALIZED,ignition["VEL"]),
+                targetPosition,activeAcc,planAcc,stageDv,gravAcc,stack).
+            LOCAL aim IS ballistic["DOWNFIELD"]-estimate.
+            IF aim > tolerance AND aim < 1e30 AND ABS(previewDownfield-aim) > MAX(10000,estimate/2) {
+                mLog("STATS deorbit range-preview aimM=" + ROUND(aim,0) + " rangeM=" + ROUND(estimate,0)
+                    + " elapsedSec=" + ROUND(TIME:SECONDS-started,2)).
+                RETURN LEXICON("VALID",FALSE,"REASON","range-preview","AIM",aim,
+                    "MIN",aim-tolerance,"MAX",aim+tolerance,"LIMIT_SEC",40).
+            }
+        }
+    }
+    LOCAL forecast IS landingPredictBrake(ignition["POS"],ignition["VEL"],stack,elevation,1,targetPosition,hullClearance).
     IF NOT forecast["VALID"] {
         SET policy["REASON"] TO forecast["REASON"].
         IF forecast["REASON"] = "prediction-budget" {
@@ -237,13 +277,11 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     }
     LOCAL capturedGeo IS SHIP:BODY:GEOPOSITIONOF(forecast["POSITION"]+SHIP:BODY:POSITION).
     LOCAL travel IS lmSurfaceTrackOffset(ignition["LAT"],ignition["LNG"],capturedGeo:LAT,capturedGeo:LNG,
-        lmGroundVelocityAt(hi)).
+        ignition["VEL"]).
     LOCAL rangeM IS travel["DOWNFIELD"].
     LOCAL captureError IS lmSurfaceTrackOffset(targetLat,targetLng,capturedGeo:LAT,capturedGeo:LNG,
-        lmGroundVelocityAt(hi)).
-    LOCAL ballistic IS lmSurfaceTrackOffset(ignition["LAT"],ignition["LNG"],
-        impactGeo:LAT,impactGeo:LNG,lmGroundVelocityAt(impactUT)).
-    IF rangeM < 0 OR NOT travel["VALID"] OR NOT ballistic["VALID"] {
+        ignition["VEL"]).
+    IF rangeM < 0 OR NOT travel["VALID"] {
         SET policy["REASON"] TO "no-powered-range". RETURN policy.
     }
     LOCAL leadM IS ballistic["DOWNFIELD"]-rangeM.
@@ -252,8 +290,6 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     IF leadM <= 0 OR rangeM <= 0 {
         SET policy["REASON"] TO "no-positive-powered-lead". RETURN policy.
     }
-    LOCAL tolerance IS MAX(250,MIN(2500,TARGET_TOLERANCE)).
-    IF LANDING_FLEXIBLE_SITE <= 0 { SET tolerance TO MIN(tolerance,MAX(250,APPROACH_RADIUS)). }
     SET policy TO LEXICON("VALID",TRUE,"AIM",leadM,
         "MIN",MAX(0,leadM-tolerance),"MAX",leadM+tolerance,
         "REASON","powered-range","RANGE",rangeM,"BALLISTIC",ballistic["DOWNFIELD"],
@@ -313,6 +349,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
 
 GLOBAL FUNCTION landingPoweredFootprintReason {
     PARAMETER policy.
+    IF policy:HASKEY("VALID") AND NOT policy["VALID"] { RETURN "powered-footprint-unavailable". }
     IF LANDING_POWERED_LEAD <= 0 OR LANDING_FLEXIBLE_SITE > 0 { RETURN "accepted". }
     IF NOT policy:HASKEY("CAPTURE_DIST") OR NOT policy:HASKEY("CAPTURE_CROSS")
             OR NOT policy:HASKEY("CAPTURE_TOLERANCE") {

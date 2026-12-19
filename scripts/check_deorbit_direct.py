@@ -62,7 +62,11 @@ def context(case='ok',used=43,legacy=False,setup_only=False):
         if case=='flat':error=-18841
         if case=='nan' and len(models)>=2:error=float('nan')
         models.append((retro,error))
-        env['TIME'].SECONDS+=21 if case=='late' and len(models)==4 else 10
+        if case=='preview' and len(models)<3:
+            assert args[-1]==29529 and abs(error)>10000
+            return solver.Lex(VALID=False,REASON='range-preview',LIMIT_SEC=40,
+                              AIM=29529-error,MIN=29529-error-500,MAX=29529-error+500)
+        env['TIME'].SECONDS+=61 if case=='late' and len(models)==3 else 10
         if len(models)==3 and case=='abort':abort.value=True
         if len(models)==3 and case=='body':env['SHIP'].BODY=NS(NAME='Kerbin')
         return solver.Lex(VALID=case!='invalid' or len(models)<3,REASON='bad-model',LIMIT_SEC=20,
@@ -78,18 +82,22 @@ def context(case='ok',used=43,legacy=False,setup_only=False):
     admission=function_body(solver.SOURCE,'landingDeorbitNodeAccepted')
     ready=function_body(solver.SOURCE,'landingDeorbitNodeReady')
     fallback=function_body(solver.SOURCE,'_targetDeorbitPoweredFallback').replace('REMOVE nd.','remove_probe(nd).')
-    def admit(node,lat,lng,emit=True):
+    def admit(node,lat,lng,emit=True,preview=False):
         assert emit is False # Compact intermediate rows; retain final model once.
-        scope=dict(env,nd=node,targetLat=lat,targetLng=lng,emitModelDiagnostic=emit)
+        scope=dict(env,nd=node,targetLat=lat,targetLng=lng,emitModelDiagnostic=emit,preview=preview)
         result=run(admission,scope)
         checks.clear();checks.update(scope['_deorbitLastCheck'])
         return result
-    def fit(row,lat,lng,lead):
+    def fit(row,lat,lng,lead,seed=None):
+        if seed is None:seed=solver.Lex(VALID=False)
         if case=='foreign':nodes.append('foreign');present.value=True
-        return run(fallback,dict(env,solved=row,targetLat=lat,targetLng=lng,minLead=lead))
-    def refit(node,lat,lng,emit=True,planning=False):
-        return run(ready,dict(env,nd=node,targetLat=lat,targetLng=lng,
-                              emitModelDiagnostic=emit,planning=planning))
+        return run(fallback,dict(env,solved=row,targetLat=lat,targetLng=lng,minLead=lead,seed=seed))
+    def refit(node,lat,lng,emit=True,planning=False,seed=None):
+        if seed is None:seed=solver.Lex(VALID=False)
+        # Share the file-scope last-check variable across translated functions.
+        return run(ready.replace('SET _deorbitLastCheck TO seed.','load_seed(seed).'),
+                   dict(env,nd=node,targetLat=lat,targetLng=lng,seed=seed,load_seed=checks.update,
+                        emitModelDiagnostic=emit,planning=planning))
     env.update(_planRetroNode=plan,remove_probe=remove,landingDeorbitLeadPolicy=policy,
                _readGeometricDeorbitNode=read,landingDeorbitNodeAccepted=admit,
                landingDeorbitNodeReady=refit,
@@ -108,16 +116,40 @@ def context(case='ok',used=43,legacy=False,setup_only=False):
 def check_reported_stall():
     old,count,_,models,nodes,result,_=context(legacy=True)
     assert result is False and not old['poweredAccepted'] and count.value==48 and len(models)==1 and not nodes
-    for case in ('ok','reverse'):
+    for case in ('ok','reverse','preview'):
         env,count,trials,models,nodes,result,last=context(case)
         assert result is None and env['poweredAccepted'] and not nodes
-        assert count.value==55 and len(trials)==4 and len(models)==4
+        assert count.value==55 and len(trials)==4 and len(models)==3
+        assert len(set(models))==3
         assert abs(env['solved']['ERR'])<1 and env['solved']['CROSS']==227
         assert env['solved']['UT']==5039859.86456794 and env['solved']['NORMAL']==-.872702194955142
         assert env['desiredDownfield']==last['POLICY']['AIM']
         assert env['minDownfield']==last['POLICY']['MIN'] and env['maxDownfield']==last['POLICY']['MAX']
         assert len(models)-1<=7 and 2<=env['solved']['RETRO']<=120
     print('PASS: actual frozen-goal planner holds at48/64 on a synthetic flat-ballistic response anchored at the native18.8km miss; shared direct-powered refitter solves both derivative signs at55/64, preserving epoch/normal/500m corridor and fresh policy/terrain/light checks')
+
+
+def check_seed_scope():
+    env,nodes=context(setup_only=True)
+    node=env['_planRetroNode'](5039859,18.93,-.87)
+    calls=[]
+    def reject(nd,lat,lng,legacy,down):
+        calls.append(down)
+        return solver.Lex(VALID=False,REASON='bad-model')
+    env['landingDeorbitLeadPolicy']=reject
+    seed=solver.Lex(VALID=True,UT=node.TIME,RETRO=-node.PROGRADE,NORMAL=node.NORMAL,
+                    REASON='insufficient-braking-lead',ERR=-18841,POLICY=solver.Lex(LIMIT_SEC=40))
+    for key in ('UT','RETRO','NORMAL','RADIALOUT',None):
+        current=solver.Lex(seed)
+        node.RADIALOUT=.1 if key=='RADIALOUT' else 0
+        if key in current:current[key]+=.1
+        assert not env['landingDeorbitNodeReady'](node,0,0,False,bool(key),current)
+        assert calls==[-1] and nodes==[node]
+        calls.clear()
+    env['landingDeorbitLeadPolicy']=lambda *args:solver.Lex(VALID=False,REASON='range-preview',
+        LIMIT_SEC=40,AIM=29529,MIN=28779,MAX=30279)
+    assert not env['landingDeorbitNodeAccepted'](node,0,0,False,True)
+    print('PASS: changed maneuvers and retained nodes require a fresh forecast, even an in-band preview cannot pass')
 
 
 def check_limits_and_failures():
@@ -153,7 +185,7 @@ def check_lander3_powered_cross():
         start=retro0+5 if case in ('cross-first','distance') else retro0
         epoch=6070266.88379
         samples=[]
-        def policy(nd,lat,lng):
+        def policy(nd,lat,lng,*args):
             assert (lat,lng)==(1.460223,-42.637998) and nd.TIME==epoch and nd.RADIALOUT==0
             r=-nd.PROGRADE-retro0
             n=nd.NORMAL+2.5
@@ -211,6 +243,7 @@ def check_lander3_powered_cross():
 
 
 if __name__=='__main__':
+    check_seed_scope()
     check_reported_stall()
     check_limits_and_failures()
     check_lander3_powered_cross()

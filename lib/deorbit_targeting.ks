@@ -150,6 +150,8 @@ GLOBAL FUNCTION targetedDeorbitAt {
         SET targetLng TO site["LNG"].
     }
 
+    // The selected site's grade is independent of the burn time and orbit.
+    IF NOT _targetDeorbitSlopeAccepted(targetLat,targetLng) { RETURN FALSE. }
     LOCAL targetGeo IS LATLNG(targetLat, targetLng).
     LOCAL tolerance IS TARGET_TOLERANCE.
     IF overrideTolerance > 0 { SET tolerance TO overrideTolerance. }
@@ -467,6 +469,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
     LOCAL previousPoweredResidual IS 0.
     LOCAL hasPoweredHistory IS FALSE.
     LOCAL lastPoweredDiagnostic IS "".
+    LOCAL refitSeed IS LEXICON("VALID",FALSE).
     UNTIL poweredAccepted OR ABORT
             OR _deorbitEvaluations >= TARGET_DEORBIT_MAX_EVALUATIONS {
         SET _deorbitEvaluations TO _deorbitEvaluations+1.
@@ -479,14 +482,15 @@ GLOBAL FUNCTION targetedDeorbitAt {
             mLogWarn("STATS deorbit result=hold reason=powered-lead-no-impact-prediction").
             RETURN FALSE.
         }
-        LOCAL leadPolicy IS landingDeorbitLeadPolicy(probeNode,targetLat,targetLng).
+        LOCAL leadPolicy IS landingDeorbitLeadPolicy(probeNode,targetLat,targetLng,15000,solved["DOWNFIELD"]).
         REMOVE probeNode.
-        IF NOT leadPolicy["VALID"] {
+        IF NOT leadPolicy["VALID"] AND leadPolicy["REASON"] <> "range-preview" {
             _targetDeorbitStackHint(leadPolicy["REASON"]).
             mLogWarn("STATS deorbit result=hold reason=powered-lead-" + leadPolicy["REASON"]).
             RETURN FALSE.
         }
         SET desiredDownfield TO leadPolicy["AIM"].
+        SET lastPoweredDiagnostic TO "".
         IF leadPolicy:HASKEY("DIAGNOSTIC") { SET lastPoweredDiagnostic TO leadPolicy["DIAGNOSTIC"]. }
         SET minDownfield TO leadPolicy["MIN"].
         SET maxDownfield TO leadPolicy["MAX"].
@@ -494,6 +498,10 @@ GLOBAL FUNCTION targetedDeorbitAt {
         SET poweredPass TO poweredPass+1.
         SET poweredReason TO _targetDeorbitRejection(solved,minDownfield,maxDownfield).
         IF poweredReason = "accepted" { SET poweredReason TO landingPoweredFootprintReason(leadPolicy). }
+        // Keep only this rejected measurement, scoped to this search. It
+        // can seed a derivative but cannot authorize a node or a burn.
+        SET refitSeed TO LEXICON("VALID",TRUE,"UT",solved["UT"],"RETRO",solved["RETRO"],
+            "NORMAL",solved["NORMAL"],"REASON",poweredReason,"ERR",solved["ERR"],"POLICY",leadPolicy).
         IF leadPolicy:HASKEY("CAPTURE_CROSS") AND LANDING_FLEXIBLE_SITE <= 0 {
             // Refine the ballistic lateral aim so the finite powered
             // trajectory reaches the unchanged waypoint. The derivative
@@ -505,7 +513,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
             + " residualM=" + ROUND(solved["ERR"],0) + " crossM=" + ROUND(solved["CROSS"],0)
             + " reason=" + poweredReason + " trials=" + _deorbitEvaluations
             + "/" + TARGET_DEORBIT_MAX_EVALUATIONS).
-        IF poweredReason = "accepted" {
+        IF poweredReason = "accepted" AND leadPolicy["VALID"] {
             SET poweredAccepted TO TRUE.
         } ELSE {
             // A coupled step needs two probes; a near-root scalar polish
@@ -568,7 +576,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
         mLogSummary("STATS deorbit direct-fit status=begin reservedForecasts=7 trials="
             + _deorbitEvaluations + "/" + TARGET_DEORBIT_MAX_EVALUATIONS
             + " previousStop=" + poweredStop + " residualM=" + ROUND(solved["ERR"],0)).
-        LOCAL directFit IS _targetDeorbitPoweredFallback(solved,targetLat,targetLng,minLead).
+        LOCAL directFit IS _targetDeorbitPoweredFallback(solved,targetLat,targetLng,minLead,refitSeed).
         IF directFit["VALID"] {
             SET solved TO directFit["SOLUTION"].
             LOCAL directPolicy IS directFit["POLICY"].
@@ -579,6 +587,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
             SET poweredAccepted TO TRUE.
             SET poweredReason TO "accepted".
         }
+        IF directFit["LAST_REASON"] = "terrain" { RETURN FALSE. }
         mLogSummary("STATS deorbit direct-fit accepted=" + poweredAccepted
             + " residualM=" + ROUND(solved["ERR"],0) + " retro=" + solved["RETRO"]
             + " normal=" + solved["NORMAL"] + " nodeUt=" + solved["UT"]
@@ -825,11 +834,18 @@ GLOBAL FUNCTION landingDeorbitNodeAccepted {
     PARAMETER targetLat.
     PARAMETER targetLng.
     PARAMETER emitModelDiagnostic IS TRUE.
+    PARAMETER preview IS FALSE.
     SET _deorbitLastCheck TO LEXICON("VALID",FALSE).
     WAIT 0.5.
     IF ABORT OR NOT HASNODE { RETURN FALSE. }
-    LOCAL leadPolicy IS landingDeorbitLeadPolicy(nd,targetLat,targetLng).
-    IF NOT leadPolicy["VALID"] {
+    LOCAL previewDownfield IS -1.
+    IF preview {
+        LOCAL geometry IS _readGeometricDeorbitNode(nd,targetLat,targetLng,0).
+        IF NOT geometry["VALID"] OR NOT geometry["HAS_IMPACT"] { RETURN FALSE. }
+        SET previewDownfield TO geometry["DOWNFIELD"].
+    }
+    LOCAL leadPolicy IS landingDeorbitLeadPolicy(nd,targetLat,targetLng,15000,previewDownfield).
+    IF NOT leadPolicy["VALID"] AND NOT (preview AND leadPolicy["REASON"] = "range-preview") {
         _targetDeorbitStackHint(leadPolicy["REASON"]).
         mLogWarn("STATS deorbit retained-node geometryReason=powered-lead-" + leadPolicy["REASON"]).
         RETURN FALSE.
@@ -850,8 +866,12 @@ GLOBAL FUNCTION landingDeorbitNodeAccepted {
     IF emitModelDiagnostic AND reason <> "accepted" AND leadPolicy:HASKEY("DIAGNOSTIC") {
         mLogSummary(leadPolicy["DIAGNOSTIC"]).
     }
-    IF reason <> "accepted" { RETURN FALSE. }
-    RETURN _targetDeorbitTerrainAccepted(nd:TIME, targetLat, targetLng).
+    IF reason <> "accepted" OR NOT leadPolicy["VALID"] { RETURN FALSE. }
+    IF NOT _targetDeorbitTerrainAccepted(nd:TIME, targetLat, targetLng) {
+        SET _deorbitLastCheck["REASON"] TO "terrain".
+        RETURN FALSE.
+    }
+    RETURN TRUE.
 }
 
 LOCAL FUNCTION _targetRefitAlong {
@@ -876,7 +896,13 @@ GLOBAL FUNCTION landingDeorbitNodeReady {
     PARAMETER targetLng.
     PARAMETER emitModelDiagnostic IS TRUE.
     PARAMETER planning IS FALSE.
-    IF landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic) { RETURN TRUE. }
+    PARAMETER seed IS LEXICON("VALID",FALSE).
+    IF planning AND seed["VALID"] AND _targetRefitAllowed(seed["REASON"],TRUE)
+            AND ABS(nd:TIME-seed["UT"]) < 0.001 AND ABS(nd:PROGRADE+seed["RETRO"]) < 0.00001
+            AND ABS(nd:NORMAL-seed["NORMAL"]) < 0.00001 AND nd:RADIALOUT = 0 {
+        SET _deorbitLastCheck TO seed.
+        mLog("STATS deorbit direct-fit reused rejected seed residualM=" + ROUND(seed["ERR"],0)).
+    } ELSE IF landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic) { RETURN TRUE. }
     IF LANDING_POWERED_LEAD <= 0 OR NOT _deorbitLastCheck["VALID"] { RETURN FALSE. }
     LOCAL reason IS _deorbitLastCheck["REASON"].
     IF NOT _targetRefitAllowed(reason,planning) { RETURN FALSE. }
@@ -921,7 +947,8 @@ GLOBAL FUNCTION landingDeorbitNodeReady {
         IF lateral { SET nd:NORMAL TO baseDv+probeDv. }
         ELSE { SET nd:PROGRADE TO -(baseDv+probeDv). }
         SET checks TO checks+1.
-        SET admitted TO landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic).
+        LOCAL preview IS planning AND NOT lateral AND ABS(baseError) > 10000.
+        SET admitted TO landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic,preview).
         IF admitted { BREAK. }
         IF ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR NOT _deorbitLastCheck["VALID"] { BREAK. }
         SET reason TO _deorbitLastCheck["REASON"].
@@ -935,7 +962,7 @@ GLOBAL FUNCTION landingDeorbitNodeReady {
         IF lateral { SET nd:NORMAL TO trialDv. }
         ELSE { SET nd:PROGRADE TO -trialDv. }
         SET checks TO checks+1.
-        SET admitted TO landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic).
+        SET admitted TO landingDeorbitNodeAccepted(nd,targetLat,targetLng,emitModelDiagnostic,preview).
         IF admitted { BREAK. }
         IF ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR NOT _deorbitLastCheck["VALID"] { BREAK. }
         SET reason TO _deorbitLastCheck["REASON"].
@@ -970,6 +997,7 @@ LOCAL FUNCTION _targetDeorbitPoweredFallback {
     PARAMETER targetLat.
     PARAMETER targetLng.
     PARAMETER minLead.
+    PARAMETER seed IS LEXICON("VALID",FALSE).
     LOCAL result IS LEXICON("VALID",FALSE,"LAST_REASON","not-run","LAST_ERR",0).
     IF ABORT OR HASNODE OR LANDING_POWERED_LEAD <= 0 OR NOT solved["VALID"]
             OR NOT solved["HAS_IMPACT"] OR SHIP:STATUS <> "ORBITING" OR SHIP:PERIAPSIS <= 0
@@ -986,7 +1014,7 @@ LOCAL FUNCTION _targetDeorbitPoweredFallback {
     LOCAL planningBody IS SHIP:BODY.
     LOCAL nd IS _planRetroNode(solved["UT"],solved["RETRO"],solved["NORMAL"]).
     WAIT 0.5.
-    LOCAL admitted IS landingDeorbitNodeReady(nd,targetLat,targetLng,FALSE,TRUE).
+    LOCAL admitted IS landingDeorbitNodeReady(nd,targetLat,targetLng,FALSE,TRUE,seed).
     SET result["LAST_REASON"] TO "invalid-model".
     IF _deorbitLastCheck["VALID"] {
         SET result["LAST_REASON"] TO _deorbitLastCheck["REASON"].
@@ -1006,20 +1034,24 @@ LOCAL FUNCTION _targetDeorbitPoweredFallback {
     RETURN result.
 }
 
+LOCAL FUNCTION _targetDeorbitSlopeAccepted {
+    PARAMETER targetLat.
+    PARAMETER targetLng.
+    IF NOT TERRAIN_VALIDATE OR LANDING_FLEXIBLE_SITE > 0 { RETURN TRUE. }
+    LOCAL grade IS landingTerrainGrade(targetLat,targetLng,20).
+    IF grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE) { RETURN TRUE. }
+    mLogError("STATS deorbit result=hold reason=waypoint-slope grade=" + grade
+        + " maxDeg=" + LANDING_TERRAIN_MAX_SLOPE + " lat=" + targetLat + " lng=" + targetLng
+        + " Choose a flatter waypoint. Orbit retained.").
+    RETURN FALSE.
+}
+
 LOCAL FUNCTION _targetDeorbitTerrainAccepted {
     PARAMETER burnUT.
     PARAMETER targetLat.
     PARAMETER targetLng.
     IF NOT TERRAIN_VALIDATE { RETURN TRUE. }
-    IF LANDING_FLEXIBLE_SITE <= 0 {
-        // Reject an unsafe fixed waypoint while still in orbit. Committed
-        // descent keeps flying; it must not stop or substitute a new site.
-        LOCAL grade IS landingTerrainGrade(targetLat,targetLng,20).
-        IF NOT (grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)) {
-            mLogError("Fixed landing waypoint exceeds terrain slope policy; target and orbit retained. grade="+grade).
-            RETURN FALSE.
-        }
-    }
+    IF NOT _targetDeorbitSlopeAccepted(targetLat,targetLng) { RETURN FALSE. }
     LOCAL crashInfo IS lmTerrainClearanceInfo(targetLat, targetLng, burnUT,
         burnUT + 30, burnUT + 1800, 2, TERRAIN_MIN_CLEARANCE, TERRAIN_SAFE_ALT).
     IF crashInfo["HIT"] AND crashInfo["DOWNFIELD"] < 0 {

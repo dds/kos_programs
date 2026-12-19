@@ -31,7 +31,7 @@ class Counter:
 
 def environment(oracle, cap=10, budget=64):
     counter, trials = Counter(), []
-    env = dict(LEXICON=lambda *xs:Lex(zip(xs[::2],xs[1::2])),TIME=NS(SECONDS=0), ABORT=False,
+    env = dict(LEXICON=lambda *xs:Lex(zip(xs[::2],xs[1::2])),TIME=NS(SECONDS=0), ABORT=False,TERRAIN_VALIDATE=False,
                SHIP=NS(DELTAV=NS(VACUUM=1000),STATUS='UNKNOWN'),HASNODE=False,
                TARGET_DEORBIT_NORMAL_DV_CAP=cap, TARGET_DEORBIT_MAX_EVALUATIONS=budget, TARGET_DEORBIT_RESERVE_DV=0,
                TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS=0, LANDING_POWERED_LEAD=0, LANDING_FLEXIBLE_SITE=0,
@@ -502,6 +502,25 @@ def planner_prefix(env, period=1000, target_pass=0,target_lat=19,target_lng=129,
     return run(source,env)
 
 
+def check_early_slope():
+    lat,lng=53.9938835917737,53.3915904501249
+    for grade in (.402358949290864,-1,math.nan):
+        env,count,trials=environment(None)
+        reads=[]
+        def unexpected(*args):
+            raise AssertionError('unsafe site reached target setup')
+        env.update(TERRAIN_VALIDATE=True,LANDING_TERRAIN_MAX_SLOPE=5,
+                   TAN=lambda angle:math.tan(math.radians(angle)),
+                   landingTerrainGrade=lambda *args:reads.append(args) or grade,
+                   fixture_reset=lambda:None,fixture_geo=unexpected)
+        assert planner_prefix(env,target_lat=lat,target_lng=lng) is False
+        assert reads==[(lat,lng,20)] and not trials and count.value==0
+        assert not env['_targetDeorbitTerrainAccepted'](1000,lat,lng)
+        env['LANDING_FLEXIBLE_SITE']=1
+        assert env['_targetDeorbitSlopeAccepted'](lat,lng) and len(reads)==2
+    print('PASS: C1 boot 015 slope and unavailable grades stop before survey and at final admission, flexible sites exempt')
+
+
 def search_fixture(reachable_window=None):
     env,count,_=environment(lambda *args:None)
     calls=[]
@@ -619,7 +638,7 @@ def check_reported_preference_budget():
             result=evaluate(ut,retro,lat,lng,lead,aim,normal)
             if result['VALID']:result['ERR']=result['DOWNFIELD']-aim
             return result
-        def policy(node,lat,lng):
+        def policy(node,lat,lng,*args):
             models.append((node.TIME,node.retro,node.normal))
             return Lex(VALID=scenario!='model-fails',REASON='fixture-model-rejected',
                         AIM=35000,MIN=33500,MAX=36500,CAPTURE_DIST=0,CAPTURE_CROSS=0,CAPTURE_TOLERANCE=1500)
@@ -764,7 +783,8 @@ def check_preburn_refit():
                    stateGet=lambda *args:'true' if case=='committed' else 'false',
                    _targetDeorbitTerrainAccepted=lambda *args:case!='terrain',
                    landingLightNodeAllowed=lambda *args:case!='light')
-        def policy(nd,lat,lng):
+        def policy(nd,lat,lng,legacy,preview):
+            assert preview == -1
             seen.append(nd.PROGRADE)
             env['TIME'].SECONDS+=100 if case=='late-model' else 10
             if len(seen)>1 and case=='abort':env['ABORT']=True
@@ -788,8 +808,8 @@ def check_preburn_refit():
             if case=='fuel':result['DV']=2000
             return result
         env.update(landingDeorbitLeadPolicy=policy,_readGeometricDeorbitNode=geometry)
-        def actual_admission(nd,lat,lng,emit=True):
-            scope=dict(env,nd=nd,targetLat=lat,targetLng=lng,emitModelDiagnostic=emit)
+        def actual_admission(nd,lat,lng,emit=True,preview=False):
+            scope=dict(env,nd=nd,targetLat=lat,targetLng=lng,emitModelDiagnostic=emit,preview=preview)
             result=run(admission,scope)
             env['_deorbitLastCheck']=scope['_deorbitLastCheck']
             return result
@@ -852,6 +872,7 @@ def check_retro_only_fallback():
 
 
 if __name__ == '__main__':
+    check_early_slope()
     check_physical_solver()
     check_selected_pass()
     check_progress_and_failure()

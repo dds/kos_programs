@@ -6,11 +6,11 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
-- Espoir-Mun-Lander-C1 `mun_lander_return` boot 014 cleared boot 013's
-  forecast timeout (700 steps, 21.64 s). The last refit still predicted
-  a 776 m miss against the 750 m limit. Retry with 350 m horizontal bias
-  and up to 350 m additional release drift, then compare predicted and
-  flown brake capture. Check transfer
+- Espoir-Mun-Lander-C1 `mun_lander_return` boot 015 reached 231 m
+  predicted miss within the 750 m limit, then rejected a 21.9° waypoint
+  against the 5° limit. Verify early slope rejection and retry with a
+  flatter waypoint. Compare range previews, full forecast count and elapsed
+  time, then compare predicted and flown brake capture. Check transfer
   separation at the Mun, touchdown fuel against the 1,100 m/s relaunch
   minimum and distinct titles in the ScienceBox. On return verify each
   52–53 km pass, apoapsis repair, engine heating, separation clearance at

@@ -131,7 +131,7 @@ def staged_forecast(env,oracle,geo):
         return node
     def read(node,*args):
         return oracle(node.TIME,node.retro,node.normal)
-    def forecast(node,la,lo):
+    def forecast(node,la,lo,*args):
         ground=oracle.postburn(node.TIME,node.retro,node.normal)
         def pos(t):return Vec(ground(t))
         lead.update(lmGroundPositionAt=pos,lmGroundVelocityAt=lambda t:(pos(t)-pos(t-.5))/.5,
@@ -139,7 +139,7 @@ def staged_forecast(env,oracle,geo):
         impact=node.TIME+read(node)['TTI']
         lead['ADDONS'].TR.TIMETILLIMPACT=impact
         lead['ADDONS'].TR.IMPACTPOS=geo_at(pos(impact))
-        return lead['landingDeorbitLeadPolicy'](node,la,lo)
+        return lead['landingDeorbitLeadPolicy'](node,la,lo,*args)
     env.update(LANDING_POWERED_LEAD=1,landingBrakeStack=lambda:stack,_targetDeorbitCrossAuthority=lambda _:3121,
                landingDeorbitLeadPolicy=forecast,_planRetroNode=plan,_readGeometricDeorbitNode=read,
                fixture_remove_probe=nodes.remove)
