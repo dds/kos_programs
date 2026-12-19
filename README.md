@@ -93,6 +93,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/deorbitcheck.ks").` | Read-only deorbit snapshot: keep the suspect node attached and run in manual mode with an archive link; saves and verifies the report under `0:/logs/archive/_diagnostics/` |
 | `RUNPATH("0:/cmd/deorbitcompare.ks").` | Compare the attached airless deorbit with upcoming passes for the locked site. Run at a stopped `LAND_DEORBIT` prompt, linked at 1×, at least 600 seconds before the node. |
 | `RUNPATH("0:/cmd/deorbitretry.ks").` | Discard the next unflown moon landing node while preserving the configured target, mission and overrides; then reboot to replan. Refuses committed/interrupted burns or unsafe controls/orbits |
+| `RUNPATH("0:/cmd/landingreserve.ks",700).` | Set this Minmus return lander's first approach reserve to 700 m/s for one landing. Use 900 to restore the two-site default. |
 | `RUNPATH("0:/cmd/landingcheck.ks").` | Print and archive landing hardware, current-stage dV, next-stage acceleration and the last brake decision; requires an archive link |
 | `RUNPATH("0:/cmd/divertcheck.ks").` | Archive nearby raw terrain heights/slopes, correction-time estimates, policy/hardware and a copy of the flight log; no flight control; sample limit/spacing optional |
 | `RUNPATH("0:/cmd/landfallback.ks").` | Permit a checked local fallback during a committed airless LAND_ASSIST/LAND descent; requires zero throttle, then reboot; preserves the return mission and phase |
@@ -338,6 +339,14 @@ The planner reserves 700 m/s at approach entry for `minmus_lander` and
 via `cmd/visit` uses the excursion reserve of 300 or 500 m/s respectively.
 These estimates exclude propellant left on discarded hardware. Actual
 touchdown accuracy and subsequent mission fuel still depend on flight.
+
+For a single landing followed by a Kerbin return, a lighter Minmus return
+lander can use `RUNPATH("0:/cmd/landingreserve.ks",700).` at the stopped
+`LAND_DEORBIT` prompt after site selection. Use 1× with Abort clear,
+throttle off and no node or pending burn. The command updates only this
+flight's approach reserve. Use `REBOOT.` to replan and execute if the
+checks pass. At `SURFACE_REVIEW`, select `SURFACE_RETURN_SETUP` with
+`cmd/setphase.ks` and reboot. The second-site option keeps its own fuel checks.
 
 Keep crossfeed from reserved return tanks disabled: this policy controls
 staging, not fuel flow, and cannot prove descent fuel is sufficient. Surface

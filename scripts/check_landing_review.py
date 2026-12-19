@@ -84,6 +84,38 @@ def check_hold_and_site_command():
     print('PASS: parking review never advances or creates a node; explicit waypoint/numeric site preserves identity, and unsafe orbit/control/context/hardware/coordinates cannot write landing intent')
 
 
+def check_landing_reserve():
+    command=(ROOT/'cmd/landingreserve.ks').read_text()
+    for case in ('single','restore','invalid','text','mission','phase','body','visit','site',
+                 'abort','node','pending','started','deorbit','thrust','warp','suborbital'):
+        env,ship,state,events,overrides,_=fixture(False)
+        ship.BODY.NAME='Minmus'
+        state.update(mission_id='minmus_contract_lander_return',phase='LAND_DEORBIT')
+        state['landing_site_context']=env['landingOrbitContext']()
+        overrides.update(TARGET_LAT=.221365,TARGET_LNG=-47.22008,TARGET_LOCK=1,
+                         SHAPE_RESERVE_DV=900,EXCURSION_RESERVE_DV=500,RETURN_PE=52000)
+        env['reserveDv']=native(dict(restore=900,invalid=0,text='700').get(case,700))
+        if case=='mission':state['mission_id']='minmus_lander'
+        if case=='phase':state['phase']='LAND_ASSIST'
+        if case=='body':ship.BODY.NAME='Ike'
+        if case=='visit':state['surface_visit']=1
+        if case=='site':state['landing_site_context']='old'
+        if case=='abort':env['ABORT']=True
+        if case=='node':env['HASNODE']=True
+        if case=='pending':state['burn_pending']='true'
+        if case=='started':state['burn_started']='true'
+        if case=='deorbit':state['deorbit_burn_started']='true'
+        if case=='thrust':ship.THRUST=1
+        if case=='warp':env['WARP']=1
+        if case=='suborbital':ship.STATUS='SUB_ORBITAL'
+        before=state.copy()
+        expected=overrides.copy()
+        if case in ('single','restore'):expected['TARGET_DEORBIT_RESERVE_DV']=env['reserveDv']
+        entry.call(command,'_cmdLandingReserve',env)
+        assert overrides==expected and state==before and not events,case
+    print('PASS: first Minmus approach reserve changes only on explicit idle, site-confirmed requests')
+
+
 def check_legacy_ops_upgrade():
     for mid in ('ike_lander_ops','ike_orbital_surveyor_ops'):
         for status,begun in (('ORBITING',False),('ORBITING',True),('SUB_ORBITAL',False)):
@@ -127,5 +159,6 @@ def check_old_deorbit_routes_to_review():
 
 if __name__=='__main__':
     check_hold_and_site_command()
+    check_landing_reserve()
     check_legacy_ops_upgrade()
     check_old_deorbit_routes_to_review()
