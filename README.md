@@ -1951,6 +1951,22 @@ requires chutes and measured deorbit fuel plus50m/s reserve; strong touchdown
 thrust is optional.
 The planner still validates reachability, terrain, light and radio before a burn.
 
+For a steep waypoint on **Espoir Mun C1**, run the following at the idle
+`LAND_DEORBIT` prompt with no node. It searches within 1,000 m of the
+confirmed coordinates. In `LANDING_REVIEW` it uses the selected waypoint.
+
+```ks
+RUNPATH("0:/cmd/landsite.ks",1000).
+```
+
+The radius can be any positive distance up to 2,000 m. The command checks
+the center first, then locks the flattest sample on the nearest ring that
+meets the normal slope limit (5° on C1). It uses the planner's 20 m terrain
+measurements, independent of SCANsat. It works on airless missions with
+separate site scanning disabled. After **Landing site saved**, run `REBOOT.`
+to plan. A failed search leaves the previous target intact. The radius bounds
+the chosen aim point. Actual touchdown accuracy depends on the descent.
+
 The Duna/Ike landers require sunlight and direct Kerbin elevation of at least15degrees.
 Ike also checks whether Duna blocks the ray to Kerbin. No relay coverage is
 assumed. These are geometric checks, not proof of antenna range or ridge

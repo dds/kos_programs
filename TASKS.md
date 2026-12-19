@@ -8,8 +8,9 @@ record remaining uncertainty before closing a task.
 
 - Espoir-Mun-Lander-C1 `mun_lander_return` boot 015 reached 231 m
   predicted miss within the 750 m limit, then rejected a 21.9° waypoint
-  against the 5° limit. Verify early slope rejection and retry with a
-  flatter waypoint. Compare range previews, full forecast count and elapsed
+  against the 5° limit. Test `RUNPATH("0:/cmd/landsite.ks",1000).` from
+  the held phase and verify the nearby aim point survives reboot.
+  Compare range previews, full forecast count and elapsed
   time, then compare predicted and flown brake capture. Check transfer
   separation at the Mun, touchdown fuel against the 1,100 m/s relaunch
   minimum and distinct titles in the ScienceBox. On return verify each

@@ -1,4 +1,5 @@
 """Actual parking/site command and compatibility source; no native kOS VM."""
+import math
 import re
 from types import SimpleNamespace as NS
 import check_entry_landing as entry
@@ -84,6 +85,68 @@ def check_hold_and_site_command():
     print('PASS: parking review never advances or creates a node; explicit waypoint/numeric site preserves identity, and unsafe orbit/control/context/hardware/coordinates cannot write landing intent')
 
 
+def check_nearby_site():
+    # Boot 015 center grade. Surrounding terrain is synthetic.
+    for case in ('steep','safe','review','none','invalid','abort','switch','node','warp','pending',
+                 'context','unlocked','air','scan','radius','oversized','missing','dateline','pole'):
+        env,ship,state,events,overrides,world=fixture(False)
+        ship.BODY.NAME='Mun';ship.BODY.RADIUS=200000
+        state.update(mission_id='mun_lander_return',phase='LAND_DEORBIT')
+        state['landing_site_context']=env['landingOrbitContext']()
+        lat,lng=53.9938835917737,53.3915904501249
+        if case=='dateline':lng=179.999
+        if case=='pole':lat=89.999
+        if case=='review':
+            state['phase']='LANDING_REVIEW'
+            world['waypoint']=NS(GEOPOSITION=NS(LAT=native(lat),LNG=native(lng)))
+        if case=='air':ship.BODY.ATM.EXISTS=True
+        if case=='context':state['landing_site_context']='other'
+        if case=='pending':state['burn_pending']='true'
+        radius={'radius':0,'oversized':2001,'none':2000,'invalid':12}.get(case,100)
+        env.update(opts=native(radius),HASNODE=native(False),BOOT_LIB_RAN=Items([] if case=='missing' else ['landing_math']),
+                   CONSTANT=NS(PI=math.pi),CEILING=math.ceil,fixture_wait=lambda _:None,
+                   LANDING_TERRAIN_MAX_SLOPE=5,LANDING_REQUIRE_SITE=0,LANDING_SITE_SCAN_ENABLE=int(case=='scan'),
+                   LANDING_FLEXIBLE_SITE=0,TARGET_LOCK=int(case!='unlocked'),
+                   TARGET_LAT=native(0 if case=='review' else lat),TARGET_LNG=native(lng))
+        samples=[]
+        def distance(a,b):
+            hav=math.sin(math.radians(a-lat)/2)**2+math.cos(math.radians(lat))*math.cos(
+                math.radians(a))*math.sin(math.radians(b-lng)/2)**2
+            return 2*ship.BODY.RADIUS*math.asin(math.sqrt(hav))
+        def grade(a,b,step):
+            d=distance(a,b)
+            assert -90<=a<=90 and -180<=b<=180 and d<=radius+1e-6 and step==20
+            samples.append(d)
+            if case=='abort':env['ABORT']=True
+            if case=='switch':env['KUNIVERSE'].ACTIVEVESSEL=NS()
+            if case=='node':env['HASNODE'].value=True
+            if case=='warp':env['WARP']=1
+            if case=='invalid':return -1 if len(samples)%2 else math.nan
+            if case=='safe':return .02
+            if case=='none' or d<49:return .402358949290864
+            return .01 if a>lat else .06
+        env.update(landingTerrainGrade=grade,
+                   _landsiteNearby=lambda *args:entry.call(COMMAND,'_landsiteNearby',env,*args))
+        overrides.update(RETURN_PE=52500,TARGET_DEORBIT_RESERVE_DV=1250)
+        before=state.copy();old=overrides.copy()
+        entry.call(COMMAND,'_cmdLandsite',env)
+        assert overrides['RETURN_PE']==52500 and overrides['TARGET_DEORBIT_RESERVE_DV']==1250
+        assert len(samples)<1000 and not events
+        if case in ('steep','safe','review','dateline','pole'):
+            assert state['phase']=='LAND_DEORBIT' and overrides['TARGET_LOCK']==1
+            assert overrides['LANDING_FLEXIBLE_SITE']==0 and overrides['LANDING_ECONOMY_TERMINAL_RETARGET']==0
+            a,b=overrides['TARGET_LAT'],overrides['TARGET_LNG']
+            if case=='safe':assert (a,b)==(lat,lng) and samples==[0]
+            else:
+                assert abs(distance(a,b)-50)<1e-6 and max(samples)<51
+                if case!='pole':assert a>lat
+        else:
+            assert state==before and overrides==old,case
+            if case in ('none','invalid'):assert abs(max(samples)-radius)<1e-6
+            if case in ('context','pending','unlocked','air','scan','radius','oversized','missing'):assert not samples
+    print('PASS: bounded C1 terrain search preserves safe centers, locks nearest passing ring, handles poles and date line, and never commits interrupted or failed searches')
+
+
 def check_landing_reserve():
     command=(ROOT/'cmd/landingreserve.ks').read_text()
     for case in ('single','restore','invalid','text','mission','phase','body','visit','site',
@@ -159,6 +222,7 @@ def check_old_deorbit_routes_to_review():
 
 if __name__=='__main__':
     check_hold_and_site_command()
+    check_nearby_site()
     check_landing_reserve()
     check_legacy_ops_upgrade()
     check_old_deorbit_routes_to_review()
