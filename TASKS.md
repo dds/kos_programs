@@ -6,10 +6,10 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
-- Espoir-Mun-Lander-C1 `mun_lander_return` boot 015 reached 231 m
-  predicted miss within the 750 m limit, then rejected a 21.9° waypoint
-  against the 5° limit. Test `RUNPATH("0:/cmd/landsite.ks",1000).` from
-  the held phase and verify the nearby aim point survives reboot.
+- Espoir-Mun-Lander-C1 `mun_lander_return` boot 020 accepted the nearby
+  site at 33.480885, 30.285877. The initial preview fell 81.7 km short
+  and the direct fit still predicted a 10 km miss. Verify the new
+  `powered-time` trial and capture error within 750 m on the next boot.
   Compare range previews, full forecast count and elapsed
   time, then compare predicted and flown brake capture. Check transfer
   separation at the Mun, touchdown fuel against the 1,100 m/s relaunch

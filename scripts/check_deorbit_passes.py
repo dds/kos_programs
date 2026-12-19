@@ -146,6 +146,83 @@ def staged_forecast(env,oracle,geo):
     return nodes,lead
 
 
+def check_c1_timing():
+    # Boot 020 pass miss and latitude, saved near-circular orbit and C1
+    # hardware. Rotate into the fixture frame. Terrain and TR are synthetic.
+    from check_landing_braking import call
+    lat=33.4808849368225
+    for mirror,side,elev in ((1,1,1600),(-1,1,1600),(1,-1,1000)):
+        env,orbit,count,trials=fixture(inclination=89.79716,parking_radius=214997,
+                                       mirror=mirror,initial_phase=math.radians(lat))
+        world=env['SHIP'].BODY
+        def geo(la,lo):
+            point=Geo(la,lo,world)
+            point.TERRAINHEIGHT=elev
+            return point
+        up=orbit.ground(0)
+        lng=math.degrees(math.atan2(up[1],up[0])+side*2074/world.RADIUS/math.cos(math.radians(lat)))
+        orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
+        cfg=fleet.profile('mun_lander_return')
+        env.update(cfg)
+        nodes,lead=staged_forecast(env,orbit,geo)
+        stack=dict(VALID=True,MASS=4.147,STAGE=2,RESERVE_ACC=3.77,
+                   STAGES=KList([dict(THRUST=55.,EXHAUST=2892.9618,FUEL=1.187,DROP=.83825),
+                                 dict(THRUST=8.,EXHAUST=2843.9285,FUEL=1.,DROP=0.)]))
+        lead.update(cfg,landingBrakeStack=lambda:stack,vesselLandingBrakeStageDv=lambda:975.8,
+                    vesselLandingReserveAcc=lambda:3.77,
+                    lmReleaseBrakeEnvelope=lambda *a:call('lmReleaseBrakeEnvelope',lead,*a))
+        lead['SHIP'].MASS=stack['MASS']
+        lead['SHIP'].DELTAV.VACUUM=env['SHIP'].DELTAV.VACUUM=2225
+        env['STAGE'].DELTAV.VACUUM=975.8
+        env['TIME'].SECONDS=-1000
+        # Isolate the chosen pass starting at the normal 50 degree seed.
+        env.update(TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS=0,fixture_geo=geo,
+                   landingBrakeStack=lambda:stack,_targetDeorbitCrossAuthority=lambda _:2000,
+                   landingTerrainGrade=lambda *a:0,TAN=lambda a:math.tan(math.radians(a)),
+                   _findDeorbitGeometryNode=lambda *a:dict(VALID=True,UT=-341,ANGLE=50,LAT=0,LNG=0))
+        forecasts=[]
+        original=env['landingDeorbitLeadPolicy']
+        def record(nd,*args):
+            policy=original(nd,*args)
+            forecasts.append((nd,policy))
+            return policy
+        env['landingDeorbitLeadPolicy']=record
+        result=solver.planner_prefix(env,orbit.period,target_lat=lat,target_lng=lng,target_pass=1)
+        assert result is None and env['poweredAccepted'] and not nodes
+        assert count.value==len(trials)+len(forecasts)<=64
+        (first,preview),(last,actual)=forecasts
+        assert preview['REASON']=='range-preview' and not preview['VALID']
+        assert first.retro==last.retro and 120<last.TIME-first.TIME<220
+        assert actual['VALID'] and actual['CAPTURE_DIST']<=750 and env['solved']['CROSS']<=2000
+        if side>0:assert -40<=mirror*last.normal<-5
+        else:assert first.normal==last.normal
+    print('PASS: C1 rotating Mun fixture shifts the burn on the same pass, measures both normal signs and requires a full staged forecast inside 750 m')
+
+
+def check_timing_refusals():
+    from check_deorbit_direct import Flag
+    for fault in ('no-impact','no-response','normal-cap','cross','fuel','angle','light','worse','abort','late'):
+        def measured(ut,retro,normal):
+            cross=3000+normal*200
+            if fault=='no-response':cross=3000
+            if fault=='cross' and normal<0:cross=2200
+            if fault=='abort':env['ABORT'].value=True
+            if fault=='late':env['TIME'].SECONDS=ut-100
+            return solver.impact(ut,retro,normal,-5000 if fault=='worse' else 79200,cross,fault!='no-impact')
+        env,count,trials=solver.environment(measured,cap=10 if fault=='normal-cap' else 40)
+        env['SHIP'].BODY=NS(RADIUS=200000)
+        env['SHIP'].ORBIT=NS(PERIOD=2454)
+        env.update(ABORT=Flag(),CONSTANT=NS(PI=math.pi),DEORBIT_MIN_FPA=25 if fault=='angle' else 0,
+                   _targetDeorbitLightAccepted=lambda *a:fault!='light')
+        if fault=='fuel':env['SHIP'].DELTAV.VACUUM=32
+        base=solver.impact(1000,30,0,12379-15000,679)
+        base['ERR']=-81731
+        before=base.copy()
+        result=env['_targetDeorbitTimeShift'](base,33.48,30.29,120,94110)
+        assert result==base==before and 1<=count.value<=3,fault
+    print('PASS: invalid timing proposals preserve the original seed under geometry, budget, light, lead and abort guards')
+
+
 def check_daylight_turn():
     # Lander2 UT5827431, circularized at the saved SMA. Rotate longitude into
     # the fixture's LAN frame. Reconstruct circular ephemerides from the
@@ -361,6 +438,8 @@ if __name__=='__main__':
     check_missed_polar_pass()
     check_minmus_waypoint_horizon()
     check_no_release_tag()
+    check_c1_timing()
+    check_timing_refusals()
     check_daylight_turn()
     check_forecast_bounds_and_cancel()
     check_ranked_pass_windows()

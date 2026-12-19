@@ -196,6 +196,15 @@ measurement for the same maneuver within that search. Selected nodes,
 retained nodes and preburn checks always require fresh full forecasts when
 powered lead is enabled.
 
+On near-circular airless missions with the wide-pass option, a first
+preview that falls far short triggers a timing trial. Divide the shortfall
+by the mean orbital ground speed to delay the node while preserving the
+retrograde component. If the new track exceeds lateral authority, measure
+the normal response and try one correction. These trials use at most three
+of the same 64 evaluations. A rejected timing trial leaves the original
+candidate available for ordinary refinement. Look for `STATS deorbit
+powered-time` followed by a fresh forecast.
+
 `landing_prediction` then integrates the shared live descent/thrust law in a
 rotating body-fixed frame using midpoint steps, variable mass flow, dry-mass
 jettison and the real two-settle staging interval. Cross-product handedness is

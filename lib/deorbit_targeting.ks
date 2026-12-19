@@ -509,6 +509,8 @@ GLOBAL FUNCTION targetedDeorbitAt {
             SET _deorbitPoweredCrossAim TO solved["SIGNED_CROSS"]-leadPolicy["CAPTURE_CROSS"].
         }
         mLog("STATS deorbit powered-fit pass=" + poweredPass
+            + " nodeUt=" + ROUND(solved["UT"],1) + " retro=" + ROUND(solved["RETRO"],2)
+            + " normal=" + ROUND(solved["NORMAL"],2)
             + " downfieldM=" + ROUND(solved["DOWNFIELD"],0) + " aimM=" + ROUND(desiredDownfield,0)
             + " residualM=" + ROUND(solved["ERR"],0) + " crossM=" + ROUND(solved["CROSS"],0)
             + " reason=" + poweredReason + " trials=" + _deorbitEvaluations
@@ -531,38 +533,51 @@ GLOBAL FUNCTION targetedDeorbitAt {
                 // far-away frozen goal exhausts its useful local response.
                 SET stepReserve TO 8.
             }
-            LOCAL priorUT IS solved["UT"].
-            LOCAL priorRetro IS solved["RETRO"].
-            LOCAL priorNormal IS solved["NORMAL"].
-            LOCAL stepAim IS _targetPoweredStepAim(solved,desiredDownfield,
-                previousPoweredDownfield,previousPoweredResidual,hasPoweredHistory,
-                (maxDownfield-minDownfield)/2).
-            SET previousPoweredDownfield TO solved["DOWNFIELD"].
-            SET previousPoweredResidual TO solved["ERR"].
-            SET hasPoweredHistory TO TRUE.
-            LOCAL stepTolerance IS (maxDownfield-minDownfield)/2.
-            mLogDetail("STATS deorbit powered-step mode=" + stepAim["MODE"]
-                + " goalM=" + ROUND(stepAim["AIM"],0) + " slope=" + stepAim["SLOPE"]
-                + " acceptedStepLimit=1 reserveValidation=1").
-            // This goal is a proposal only. The next powered forecast must
-            // still pass its own fresh lead, geometry and fuel constraints.
-            SET solved["ERR"] TO solved["DOWNFIELD"]-stepAim["AIM"].
-            SET solved TO _refineDeorbitFootprint(solved,targetLat,targetLng,minLead,
-                stepAim["AIM"],MAX(0,stepAim["AIM"]-stepTolerance),
-                stepAim["AIM"]+stepTolerance,minRetroDv,maxRetroDv,stepReserve,1).
-            SET solved["ERR"] TO solved["DOWNFIELD"]-desiredDownfield.
-            IF stepAim["MODE"] = "secant" AND _deorbitEvaluations+4 <= TARGET_DEORBIT_MAX_EVALUATIONS
-                    AND ABS(solved["UT"]-priorUT) < 0.001 AND ABS(solved["RETRO"]-priorRetro) < 0.001
-                    AND ABS(solved["NORMAL"]-priorNormal) < 0.001 {
-                // A bounded extrapolation can miss a nonlinear branch.
-                // Fall back to the measured model goal, not a wider gate.
-                SET solved TO _refineDeorbitFootprint(solved,targetLat,targetLng,minLead,
-                    desiredDownfield,minDownfield,maxDownfield,minRetroDv,maxRetroDv,stepReserve,1).
+            // A large shortfall can mean the vertical safety gate fires far
+            // upstream. Try moving the whole descent along the orbit before
+            // weakening the burn toward a grazing or non-impacting conic.
+            LOCAL timed IS solved.
+            IF poweredPass = 1 AND poweredReason = "insufficient-braking-lead"
+                    AND NOT leadPolicy["VALID"] AND _targetWidePassEnabled()
+                    AND _deorbitEvaluations+3+neededTrials+stepReserve <= TARGET_DEORBIT_MAX_EVALUATIONS {
+                SET timed TO _targetDeorbitTimeShift(solved,targetLat,targetLng,minLead,desiredDownfield).
             }
-            IF ABS(solved["UT"]-priorUT) < 0.001 AND ABS(solved["RETRO"]-priorRetro) < 0.001
-                    AND ABS(solved["NORMAL"]-priorNormal) < 0.001 {
-                SET poweredStop TO "no-improving-step".
-                BREAK.
+            IF timed["UT"] <> solved["UT"] {
+                SET solved TO timed.
+            } ELSE {
+                LOCAL priorUT IS solved["UT"].
+                LOCAL priorRetro IS solved["RETRO"].
+                LOCAL priorNormal IS solved["NORMAL"].
+                LOCAL stepAim IS _targetPoweredStepAim(solved,desiredDownfield,
+                    previousPoweredDownfield,previousPoweredResidual,hasPoweredHistory,
+                    (maxDownfield-minDownfield)/2).
+                SET previousPoweredDownfield TO solved["DOWNFIELD"].
+                SET previousPoweredResidual TO solved["ERR"].
+                SET hasPoweredHistory TO TRUE.
+                LOCAL stepTolerance IS (maxDownfield-minDownfield)/2.
+                mLogDetail("STATS deorbit powered-step mode=" + stepAim["MODE"]
+                    + " goalM=" + ROUND(stepAim["AIM"],0) + " slope=" + stepAim["SLOPE"]
+                    + " acceptedStepLimit=1 reserveValidation=1").
+                // This goal is a proposal only. The next powered forecast must
+                // still pass its own fresh lead, geometry and fuel constraints.
+                SET solved["ERR"] TO solved["DOWNFIELD"]-stepAim["AIM"].
+                SET solved TO _refineDeorbitFootprint(solved,targetLat,targetLng,minLead,
+                    stepAim["AIM"],MAX(0,stepAim["AIM"]-stepTolerance),
+                    stepAim["AIM"]+stepTolerance,minRetroDv,maxRetroDv,stepReserve,1).
+                SET solved["ERR"] TO solved["DOWNFIELD"]-desiredDownfield.
+                IF stepAim["MODE"] = "secant" AND _deorbitEvaluations+4 <= TARGET_DEORBIT_MAX_EVALUATIONS
+                        AND ABS(solved["UT"]-priorUT) < 0.001 AND ABS(solved["RETRO"]-priorRetro) < 0.001
+                        AND ABS(solved["NORMAL"]-priorNormal) < 0.001 {
+                    // A bounded extrapolation can miss a nonlinear branch.
+                    // Fall back to the measured model goal, not a wider gate.
+                    SET solved TO _refineDeorbitFootprint(solved,targetLat,targetLng,minLead,
+                        desiredDownfield,minDownfield,maxDownfield,minRetroDv,maxRetroDv,stepReserve,1).
+                }
+                IF ABS(solved["UT"]-priorUT) < 0.001 AND ABS(solved["RETRO"]-priorRetro) < 0.001
+                        AND ABS(solved["NORMAL"]-priorNormal) < 0.001 {
+                    SET poweredStop TO "no-improving-step".
+                    BREAK.
+                }
             }
         }
     }
@@ -841,7 +856,11 @@ GLOBAL FUNCTION landingDeorbitNodeAccepted {
     LOCAL previewDownfield IS -1.
     IF preview {
         LOCAL geometry IS _readGeometricDeorbitNode(nd,targetLat,targetLng,0).
-        IF NOT geometry["VALID"] OR NOT geometry["HAS_IMPACT"] { RETURN FALSE. }
+        IF NOT geometry["VALID"] OR NOT geometry["HAS_IMPACT"] {
+            mLog("STATS deorbit refit geometryReason=no-impact-prediction retro=" + ABS(nd:PROGRADE)
+                + " normal=" + nd:NORMAL + " nodeUt=" + nd:TIME).
+            RETURN FALSE.
+        }
         SET previewDownfield TO geometry["DOWNFIELD"].
     }
     LOCAL leadPolicy IS landingDeorbitLeadPolicy(nd,targetLat,targetLng,15000,previewDownfield).
@@ -1529,13 +1548,23 @@ LOCAL FUNCTION _targetDeorbitNormalCorrection {
     PARAMETER minDownfield.
     PARAMETER maxDownfield.
     LOCAL invalid IS LEXICON("VALID",FALSE).
+    IF NOT best["VALID"] OR NOT best["HAS_IMPACT"]
+            OR NOT (best["DOWNFIELD"] >= minDownfield AND best["DOWNFIELD"] <= maxDownfield) { RETURN invalid. }
+    RETURN _targetNormalResponse(best,probe,probeDv,_deorbitPoweredCrossAim).
+}
+
+LOCAL FUNCTION _targetNormalResponse {
+    PARAMETER best.
+    PARAMETER probe.
+    PARAMETER probeDv.
+    PARAMETER crossAim.
+    LOCAL invalid IS LEXICON("VALID",FALSE).
     IF NOT best["VALID"] OR NOT probe["VALID"] { RETURN invalid. }
     IF NOT best["HAS_IMPACT"] OR NOT probe["HAS_IMPACT"] { RETURN invalid. }
-    IF NOT (best["DOWNFIELD"] >= minDownfield AND best["DOWNFIELD"] <= maxDownfield)
-            OR ABS(probeDv) < 0.01 OR NOT (ABS(best["SIGNED_CROSS"]) < 1e30) { RETURN invalid. }
+    IF ABS(probeDv) < 0.01 OR NOT (ABS(best["SIGNED_CROSS"]) < 1e30) { RETURN invalid. }
     LOCAL slope IS (probe["SIGNED_CROSS"]-best["SIGNED_CROSS"])/probeDv.
     IF NOT (ABS(slope) >= 1 AND ABS(slope) < 1e30) { RETURN invalid. }
-    LOCAL stepDv IS -(best["SIGNED_CROSS"]-_deorbitPoweredCrossAim)/slope.
+    LOCAL stepDv IS -(best["SIGNED_CROSS"]-crossAim)/slope.
     IF NOT (ABS(stepDv) < 1e30) { RETURN invalid. }
     RETURN LEXICON("VALID",TRUE,"RETRO",0,"OTHER",stepDv).
 }
@@ -1587,6 +1616,52 @@ LOCAL FUNCTION _targetPoweredStepAim {
     SET result["MODE"] TO "secant".
     SET result["SLOPE"] TO slope.
     RETURN result.
+}
+
+// Only the first distant, fixed-site preview in a near-circular orbit.
+// Keep the original retrograde component and stay on this approaching pass.
+// All probes count against the shared cap. Return a proposal for a new
+// powered forecast, never an admission decision.
+LOCAL FUNCTION _targetDeorbitTimeShift {
+    PARAMETER base.
+    PARAMETER targetLat.
+    PARAMETER targetLng.
+    PARAMETER minLead.
+    PARAMETER aim.
+    LOCAL period IS SHIP:ORBIT:PERIOD.
+    IF NOT (period > 0 AND period < 1e30 AND SHIP:BODY:RADIUS > 0) { RETURN base. }
+    LOCAL speed IS 2*CONSTANT:PI*SHIP:BODY:RADIUS/period.
+    LOCAL shiftSec IS -base["ERR"]/speed.
+    IF NOT (shiftSec > 0 AND shiftSec < MIN(period/4,base["TTI"])) { RETURN base. }
+    LOCAL epoch IS base["UT"]+shiftSec.
+    LOCAL retro IS base["RETRO"].
+    LOCAL normalDv IS base["NORMAL"].
+    LOCAL trial IS _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv).
+    IF ABORT OR NOT trial["VALID"] OR NOT trial["HAS_IMPACT"] { RETURN base. }
+    // The moon has rotated under the new arc. Measure the native normal
+    // sign and sensitivity if the shifted footprint exceeds lateral reach.
+    IF trial["CROSS"] > _targetDeorbitCrossAuthority(trial) {
+        LOCAL probeDv IS 1.
+        IF normalDv > 0 { SET probeDv TO -1. }
+        LOCAL probe IS _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv+probeDv).
+        IF ABORT { RETURN base. }
+        LOCAL correction IS _targetNormalResponse(trial,probe,probeDv,0).
+        IF NOT correction["VALID"] { RETURN base. }
+        SET normalDv TO normalDv+correction["OTHER"].
+        IF NOT (ABS(normalDv) <= TARGET_DEORBIT_NORMAL_DV_CAP) { RETURN base. }
+        SET trial TO _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv).
+    }
+    IF NOT trial["VALID"] OR NOT trial["HAS_IMPACT"] OR ABORT { RETURN base. }
+    // Require a smaller miss on the original estimate. Only the next
+    // forecast can set the actual admission band for the changed node.
+    LOCAL miss IS ABS(base["ERR"]).
+    IF NOT (epoch > TIME:SECONDS+minLead AND ABS(trial["ERR"]) < miss)
+            OR NOT _targetDeorbitSolutionAccepted(trial,MAX(0,aim-miss),aim+miss) { RETURN base. }
+    IF NOT _targetDeorbitLightAccepted(trial,epoch,targetLat,targetLng) { RETURN base. }
+    mLogSummary("STATS deorbit powered-time shiftSec=" + ROUND(shiftSec,1)
+        + " retro=" + ROUND(retro,2) + " normal=" + ROUND(normalDv,2)
+        + " crossM=" + ROUND(trial["CROSS"],0) + " trials=" + _deorbitEvaluations).
+    RETURN trial.
 }
 
 // With cross-track already controlled and powered capture close to its
