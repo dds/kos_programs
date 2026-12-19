@@ -70,11 +70,12 @@ def solar_fixture():
     ship.ORBIT = Orbit(sun, (radius*.86,0,0),(0,0,math.sqrt(sun.MU/(radius*.86))),1000)
     ship.PERIAPSIS = ship.ORBIT.PERIAPSIS
     env.update(SUN=sun, KERBIN=home, TARGET_AP=9500000, CAPTURE_PE=100000, phaseShouldYield=False,
-               _returnReserve=60, MOD=lambda a,b:a%b, mLog=lambda *_:None,
+               SAMPLE_RETURN_RESERVE=60, MOD=lambda a,b:a%b, mLog=lambda *_:None,
                POSITIONAT=lambda body,ut:V(body.ORBIT.state(ut)[0]),
                VELOCITYAT=lambda body,ut:NS(ORBIT=V(body.ORBIT.state(ut)[1])))
     bind(env, (ROOT/'lib/lambert.ks').read_text().replace('center IS BODY.', 'center.'))
     bind(env, STORAGE)
+    bind(env, (ROOT/'lib/sample_return_math.ks').read_text())
     bind(env, SOLAR)
     bind(env, ENTRY)
     return env, saved, home
@@ -156,6 +157,9 @@ def check_hardware():
                     for _ in range(2)] + [NS(DECOUPLEDIN=3)]
     env.update(sampleInventory=lambda *_:True,sampleStored=lambda:True)
     check = env['_solarHardware']
+    env['sampleStored']=lambda:False
+    assert not check(True) and env['samplePropulsion'](True,'science_decoupler')['fuel']>1300
+    env['sampleStored']=lambda:True
     assert abs(check(True)['fuel']-290*9.80665*math.log(.941465/.581465)) < .001
     assert not check(False)
     for obj, attr, new in [(shield,'AMOUNT',0),(fuels[1],'ENABLED',False),
@@ -292,6 +296,7 @@ def check_handoff():
     seq=settings['SEQUENCE']
     assert len(set(seq))==len(seq) and seq[-4:]==['CAPTURE','SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
     assert settings['CAPTURE_MIN_PE']>70000 and settings['REENTRY_PE']==52000
+    assert settings['FLYBY_RETURN_SEARCH']==0
     assert settings['BPLANE_ARRIVAL_MODE']=='ORBIT' and settings['BURN_PROTECT_TAG']=='return_decoupler'
     print('PASS: outbound flyby hands off once to Kerbin capture and entry with the return stage protected')
 

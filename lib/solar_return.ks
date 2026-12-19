@@ -2,43 +2,10 @@
 // phases. Only scalar epochs survive a coast or a change of vessel mass.
 @LAZYGLOBAL OFF.
 GLOBAL CAPTURE_PE IS -1.
-LOCAL _returnReserve IS 60.
-
-LOCAL FUNCTION _solarIdle {
-    RETURN sampleIdle() AND SHIP:BODY = SUN AND SHIP:ORBIT:ECCENTRICITY < 1
-        AND SHIP:PERIAPSIS > 0 AND NOT phaseShouldYield.
-}
-
-LOCAL FUNCTION _solarCapture {
-    PARAMETER home, peAlt, excessSquared.
-    LOCAL rp IS home:RADIUS+peAlt.
-    LOCAL ra IS home:RADIUS+TARGET_AP.
-    RETURN SQRT(excessSquared+2*home:MU/rp)-SQRT(home:MU*(2/rp-2/(rp+ra))).
-}
 
 LOCAL FUNCTION _solarLeg {
     PARAMETER home, depart, duration, offset IS 0.
-    LOCAL start IS orbitalStateVectors(SHIP,depart,SUN).
-    LOCAL finish IS orbitalStateVectors(home,depart+duration,SUN).
-    LOCAL invalid IS LEXICON("cost",1e30).
-    IF (finish["p"]-start["p"]):MAG < 1000 { RETURN invalid. }
-    LOCAL flip IS VCRS(start["p"],start["v"]):Y < 0.
-    LOCAL sol IS lambertSolve(start["p"],finish["p"],duration,SUN:MU,flip).
-    LOCAL incoming IS sol["v2"]-finish["v"].
-    IF offset <> 0 {
-        // Offset the solar aim point perpendicular to the asymptote, then
-        // measure the *native* periapsis. A centre hit is never flight-ready.
-        LOCAL side IS VCRS(incoming,finish["v"]).
-        IF incoming:MAG < 1 OR side:MAG < 1 { RETURN invalid. }
-        LOCAL rp IS home:RADIUS+CAPTURE_PE.
-        LOCAL b IS rp*SQRT(1+2*home:MU/(rp*incoming:MAG^2)).
-        SET sol TO lambertSolve(start["p"],finish["p"]+side:NORMALIZED*b*offset,duration,SUN:MU,flip).
-        SET incoming TO sol["v2"]-finish["v"].
-    }
-    LOCAL impulse IS sol["v1"]-start["v"].
-    LOCAL capture IS _solarCapture(home,CAPTURE_PE,incoming:MAG^2).
-    RETURN LEXICON("cost",impulse:MAG+capture,"dv",impulse:MAG,"capture",capture,
-        "depart",depart,"duration",duration,"vector",impulse).
+    RETURN solarReturnLeg(home,depart,duration,CAPTURE_PE,TARGET_AP,offset).
 }
 
 LOCAL FUNCTION _solarSearch {
@@ -64,26 +31,7 @@ LOCAL FUNCTION _solarSearch {
         IF MOD(i,32) = 0 { mLog("STATS solar-return search row="+i+"/128 bestDv="+ROUND(best["cost"],1)). }
         SET i TO i+1.
     }
-    IF best["cost"] >= 1e30 { RETURN 0. }
-    SET i TO 0.
-    UNTIL i >= 24 {
-        IF NOT _solarIdle() { RETURN 0. }
-        LOCAL center IS best.
-        FOR dx IN LIST(-1,0,1) {
-            FOR dy IN LIST(-1,0,1) {
-                LOCAL depart IS center["depart"]+dx*dt.
-                LOCAL duration IS center["duration"]+dy*df.
-                IF (dx <> 0 OR dy <> 0) AND depart >= firstUt AND depart <= lastUt
-                        AND duration >= yearSeconds/12 AND duration <= yearSeconds {
-                    LOCAL trial IS _solarLeg(home,depart,duration).
-                    IF trial["cost"] < best["cost"] { SET best TO trial. }
-                }
-            }
-        }
-        IF best["cost"] = center["cost"] { SET dt TO dt/2. SET df TO df/2. }
-        SET i TO i+1.
-    }
-    RETURN best.
+    RETURN solarRefineDates(home,best,firstUt,lastUt,dt,df,CAPTURE_PE,TARGET_AP,24,0).
 }
 
 // Verify a direct Kerbin encounter through Pe. Reject intervening bodies,
@@ -99,7 +47,7 @@ LOCAL FUNCTION _solarNative {
             IF NOT _solarIdle() OR depart < TIME:SECONDS+300
                     OR (SHIP:ORBIT:HASNEXTPATCH AND SHIP:ORBIT:NEXTPATCHETA <= depart-TIME:SECONDS) { RETURN FALSE. }
             LOCAL leg IS _solarLeg(home,depart,plan["duration"],offset).
-            IF NOT (leg["cost"]+_returnReserve <= available) { BREAK. }
+            IF NOT (leg["cost"]+SAMPLE_RETURN_RESERVE <= available) { BREAK. }
             LOCAL nd IS nativeVectorNode(depart,leg["vector"]).
             IF nd = 0 { RETURN FALSE. }
             LOCAL stamp IS rendezvousStamp(nd).
@@ -114,13 +62,13 @@ LOCAL FUNCTION _solarNative {
                         AND (NOT hit:HASNEXTPATCH OR hit:NEXTPATCHETA > hit:ETA:PERIAPSIS)
                         AND post:NEXTPATCHETA > depart-TIME:SECONDS {
                     LOCAL excess2 IS home:MU*(hit:ECCENTRICITY-1)/rp.
-                    LOCAL capture IS _solarCapture(home,pe,excess2).
+                    LOCAL capture IS solarCaptureCost(home,pe,TARGET_AP,excess2).
                     LOCAL desired IS home:RADIUS+CAPTURE_PE.
                     SET ratio TO SQRT(desired*(desired*excess2+2*home:MU)/(rp*(rp*excess2+2*home:MU))).
                     SET accepted TO ABS(pe-CAPTURE_PE) <= 5000 AND pe > home:ATM:HEIGHT
-                        AND nd:DELTAV:MAG+capture+_returnReserve <= available.
+                        AND nd:DELTAV:MAG+capture+SAMPLE_RETURN_RESERVE <= available.
                     mLog("STATS solar-return native pe="+ROUND(pe,0)+" dv="+ROUND(nd:DELTAV:MAG,2)
-                        +" capture="+ROUND(capture,2)+" reserve="+_returnReserve+" available="+ROUND(available,1)
+                        +" capture="+ROUND(capture,2)+" reserve="+SAMPLE_RETURN_RESERVE+" available="+ROUND(available,1)
                         +" accepted="+accepted).
                 }
             }
@@ -138,45 +86,11 @@ LOCAL FUNCTION _solarNative {
     RETURN FALSE.
 }
 
-// Count fuel once for identical parallel engines. The disposable motor,
-// its propellant and the experiment rack cannot fund the return leg.
 LOCAL FUNCTION _solarHardware {
     PARAMETER attached.
-    LOCAL dc IS sampleSeparator("return_decoupler").
-    IF dc = 0 OR NOT sampleCapsuleOk() { RETURN 0. }
-    LOCAL tag_ IS stateGet("sample_release_tag","").
-    LOCAL release IS sampleSeparator(tag_).
-    LOCAL group IS dc:STAGE.
-    LOCAL motors IS LIST().
-    LOCAL massAfter IS SHIP:MASS.
-    IF attached {
-        IF release = 0 OR release:STAGE <= group OR NOT sampleInventory(FALSE,stateGet("sample_low_tag","")) {
-            RETURN 0.
-        }
-        IF dc:PARTSTAGGED(tag_):LENGTH <> 1 { RETURN 0. }
-        LOCAL counted IS 0.
-        LOCAL retained IS 0.
-        FOR part IN SHIP:PARTS {
-            SET counted TO counted+part:MASS.
-            IF part:DECOUPLEDIN < release:STAGE { SET retained TO retained+part:MASS. }
-        }
-        SET massAfter TO retained+MAX(0,SHIP:MASS-counted).
-    } ELSE IF tag_ = "" OR SHIP:PARTSTAGGED(tag_):LENGTH <> 0 { RETURN 0. }
-    FOR eng IN SHIP:ENGINES {
-        IF eng:DECOUPLEDIN = group {
-            IF eng:DECOUPLER:UID <> dc:UID OR eng:STAGE <= group OR NOT eng:ALLOWRESTART
-                    OR eng:THROTTLELOCK OR eng:MULTIMODE OR NOT (eng:POSSIBLETHRUST > 0) OR eng:THRUSTLIMIT <= 0
-                    OR (attached AND (eng:STAGE >= release:STAGE OR eng:IGNITION))
-                    OR (motors:LENGTH > 0 AND eng:NAME <> motors[0]:NAME) { RETURN 0. }
-            motors:ADD(eng).
-        } ELSE IF NOT attached OR eng:DECOUPLEDIN < release:STAGE { RETURN 0. }
-    }
-    IF motors:LENGTH = 0 { RETURN 0. }
-    LOCAL fuel IS _aeroStageFuelDv(motors[0],group,massAfter).
-    IF NOT (fuel > 0 AND fuel < 1e6) { RETURN 0. }
-    LOCAL result IS LEXICON("fuel",fuel,"engines",motors,"capsule",dc:UID).
-    IF attached { SET result["release"] TO release:UID. }
-    RETURN result.
+    IF NOT sampleCapsuleOk() { RETURN 0. }
+    IF attached AND NOT sampleInventory(FALSE,stateGet("sample_low_tag","")) { RETURN 0. }
+    RETURN samplePropulsion(attached,stateGet("sample_release_tag","")).
 }
 
 LOCAL FUNCTION _solarReview {
@@ -185,9 +99,9 @@ LOCAL FUNCTION _solarReview {
     IF best = 0 { RETURN 0. }
     mLogSummary("STATS solar-return opportunity departUt="+ROUND(best["depart"],1)
         +" duration="+ROUND(best["duration"],1)+" departDv="+ROUND(best["dv"],1)
-        +" captureDv="+ROUND(best["capture"],1)+" reserveDv="+_returnReserve
+        +" captureDv="+ROUND(best["capture"],1)+" reserveDv="+SAMPLE_RETURN_RESERVE
         +" returnStageDv="+ROUND(hardware["fuel"],1)).
-    IF best["cost"]+_returnReserve > hardware["fuel"]
+    IF best["cost"]+SAMPLE_RETURN_RESERVE > hardware["fuel"]
             OR NOT _solarNative(home,best,hardware["fuel"],FALSE) { RETURN 0. }
     UNTIL NOT TERMINAL:INPUT:HASCHAR { TERMINAL:INPUT:GETCHAR(). }
     PRINT "R approves science release and Kerbin return. Any other key holds.".

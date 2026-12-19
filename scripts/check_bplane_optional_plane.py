@@ -53,7 +53,7 @@ def fixture(declination=.3,vinf2=2375493.76499886):
     for name in ('_arrivalInclinationNormal','targetBplaneVector'):
         env[name]=lambda *args,name=name:entry.call(MATH,name,env,*args)
     for name in ('_bplaneElementPlaneError','_bplaneCorridorError','_bplaneCorridorOk','_bplanePlaneFeasible',
-                 '_bplanePlanScore','_bplaneCurrentCorridorOk','_bplaneNewtonStep','_bplaneNodeAxisSet','_bplaneNodeAxisGet'):
+                 '_bplanePlanScore','_bplaneCurrentCorridorOk','bplaneLeastSquares','_bplaneNewtonStep','_bplaneNodeAxisSet','_bplaneNodeAxisGet'):
         env[name]=lambda *args,name=name:entry.call(ARRIVAL,name,env,*args)
     return env,body,world,measure,point,patch
 

@@ -303,7 +303,7 @@ LOCAL FUNCTION _bplaneRetryEncounter {
     RETURN hit.
 }
 
-LOCAL FUNCTION _bplaneCoastEncounter {
+GLOBAL FUNCTION _bplaneCoastEncounter {
     PARAMETER targetBody.
     IF SHIP:BODY = targetBody { RETURN 0. }
     IF NOT SHIP:ORBIT:HASNEXTPATCH { RETURN 0. }
@@ -393,6 +393,16 @@ LOCAL FUNCTION _bplaneNewtonStep {
         rowT:ADD(slopeT).
         rowR:ADD(slopeR).
     }
+    RETURN bplaneLeastSquares(rowT,rowR,qT,qR,NEWTON_DAMP).
+}
+
+// Minimum-norm maneuver for two measured residuals on three node axes.
+GLOBAL FUNCTION bplaneLeastSquares {
+    PARAMETER rowT.
+    PARAMETER rowR.
+    PARAMETER qT.
+    PARAMETER qR.
+    PARAMETER damping.
     LOCAL gramTT IS rowT[0]^2+rowT[1]^2+rowT[2]^2.
     LOCAL gramRR IS rowR[0]^2+rowR[1]^2+rowR[2]^2.
     LOCAL gramTR IS rowT[0]*rowR[0]+rowT[1]*rowR[1]+rowT[2]*rowR[2].
@@ -400,9 +410,9 @@ LOCAL FUNCTION _bplaneNewtonStep {
     IF NOT (det > 0.000000000001*gramTT*gramRR) { RETURN LIST(). }
     LOCAL dualT IS (-gramRR*qT+gramTR*qR)/det.
     LOCAL dualR IS (gramTR*qT-gramTT*qR)/det.
-    RETURN LIST(NEWTON_DAMP*(rowT[0]*dualT+rowR[0]*dualR),
-        NEWTON_DAMP*(rowT[1]*dualT+rowR[1]*dualR),
-        NEWTON_DAMP*(rowT[2]*dualT+rowR[2]*dualR)).
+    RETURN LIST(damping*(rowT[0]*dualT+rowR[0]*dualR),
+        damping*(rowT[1]*dualT+rowR[1]*dualR),
+        damping*(rowT[2]*dualT+rowR[2]*dualR)).
 }
 
 LOCAL FUNCTION _bplaneQueueMidcourseRetry {
@@ -676,6 +686,11 @@ LOCAL FUNCTION _bplaneExecuteCorrection {
     LOCAL oldMax IS BURN_TRIM_COMPLETE_MAX_DV.
     IF BPLANE_PE_ONLY <> 0 {
         LOCAL precision IS MAX(BURN_BV_MIN_MAG, NEXTNODE:DELTAV:MAG * 0.01).
+        // At T-86400 s a 0.05 m/s residual can move Moho Pe several km.
+        IF BPLANE_ARRIVAL_MODE = "FLYBY" AND FLYBY_RETURN_SEARCH > 0
+                AND stateGet("phase","") = "REFINE_BPLANE" {
+            SET precision TO MIN(precision,MAX(BURN_BV_MIN_MAG,0.01)).
+        }
         SET BURN_TRIM_ABS_COMPLETE_DV TO MIN(oldAbs, precision).
         SET BURN_TRIM_COMPLETE_MAX_DV TO MIN(oldMax, precision).
     }
@@ -1386,10 +1401,11 @@ LOCAL FUNCTION _acquireEncounter {
 }
 
 // Both solver modes must put their correction in the pre-arrival frame.
-LOCAL FUNCTION _bplaneCreateCorrectionNode {
+GLOBAL FUNCTION _bplaneCreateCorrectionNode {
     PARAMETER targetBody.
     PARAMETER missionOwned IS FALSE.
     PARAMETER correctionCap IS 0.
+    PARAMETER extraLead IS 0.
     IF ABORT { RETURN 0. }
     IF WARP > 0 {
         SET WARP TO 0.
@@ -1404,7 +1420,7 @@ LOCAL FUNCTION _bplaneCreateCorrectionNode {
     IF NOT (capSeconds >= 0 AND minimumSeconds >= 0) {
         _bplaneHoldCorrection("burn-duration-unavailable",missionOwned). RETURN 0.
     }
-    LOCAL nodeUt IS TIME:SECONDS+arrivalCorrectionLead(capSeconds).
+    LOCAL nodeUt IS TIME:SECONDS+arrivalCorrectionLead(capSeconds)+extraLead.
     LOCAL hit IS findArrivalPatch(0,targetBody).
     IF hit <> 0 {
         IF NOT (hit["entryUt"] > TIME:SECONDS AND hit["entryUt"] < 1e30) {
@@ -1420,6 +1436,7 @@ LOCAL FUNCTION _bplaneCreateCorrectionNode {
     IF NOT (lead >= MAX(1,BPLANE_EXISTING_NODE_MIN_ETA) AND lead < 1e30) {
         _bplaneHoldCorrection("insufficient-pre-soi-burn-lead",missionOwned). RETURN 0.
     }
+    IF extraLead > 0 AND (ABORT OR HASNODE OR SHIP <> KUNIVERSE:ACTIVEVESSEL) { RETURN 0. }
     LOCAL nd IS NODE(nodeUt,0,0,0).
     ADD nd.
     RETURN nd.
@@ -2341,8 +2358,13 @@ GLOBAL FUNCTION phaseRefineBplane {
     _bplaneLogBaseline(targetBody, dvCap).
     LOCAL maxBurns IS MAX(1, REFINE_BPLANE_MAX_BURNS).
     LOCAL burns IS 0.
+    LOCAL preferred IS 0.
+    IF DEFINED FLYBY_HAS_AIM {
+        SET preferred TO flybyReturnAim(targetBody,wantPe,_bplaneTrimCap(targetBody,dvCap),MIN_EXEC_DV).
+        IF phaseShouldYield OR ABORT { RETURN. }
+    }
     UNTIL burns >= maxBurns {
-        IF _bplaneCurrentCorridorOk(targetBody, wantPe, wantInc, wantLan) {
+        IF preferred = 0 AND _bplaneCurrentCorridorOk(targetBody, wantPe, wantInc, wantLan) {
             UNTIL NOT HASNODE { REMOVE NEXTNODE. WAIT 0.1. }
             IF NOT _bplanePreviewMidcourse(targetBody,0) { RETURN. }
             // Search/report I/O yields; never advance on the old measurement.
@@ -2363,7 +2385,10 @@ GLOBAL FUNCTION phaseRefineBplane {
         }
 
         LOCAL nd IS 0.
-        IF _bplaneExistingNodeAcceptable(targetBody, wantPe, wantInc, wantLan, dvCap,TRUE) {
+        IF preferred <> 0 {
+            SET nd TO preferred.
+            SET preferred TO 0.
+        } ELSE IF _bplaneExistingNodeAcceptable(targetBody, wantPe, wantInc, wantLan, dvCap,TRUE) {
             SET nd TO NEXTNODE.
         } ELSE {
             IF phaseShouldYield OR ABORT { RETURN. }

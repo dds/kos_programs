@@ -191,12 +191,13 @@ def check_phase_order_and_loading():
     for enabled,phase,kind,pending,expected in ((0,'XFER_BPLANE','interplanetary',False,False),
             (1,'XFER_BPLANE','interplanetary',False,True),(1,'XFER_PLAN','interplanetary',False,False),
             (1,'XFER_BPLANE','kerbin_moon',False,False),(0,'XFER_BPLANE','interplanetary',True,True)):
-        env=dict(bandKey=phase,ASSIST_MIDCOURSE_PREVIEW=enabled,MISSION_ASSIST_SCIENCE=0,
+        env=dict(bandKey=phase,FLYBY_RETURN_SEARCH=enabled,ASSIST_MIDCOURSE_PREVIEW=enabled,MISSION_ASSIST_SCIENCE=0,
             missionTypeDetect=lambda:kind,stateGet=lambda *_:Map(status='started' if pending else 'done'),
             LIST=lambda *xs:Items(xs),LEXICON=lambda *xs:Map(),SEQUENCE=Items(),RENDEZVOUS_TARGET='',ASTEROID_TARGET='')
         try:ks.run(executable(body),env)
         except ks.Returned as result:roots=result.value
         assert ('assist_midcourse' in roots)==expected
+        assert ('flyby_aim' in roots)==(enabled==1 and phase=='XFER_BPLANE' and kind=='interplanetary')
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     assert {'assist_search','assist_search_native','assist_preview','diagnostic_log'}<=closure(['assist_midcourse'],deps)
     assert 'assist_midcourse' not in closure(phases['refine_bplane'],deps)

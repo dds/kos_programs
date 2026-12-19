@@ -24,6 +24,7 @@ GLOBAL MISSION_ASSIST_SETTINGS IS LEXICON().
 GLOBAL MISSION_ASSIST_SCIENCE IS 0.
 // Diagnostic-only acquisition at the normal interplanetary midpoint.
 GLOBAL ASSIST_MIDCOURSE_PREVIEW IS 0.
+GLOBAL FLYBY_RETURN_SEARCH IS 0.
 GLOBAL ENTRY_POWERED_LANDING IS 0.
 GLOBAL LANDING_TARGET_REVIEW_REQUIRED IS 0.
 // Loader decisions happen before optional landing libraries execute.
@@ -68,6 +69,7 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
     PARAMETER bandKey.
     LOCAL roots IS LIST().
     IF bandKey = "XFER_BPLANE" AND missionTypeDetect() = "interplanetary" {
+        IF FLYBY_RETURN_SEARCH > 0 { roots:ADD("flyby_aim"). }
         LOCAL preview IS stateGet("assist_mcc_preview",LEXICON()).
         LOCAL pending IS FALSE.
         IF preview:HASKEY("status") { SET pending TO preview["status"] = "started". }

@@ -29,6 +29,7 @@ def environment():
              fixture_wait=lambda _:None,SQRT=math.sqrt,ROUND=round,ABORT=False,
              _bplaneNodeAxisSet=lambda nd,axis,val:setattr(nd,axis,val),
              _bplaneNodeAxisGet=lambda nd,axis:getattr(nd,axis))
+    env['bplaneLeastSquares']=lambda *args:ks.call('bplaneLeastSquares',env,*args)
     env['_bplaneNewtonStep']=lambda *args:ks.call('_bplaneNewtonStep',env,*args)
     return env
 

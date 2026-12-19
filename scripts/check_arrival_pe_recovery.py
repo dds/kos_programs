@@ -79,7 +79,7 @@ def flyby_env(sun,nodes,holds,encounter,measure,closest,fault="none"):
     install(env);torch_hardware(env)
     for name in ('_acquireEncounter','_bplaneAcquireAxis','_bplaneNodeAxisGet',
                  '_bplaneNodeAxisSet','_bplaneCreateCorrectionNode','_bplanePeStep',
-                 '_bplaneFlybyStep','_bplaneNewtonStep'):
+                 '_bplaneFlybyStep','bplaneLeastSquares','_bplaneNewtonStep'):
         env[name]=lambda *args,name=name:ks.call(name,env,*args)
     return env
 

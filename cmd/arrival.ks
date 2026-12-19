@@ -95,6 +95,7 @@ LOCAL FUNCTION _cmdArrival {
             stateRemove("bplane_review").
             stateRemove("bplane_midcourse_retry").
             stateRemove("assist_mcc_preview").
+            stateRemove("flyby_aim_pending").
             bplaneClearRetryWait().
             UNTIL NOT HASNODE { REMOVE NEXTNODE. WAIT 0.1. }
             resumeMission(). RETURN.

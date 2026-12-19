@@ -92,7 +92,7 @@ GLOBAL FUNCTION sampleSeparator {
     RETURN parts[0].
 }
 
-GLOBAL FUNCTION sampleCapsuleOk {
+GLOBAL FUNCTION sampleCapsuleEquipped {
     LOCAL chute IS FALSE.
     LOCAL shield IS FALSE.
     FOR part IN SHIP:PARTS {
@@ -105,7 +105,11 @@ GLOBAL FUNCTION sampleCapsuleOk {
             }
         }
     }
-    RETURN chute AND shield AND sampleStored().
+    RETURN chute AND shield.
+}
+
+GLOBAL FUNCTION sampleCapsuleOk {
+    RETURN sampleCapsuleEquipped() AND sampleStored().
 }
 
 GLOBAL FUNCTION sampleIdle {

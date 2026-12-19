@@ -17,7 +17,8 @@ SET PRELAUNCH_FLYBY_WINDOW TO 1.
 SET TRANSFER_FLYBY_ACQUIRE TO 1.
 SET LIBS_EXTRA TO LIST("lambert@PRELAUNCH").
 
-// Accept the natural encounter plane. Spend corrections on altitude alone.
+// Acquire on the natural plane. Tagged carriers can refine the flyby side.
+SET FLYBY_RETURN_SEARCH TO 1.
 SET CAPTURE_PE TO 25000.
 SET CAPTURE_INC TO -1.
 SET CAPTURE_LAN TO -1.

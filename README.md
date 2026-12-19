@@ -1426,6 +1426,25 @@ refreshes the profile and libraries. Keep an active burn running to completion.
   between the propulsion section and capsule `return_decoupler`. Keep fuel
   isolated. The first tag or a stock ScienceBox suppresses flyby transmission.
   Both separators and verified storage are required for recovery.
+- Leave the science rack attached during `COAST_1HALF`. For an in-flight
+  upgrade, pull the archive and reboot with a link during this coast.
+  Keep the normal midpoint alarm. With `FLYBY_RETURN_SEARCH` enabled,
+  `REFINE_BPLANE` checks hardware and the incoming orbit. A safe direct
+  encounter can wait under solar hold for a second KAC alarm, **Flyby
+  return**, 86,400 seconds (four Kerbin days) before SOI entry. An impact
+  trajectory goes straight to ordinary periapsis recovery.
+- At that alarm stay on the probe at 1×. Leave the temporary node alone.
+  The planner compares eight flyby directions at 25 km. It requires a
+  projected saving of at least 50 m/s including the correction and powered
+  Kerbin capture. The current stage pays for steering. Only the retained
+  engines and fuel count toward the trip home, including a 60 m/s reserve.
+  The lowest-cost route can take longer. Look for `STATS flyby-return
+  selected` and its estimated Kerbin arrival `homeUt`. The normal B-plane
+  checks and burn executor still apply. Eve estimates are advisory only.
+  An inconclusive comparison falls back to normal altitude refinement.
+- If the search is interrupted, inspect the retained node. To discard
+  **all** existing nodes and replan from the live orbit in `REFINE_BPLANE`,
+  use `RUNPATH("0:/cmd/arrival.ks","replan").` This can execute a burn.
 - Stay active at 1× through sampling. Look for `STATS sample collection`.
   After Moho SOI exit, `SOLAR_RETURN` searches the outgoing orbit for a
   direct transfer to Kerbin. The cost includes powered capture and 60 m/s

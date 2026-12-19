@@ -12,13 +12,17 @@ record remaining uncertainty before closing a task.
   NEXT check initialPeKm, corrected Pe, burn wait and actual encounter in
   flight. The older rejection log omitted the patch and Pe details.
 
-- Espoir-Moho-Probe-B2, boots 006–007. The XING tail handoff and Sun
-  alarm worked. At UT 6107035 the actual path missed Moho. The solver
-  acquired a trial encounter but stopped at Pe 2310.757 km for 9.662 m/s.
-  A source test using the saved solar elements reproduces the 13741 km
-  initial miss. The revised flyby solver reaches about 25.18 km for
-  12.01 m/s in that model. NEXT verify the live correction, achieved Pe
-  and midpoint refinement. Solar return still searches direct routes only.
+- Espoir-Moho-Probe-B2, boot 008. The 11.906 m/s recovery node restored
+  the encounter at UT 6107792. Measured Pe was 82.271 km. The 0.0562 m/s
+  trim was deferred to midcourse UT 7415784. The saved post-burn orbit
+  at UT 6107941.84 reproduces that Pe within 5 m in a two-body replay.
+  Return-aware refinement compares eight 25 km directions. The replay
+  selects about 5.02 m/s and Pe 25.17 km. A separate post-pass search
+  recovers the longer 838 m/s direct return including capture. NEXT verify
+  the live Flyby return alarm around UT 8637371, outgoing solar patch,
+  search time, actual Pe, returned fuel estimate and post-Moho native
+  validation. Eve screening is advisory. Assisted return execution still
+  needs native validation and a separate flight handoff.
 
 - Espoir-Moho-Probe-A, UT 6062886.5. A circular phase estimate deferred
   launch by 2696054 s even though the saved transfer alarm was UT 6067318.88.

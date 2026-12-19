@@ -173,7 +173,7 @@ def check_logging_and_integration():
         source = body(BPLANE, phase)
         assert source.index('bplaneCorrectionAllowed(') < source.index('_bplaneExecuteCorrection()')
         assert source.index('_bplaneReserveCorrection(') < source.index('_bplaneExecuteCorrection()')
-        assert source.count('IF phaseShouldYield OR ABORT { RETURN. }') == 2
+        assert source.count('IF phaseShouldYield OR ABORT { RETURN. }') == (3 if phase == 'phaseRefineBplane' else 2)
         assert '_bplaneLogBaseline(' in source
     existing = body(BPLANE, '_bplaneExistingNodeAcceptable')
     assert 'bplaneCorrectionAllowed(nd, targetBody, phaseCap,TRUE,missionOwned)' in existing
