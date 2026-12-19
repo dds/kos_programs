@@ -304,13 +304,16 @@ GLOBAL FUNCTION _landingHudEtaNotice {
     PARAMETER actionText.
     PARAMETER etaSeconds.
     PARAMETER color.
+    PARAMETER earlyWarning IS FALSE.
 
-    IF etaSeconds < 0 { SET etaSeconds TO 0. }
-    IF etaSeconds > LANDING_HUD_NOTICE_LOOKAHEAD { RETURN. }
-
-    LOCAL roundedEta IS ROUND(etaSeconds, 0).
-    LOCAL noticeText IS actionText + " in "
-        + roundedEta + " seconds.".
+    IF etaSeconds <= 0 OR etaSeconds > LANDING_HUD_NOTICE_LOOKAHEAD { RETURN. }
+    // The vertical safety estimate assumes full gravity. In a fast coast
+    // it can stay near zero for many ticks. Show one stable warning until
+    // the actual transition, also avoiding countdowns shorter than the HUD hold.
+    LOCAL noticeText IS actionText + " pending.".
+    IF NOT earlyWarning AND etaSeconds > LANDING_HUD_NOTICE_HOLD_TIME {
+        SET noticeText TO actionText + " in about " + CEILING(etaSeconds) + " seconds.".
+    }
     _landingHudNotice(ctx, noticeText, color, FALSE,
         _landingAdaptiveLogInterval(etaSeconds)).
 }

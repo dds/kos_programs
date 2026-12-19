@@ -2662,8 +2662,12 @@ record remaining uncertainty before closing a task.
   and Espoir-Minmus-Lander2 follow-up. Boot 049 held vEta at 120 s
   for over 228 s. The HUD and KAC now skip unresolved deadlines. During
   one coast, a real forecast can advance the warning without postponing
-  or restarting it. Source replay passes. Verify once in native KAC with
-  the updated libraries, including after a second coast.
+  or restarting it. Mun C1 boot 023 recorded four alarm IDs before
+  first ignition and one after separation. Its vertical estimate crossed
+  the 20 s boundary repeatedly and rebounded to 24 s. Guidance now holds
+  alignment through 25 s and shows pending for vertical or very short
+  forecasts. Source replay passes. Verify one warning per genuine coast
+  in native KAC on the next landing, including after separation.
   Original RO9-minmus4
   diagnostic3243569410/boot021 confirms a resident COAST/countdown, zero
   throttle and no braking alarm. Source only printed the HUD estimate;

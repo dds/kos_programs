@@ -167,10 +167,6 @@ GLOBAL FUNCTION _landingBrakeAlignTick {
         + " hard=" + _landingBoolText(steerInfo["HARD"]),
         1, 2, 13, YELLOW, FALSE, nextBurnEta).
 
-    IF nextBurnEta < 999999 {
-        _landingHudEtaNotice(ctx, "Braking burn", nextBurnEta, YELLOW).
-    }
-
     // An urgent vertical gate also has to wait for useful thrust direction.
     // Keep steering active and re-evaluate the envelope while throttle is zero.
     IF NOT steerInfo["ALIGNED"] { RETURN. }
@@ -184,8 +180,13 @@ GLOBAL FUNCTION _landingBrakeAlignTick {
     } ELSE IF ctx["HAS_TARGET"] AND gate["H_OVERSHOT"] {
         _landingSetState(ctx, "BRAKING_BURN", "target passed below safe altitude").
     } ELSE IF (NOT gate["H_SUPPRESSED"] OR LANDING_ECONOMY_BRAKE > 0)
-            AND MIN(gate["H_ETA"], gate["V_ETA"]) > LANDING_BRAKE_ALIGN_LEAD {
+            AND nextBurnEta > LANDING_BRAKE_ALIGN_LEAD + 5 {
+        // Terrain moved C1's estimate between 20 and 24 s. Keep tracking
+        // through that swing instead of turning back and rearming KAC.
         _landingSetState(ctx, "COAST", "brake gate deferred").
+    } ELSE {
+        _landingHudEtaNotice(ctx, "Braking burn", nextBurnEta, YELLOW,
+            gate["V_ETA"] < gate["H_ETA"]).
     }
 }
 

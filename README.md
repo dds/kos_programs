@@ -810,14 +810,18 @@ the commanded thrust vector and at or above the horizon. The same throttle
 guard runs throughout braking and after staging; an urgent stopping gate
 does not bypass it. `STATS landing-brake alignment hold/ready` records
 alignment changes, and the saved brake decision includes commanded throttle.
-During landing COAST, the alignment countdown also owns a vessel-specific
+During landing COAST, guidance sets a vessel-specific
 `Landing braking alignment` KAC alarm (`Landing braking burn` without a
 target). When `vLimited=true`, the vertical forecast has reached its lookahead
 limit (normally 120 seconds). Only a nearer horizontal deadline can start
-the countdown then. Once armed, the warning can move earlier as the estimate
-changes. It can sound before the HUD countdown finishes and fires once per
-continuous coast. Coast exit, landing and abort clean up the alarm. Stay with
-the craft at 1×. Live guidance controls ignition even without KAC.
+the warning then. The vertical estimate assumes full gravity and can change
+slowly over uneven terrain. The HUD says `pending` when this estimate leads
+or the time left is shorter than the six-second message. KAC gives one
+early warning per continuous coast and can advance it as estimates change.
+Alignment starts at the usual 20-second lead. Once tracking, guidance waits
+for the estimate to exceed 25 seconds before deferring back to coast.
+Coast exit, landing and abort clean up the alarm. Stay with the craft at 1×.
+Live guidance controls ignition even without KAC.
 Descending braking aims at least `LANDING_BRAKE_MIN_PITCH` (1 degree by
 default, bounded to 0-2) above the horizon at unchanged thrust magnitude.
 An exactly horizontal aim could otherwise let a 0.3-degree tracking error

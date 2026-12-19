@@ -5,6 +5,11 @@ import check_soi_alarms as soi
 import check_landing_braking as braking
 from check_codebase import ROOT, function_body
 
+# The numerical fixture normally drops _landingHud* statements. Execute
+# the two notice calls here so even the capped-forecast test observes them.
+for name in ('_landingHudEtaNotice', '_landingHudNotice'):
+    soi.ks.SOURCES = soi.ks.SOURCES.replace(name+'(', 'observe'+name+'(')
+
 
 class Context(dict):
     HASKEY = dict.__contains__
@@ -26,7 +31,7 @@ def check_minmus_coast():
     kac, events, alarms = fixture()
     notices = []
     env.update(TIME=kac['TIME'], _landingCoastAlarm=kac['_landingCoastAlarm'],
-               _landingHudEtaNotice=lambda *args: notices.append(args),
+               observe_landingHudEtaNotice=lambda *args: notices.append(args),
                LANDING_ECONOMY_BRAKE=1, LANDING_STAGE_BRAKE_CREDIT=1,
                LANDING_RELEASE_AFTER_BRAKE=1,
                lmReleaseBrakeEnvelope=lambda *args: soi.ks.call('lmReleaseBrakeEnvelope', env, *args))
@@ -67,6 +72,60 @@ def check_minmus_coast():
     tick()
     assert ctx['COAST_ALARM_ID'] in alarms  # A second coast gets its own warning.
     print('PASS: Lander2 capped forecasts stay quiet, real H/V deadlines can advance a warning, slips and expiry never restart it')
+
+
+def check_mun_alignment():
+    # C1 boot 023: replay the rounded H/V forecasts and the fractional
+    # near-threshold estimates from the alarm rows. Keep attitude aligned
+    # so an unwanted return to coast cannot hide behind the steering guard.
+    env, raw = braking.fixture(horizontal=532.7, down=2.2, height=11386)
+    ctx = Context(raw, HUD_NOTICE_LAST=-100, HUD_NOTICE_TEXT='')
+    kac, events, alarms = fixture()
+    notices = []
+    gate = env['_landingBrakeGateInfo'](ctx)
+    gate.update(H_NOW=False, V_NOW=False, H_SUPPRESSED=False, V_ETA_LIMITED=False)
+    env.update(TIME=kac['TIME'], LANDING_ECONOMY_BRAKE=1,
+               _landingCoastAlarm=kac['_landingCoastAlarm'],
+               _landingBrakeGateInfo=lambda _: gate,
+               _landingBrakeSteeringInfo=lambda _: dict(ALIGNED=True),
+               HUDTEXT=lambda text,*_: notices.append(text),
+               CEILING=lambda x: str(math.ceil(x)))
+    for name in ('_landingHudEtaNotice', '_landingHudNotice', '_landingAdaptiveLogInterval'):
+        key = 'observe'+name if name.startswith('_landingHud') else name
+        env[key] = lambda *args, name=name: soi.ks.call(name, env, *args)
+
+    def tick(ut, horizontal, vertical, expected):
+        env['TIME'].SECONDS = ut
+        gate.update(H_ETA=horizontal, V_ETA=vertical)
+        state = ctx['STATE']
+        soi.ks.call('_landingCoastTick' if state == 'COAST' else '_landingBrakeAlignTick', env, ctx)
+        assert ctx['STATE'] == expected and ctx['throttle'] == 0, (ut, ctx)
+        if state == 'COAST' and expected != state:
+            kac['_landingClearCoastAlarm'](ctx)  # fixture stubs _landingSetState
+
+    tick(6216921, 208, 22.265625, 'COAST')
+    tick(6216928, 203, 20.39, 'COAST')
+    tick(6216929.5, 201, 19.99, 'BRAKE_ALIGN')
+    for row in ((6216932.5,200,20.0390625), (6216937.8,196,20.0390625),
+                (6216942.1,192,21.38671875), (6216952,184,24),
+                (6217006,139,20), (6217157,1,1.3)):
+        tick(*row, 'BRAKE_ALIGN')
+    gate['H_NOW'] = True
+    tick(6217158.1, 0, 1.3, 'BRAKING_BURN')
+    assert notices == ['Braking alignment pending.', 'Braking burn pending.'], notices
+    assert not alarms and sum(e[0]=='created' for e in events) == 1
+
+    # A genuinely deferred gate can still coast. A fresh horizontal
+    # deadline gets a new warning and never counts down to zero.
+    ctx['STATE'] = 'BRAKE_ALIGN'
+    gate['H_NOW'] = False
+    tick(6217195, 45, 50, 'COAST')
+    tick(6217196, 44.42, 49, 'COAST')
+    assert len(alarms) == 1 and notices[-1] == 'Braking alignment in about 25 seconds.', (notices, alarms)
+    tick(6217220, 20.04, 30, 'COAST')
+    tick(6217221, 20, 29, 'BRAKE_ALIGN')
+    assert not alarms and notices[-1] == 'Braking alignment pending.'
+    print('PASS: C1 alignment survives 20-24 s swings with one alarm, no false countdown and a fresh warning after real deferral')
 
 
 def check_lifecycle():
@@ -138,5 +197,6 @@ def check_fallback_and_wiring():
 
 if __name__ == '__main__':
     check_minmus_coast()
+    check_mun_alignment()
     check_lifecycle()
     check_fallback_and_wiring()

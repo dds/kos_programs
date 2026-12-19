@@ -89,7 +89,8 @@ GLOBAL FUNCTION _landingCoastTick {
     }
     // An unresolved vertical crossing gives only a lower bound. Keep the
     // live gate and MCC calculations intact, but don't count down to it.
-    LOCAL etaLimited IS gate["V_ETA_LIMITED"] AND gate["H_ETA"] > gate["V_ETA"].
+    LOCAL verticalFirst IS gate["V_ETA"] < gate["H_ETA"].
+    LOCAL etaLimited IS gate["V_ETA_LIMITED"] AND verticalFirst.
     IF NOT etaLimited { _landingCoastAlarm(ctx,coastTransitionEta). }
 
     _landingHudText(ctx, "COAST d=" + ROUND(gate["DIST"],0)
@@ -109,9 +110,9 @@ GLOBAL FUNCTION _landingCoastTick {
 
     IF NOT etaLimited AND nextBrakeEta < 999999 {
         IF ctx["HAS_TARGET"] {
-            _landingHudEtaNotice(ctx, "Braking alignment", coastTransitionEta, YELLOW).
+            _landingHudEtaNotice(ctx, "Braking alignment", coastTransitionEta, YELLOW, verticalFirst).
         } ELSE {
-            _landingHudEtaNotice(ctx, "Braking burn", coastTransitionEta, YELLOW).
+            _landingHudEtaNotice(ctx, "Braking burn", coastTransitionEta, YELLOW, verticalFirst).
         }
     }
 
