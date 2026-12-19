@@ -6,7 +6,10 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
-- Espoir C `mun_lander_return` awaits its first flight. Check transfer
+- Espoir-Mun-Lander-C1 `mun_lander_return` held before deorbit at UT
+  6173936.1 on the third powered forecast. Retry with 40 s allowed for
+  terrain-checked forecasts. Check model steps and elapsed time against
+  boot 013, whose generic budget error did not identify the limit. Check transfer
   separation at the Mun, touchdown fuel against the 1,100 m/s relaunch
   minimum and distinct titles in the ScienceBox. On return verify each
   52–53 km pass, apoapsis repair, engine heating, separation clearance at

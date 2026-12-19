@@ -203,7 +203,9 @@ def check_prediction_limits():
             self.reads+=1
             return 0 if self.reads==1 else 21
     env['TIME']=DeadlineClock()
-    assert env['landingPredictBrake'](pos,vel,recorded_stack(),4113.)['REASON']=='prediction-budget'
+    expired=env['landingPredictBrake'](pos,vel,recorded_stack(),4113.)
+    assert expired['REASON']=='prediction-budget' and expired['LIMIT']=='elapsed-seconds'
+    assert expired['LIMIT_SEC']==20 and expired['ELAPSED']==21
     from check_surface_return import read_settings
     for moon in ('mun','minmus'):
         profile=read_settings((ROOT/f'missions/RO9/{moon}_landing_return.ks').read_text(),{})
@@ -218,6 +220,36 @@ def check_prediction_limits():
     assert 'lmBrakeDescentTarget' not in (ROOT/'lib/landing_brake.ks').read_text().split('GLOBAL FUNCTION _landingBrakeSteeringInfo')[0]
     print('PASS: Abort, exhausted engine fuel and uncaptured surface reject forecasts; shared math is resident but heavy orbital predictor/FSM remain in separate bands')
 
+
+
+def check_c1_terrain_budget():
+    # C1 saved dry masses and approximate propellant after deorbit. Flat Mun,
+    # plausible velocity at the logged ignition height, synthetic clock per step.
+    env=environment()
+    env.update(LANDING_RELEASE_AFTER_BRAKE=1,LANDING_POWERED_LEAD=1,
+               LANDING_STAGE_BRAKE_CREDIT=1,LANDING_ECONOMY_BRAKE=1,LANDING_FLEXIBLE_SITE=0,
+               TERRAIN_VALIDATE=True,TERRAIN_MIN_CLEARANCE=100,LANDING_BRAKE_UNDERSHOOT_BIAS=0)
+    env['SHIP'].BODY.GEOPOSITIONOF=lambda p:NS(TERRAINHEIGHT=0)
+    stack=dict(VALID=True,MASS=2.111+.848+1.15,STAGE=2,RESERVE_ACC=8/2.111,
+               STAGES=KList([dict(THRUST=55.,EXHAUST=345*9.80665,FUEL=1.15,DROP=.848),
+                             dict(THRUST=8.,EXHAUST=290*9.80665,FUEL=1.,DROP=0.)]))
+    def simulate(tick):
+        class Clock:
+            now=0
+            @property
+            def SECONDS(self):
+                self.now+=tick
+                return self.now
+        env['TIME']=Clock()
+        return env['landingPredictBrake'](Vec((210136.,0,0)),Vec((-31.,0,520.)),stack,0,1,
+                                          env['LATLNG'](0,25).ALTITUDEPOSITION(0),5.11)
+    result=simulate(.035)
+    assert result['VALID'] and result['STAGES_USED']==2 and result['LIMIT_SEC']==40
+    assert 20<result['STEPS']*.035<40 and result['PATH_SAMPLES']==result['STEPS']+1
+    expired=simulate(.08)
+    assert not expired['VALID'] and expired['LIMIT']=='elapsed-seconds'
+    assert expired['ELAPSED']>expired['LIMIT_SEC']==40 and expired['STEPS']<result['STEPS']
+    print('PASS: staged Mun forecast samples terrain through capture past 20s and rejects a 40s timeout')
 
 
 def check_live_gate_and_minmus():
@@ -304,5 +336,6 @@ if __name__=='__main__':
     check_snapshot()
     check_independent_prediction()
     check_prediction_limits()
+    check_c1_terrain_budget()
     check_live_gate_and_minmus()
     check_fixed_gate_coupling()

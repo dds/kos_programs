@@ -213,7 +213,15 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     }
     LOCAL targetPosition IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
     LOCAL forecast IS landingPredictBrake(lmGroundPositionAt(hi),lmGroundVelocityAt(hi),stack,elevation,1,targetPosition,hullClearance).
-    IF NOT forecast["VALID"] { SET policy["REASON"] TO forecast["REASON"]. RETURN policy. }
+    IF NOT forecast["VALID"] {
+        SET policy["REASON"] TO forecast["REASON"].
+        IF forecast["REASON"] = "prediction-budget" {
+            mLogWarn("STATS deorbit prediction-budget limit=" + forecast["LIMIT"]
+                + " elapsedSec=" + ROUND(forecast["ELAPSED"],2) + "/" + forecast["LIMIT_SEC"]
+                + " modelSteps=" + forecast["STEPS"] + "/1024 modeledSec=" + ROUND(forecast["SECONDS"],1) + "/900").
+        }
+        RETURN policy.
+    }
     LOCAL retainedDv IS -1.
     IF TARGET_DEORBIT_RESERVE_DV > 0 {
         IF forecast["STAGES_USED"] <> stack["STAGES"]:LENGTH {
@@ -249,6 +257,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     SET policy TO LEXICON("VALID",TRUE,"AIM",leadM,
         "MIN",MAX(0,leadM-tolerance),"MAX",leadM+tolerance,
         "REASON","powered-range","RANGE",rangeM,"BALLISTIC",ballistic["DOWNFIELD"],
+        "LIMIT_SEC",forecast["LIMIT_SEC"],
         "IGNITION_UT",hi,"CAPTURE_DIST",captureError["DIST"],
         "CAPTURE_CROSS",captureError["SIGNED_CROSS"],"CAPTURE_TOLERANCE",tolerance).
     LOCAL firstEngine IS stack["STAGES"][0].
@@ -297,6 +306,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         + " captureCross=" + ROUND(captureError["CROSS"],0)
         + " captureDistM=" + ROUND(captureError["DIST"],0)
         + " toleranceM=" + tolerance + " impulseDv=" + ROUND(forecast["IMPULSE"],1)
+        + " modelSteps=" + forecast["STEPS"] + " elapsedSec=" + ROUND(TIME:SECONDS-started,2)
         + " hBiasM=" + MAX(0,LANDING_BRAKE_UNDERSHOOT_BIAS)).
     RETURN policy.
 }

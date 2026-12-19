@@ -752,7 +752,7 @@ def check_preburn_refit():
     ready=function_body(SOURCE,'landingDeorbitNodeReady')
     admission=function_body(SOURCE,'landingDeorbitNodeAccepted')
     cases=('changed','already-ok','cross','normal','fuel','terrain','light','invalid',
-           'flat','nan','wrong-slope','unreachable','deadline','late-model',
+           'flat','nan','wrong-slope','unreachable','deadline','late-model','terrain-window',
            'abort','removed','suborbital','committed','thrust','main','pilot','radial','body-change')
     for case in cases:
         env,_,_=environment(lambda *args:None)
@@ -770,7 +770,8 @@ def check_preburn_refit():
             if len(seen)>1 and case=='abort':env['ABORT']=True
             if len(seen)>1 and case=='removed':env['HASNODE']=False
             if len(seen)>1 and case=='body-change':env['SHIP'].BODY=NS(NAME='Kerbin')
-            return Lex(VALID=case!='invalid',REASON='unsupported',AIM=126363.,MIN=124863.,MAX=127863.,CAPTURE_DIST=0,CAPTURE_CROSS=0,CAPTURE_TOLERANCE=1500)
+            return Lex(VALID=case!='invalid',REASON='unsupported',AIM=126363.,MIN=124863.,MAX=127863.,CAPTURE_DIST=0,CAPTURE_CROSS=0,CAPTURE_TOLERANCE=1500,
+                       LIMIT_SEC=40 if case=='terrain-window' else 20)
         def geometry(nd,lat,lng,aim):
             retro=-nd.PROGRADE
             error=-8149+(-1200)*(retro-14.59)
@@ -794,6 +795,7 @@ def check_preburn_refit():
             return result
         env['landingDeorbitNodeAccepted']=actual_admission
         if case=='deadline':env['TIME'].SECONDS=200
+        if case=='terrain-window':env['TIME'].SECONDS=165
         if case=='suborbital':env['SHIP'].STATUS='SUB_ORBITAL'
         if case=='thrust':env['SHIP'].THRUST=.1
         if case=='main':env['SHIP'].CONTROL.MAINTHROTTLE=.1
@@ -806,7 +808,7 @@ def check_preburn_refit():
         assert node.TIME==300 and node.NORMAL==-7.7 and node.RADIALOUT==(1 if case=='radial' else 0)
         if not expected and env['HASNODE']:assert node.PROGRADE==-14.59,(case,node)
         if case=='changed':assert abs(geometry(node,44.593,-24.926,126363)['ERR'])<=1500
-        if case=='already-ok':assert len(seen)==1 and node.PROGRADE==-14.59
+        if case in ('already-ok','terrain-window'):assert len(seen)==1 and node.PROGRADE==-14.59
     print('PASS: actual pre-burn admission/refit recovers the reported8.15km moving-forecast miss at the same epoch/normal/target; both slope signs work; <=7 forecasts, fuel/cross/normal/terrain/light/deadline/abort/interruption guards and exact original-node restoration remain')
 
 

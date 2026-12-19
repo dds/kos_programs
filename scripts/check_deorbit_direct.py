@@ -65,7 +65,7 @@ def context(case='ok',used=43,legacy=False,setup_only=False):
         env['TIME'].SECONDS+=21 if case=='late' and len(models)==4 else 10
         if len(models)==3 and case=='abort':abort.value=True
         if len(models)==3 and case=='body':env['SHIP'].BODY=NS(NAME='Kerbin')
-        return solver.Lex(VALID=case!='invalid' or len(models)<3,REASON='bad-model',
+        return solver.Lex(VALID=case!='invalid' or len(models)<3,REASON='bad-model',LIMIT_SEC=20,
                           AIM=29529-error,MIN=29529-error-500,MAX=29529-error+500,CAPTURE_DIST=0,CAPTURE_CROSS=0,CAPTURE_TOLERANCE=500,DIAGNOSTIC='fresh fixture')
     def read(node,lat,lng,aim):
         row=oracle(node.TIME,-node.PROGRADE,node.NORMAL)
@@ -172,7 +172,7 @@ def check_lander3_powered_cross():
             if n and case=='invalid':cross=math.nan
             return solver.Lex(VALID=True,AIM=down-err,MIN=down-err-750,MAX=down-err+750,
                               CAPTURE_DIST=math.hypot(err,cross),CAPTURE_CROSS=cross,
-                              CAPTURE_TOLERANCE=750)
+                              CAPTURE_TOLERANCE=750,LIMIT_SEC=40)
         def read(nd,lat,lng,aim):
             r=-nd.PROGRADE-retro0
             down=14190.979 if r<.01 else (9452.664 if r<1 else 6007.819)

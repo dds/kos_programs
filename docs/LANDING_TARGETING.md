@@ -189,7 +189,12 @@ jettison and the real two-settle staging interval. Cross-product handedness is
 measured against native increasing longitude. Gravity, Coriolis and centrifugal
 terms are physical; the controller's effective-gravity convention is retained.
 Low-speed flare/coast continues until the braking capture conditions are met.
-The forecast is bounded1024 steps,900 simulated seconds and20 execution seconds.
+Each forecast allows up to 1,024 steps and 900 simulated seconds. The planner
+allows 20 seconds of execution, extended to 40 seconds for staged descents
+that sample terrain along the powered path. Manual diagnostics allow 100
+seconds. A `STATS deorbit prediction-budget` warning identifies the limit
+that stopped a forecast. Preburn adjustments reserve the forecast's full
+execution allowance plus five seconds before the existing deadline.
 It is not an arbitrary-terrain touchdown or attitude-slew simulation.
 
 Ballistic minus powered travel defines the phantom lead. Fresh passes refine

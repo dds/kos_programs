@@ -889,11 +889,13 @@ GLOBAL FUNCTION landingDeorbitNodeReady {
     IF originalPro > -2 OR originalPro < -120 OR ABS(nd:RADIALOUT) > 0.001 { RETURN FALSE. }
     LOCAL originalBody IS SHIP:BODY.
     LOCAL deadline IS MIN(TIME:SECONDS+160,nd:TIME-90).
+    // Leave room for one full forecast plus gate and node checks.
+    LOCAL forecastWindow IS _deorbitLastCheck["POLICY"]["LIMIT_SEC"]+5.
     LOCAL checks IS 1.
     LOCAL admitted IS FALSE.
     mLogWarn("STATS deorbit preburn-refit status=begin residualM=" + ROUND(_deorbitLastCheck["ERR"],0)
         + " retro=" + -originalPro + " eta=" + ROUND(nd:ETA,1) + " maxForecasts=7").
-    UNTIL checks >= 7 OR ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR TIME:SECONDS+25 >= deadline {
+    UNTIL checks >= 7 OR ABORT OR NOT HASNODE OR SHIP:BODY <> originalBody OR TIME:SECONDS+forecastWindow >= deadline {
         LOCAL lateral IS NOT _targetRefitAlong(reason).
         LOCAL baseDv IS -nd:PROGRADE.
         LOCAL baseError IS _deorbitLastCheck["ERR"].
@@ -927,7 +929,7 @@ GLOBAL FUNCTION landingDeorbitNodeReady {
         LOCAL probeError IS _deorbitLastCheck["ERR"].
         IF lateral { SET probeError TO _deorbitLastCheck["POLICY"]["CAPTURE_CROSS"]. }
         LOCAL slope IS (probeError-baseError)/probeDv.
-        IF NOT (ABS(slope) >= 1 AND ABS(slope) < 1e30) OR TIME:SECONDS+25 >= deadline { BREAK. }
+        IF NOT (ABS(slope) >= 1 AND ABS(slope) < 1e30) OR TIME:SECONDS+forecastWindow >= deadline { BREAK. }
         LOCAL trialDv IS MAX(lo,MIN(hi,baseDv+MAX(-5,MIN(5,-baseError/slope)))).
         IF ABS(trialDv-baseDv) < 0.001 { BREAK. }
         IF lateral { SET nd:NORMAL TO trialDv. }

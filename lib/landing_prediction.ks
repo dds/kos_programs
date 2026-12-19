@@ -78,8 +78,6 @@ GLOBAL FUNCTION landingPredictBrake {
     // Manual reports leave CPU settings untouched. Permit more elapsed
     // time on slow processors, with identical integration bounds.
     PARAMETER diagnosticOnly IS FALSE.
-    LOCAL secondsLimit IS 20.
-    IF diagnosticOnly { SET secondsLimit TO 100. }
     LOCAL failure IS LEXICON("VALID",FALSE,"REASON","prediction-budget").
     IF NOT stack["VALID"] { RETURN stack. }
     LOCAL omega IS landingRotationVector().
@@ -94,18 +92,26 @@ GLOBAL FUNCTION landingPredictBrake {
     LOCAL taggedSite IS LANDING_RELEASE_AFTER_BRAKE > 0 AND LANDING_FLEXIBLE_SITE <= 0
         AND targetPosition:MAG > 0 AND stack["STAGES"]:LENGTH > 1.
     LOCAL checkPath IS (taggedSite OR diagnosticOnly) AND hullClearance >= 0 AND TERRAIN_VALIDATE.
+    // A staged, terrain-checked pass samples at most 50 m apart, including
+    // the coast to flare. Preserve that resolution even on long Mun descents.
+    LOCAL secondsLimit IS 20.
+    IF checkPath { SET secondsLimit TO 40. }
+    IF diagnosticOnly { SET secondsLimit TO 100. }
+    LOCAL limitKind IS "model-steps".
+    LOCAL radius IS SHIP:BODY:RADIUS.
     LOCAL samples IS 0.
     LOCAL minClear IS -1.
     LOCAL flareHeight IS -1.
     LOCAL started IS TIME:SECONDS.
     UNTIL iteration >= 1024 OR elapsed >= 900 OR ABORT {
         LOCAL upVec IS pos:NORMALIZED.
-        LOCAL height IS pos:MAG-SHIP:BODY:RADIUS-elevation.
+        LOCAL modelAsl IS pos:MAG-radius.
+        LOCAL height IS modelAsl-elevation.
         // Already in the rotating surface frame. Include ignition, the
         // unpowered arc and capture, using the full pre-release hull bound.
         IF checkPath {
             LOCAL ground IS SHIP:BODY:GEOPOSITIONOF(pos+SHIP:BODY:POSITION):TERRAINHEIGHT.
-            LOCAL clearance IS pos:MAG-SHIP:BODY:RADIUS-ground-hullClearance.
+            LOCAL clearance IS modelAsl-ground-hullClearance.
             IF NOT (clearance >= MAX(0,TERRAIN_MIN_CLEARANCE) AND clearance < 1e30) {
                 SET failure["REASON"] TO "powered-terrain-clearance".
                 IF NOT diagnosticOnly {
@@ -120,7 +126,6 @@ GLOBAL FUNCTION landingPredictBrake {
         }
         LOCAL hs IS VXCL(upVec,vel):MAG.
         LOCAL vs IS VDOT(vel,upVec).
-        LOCAL desiredVs IS -lmDescentSpeed(height,TOUCHDOWN_SPEED,UPRIGHT_ALT,HIGH_DESCENT_SPEED).
         IF LANDING_RELEASE_AFTER_BRAKE > 0 AND stageIndex = 0 AND stack["STAGES"]:LENGTH > 1
                 AND hs <= APPROACH_HSPEED {
             LOCAL retainedMass IS massNow-item["DROP"]-fuelLeft.
@@ -134,8 +139,10 @@ GLOBAL FUNCTION landingPredictBrake {
             SET item TO nextItem. SET fuelLeft TO item["FUEL"].
             SET pauseLeft TO 2*MAX(0.05,LANDING_STAGE_SETTLE).
         }
-        IF height <= TERMINAL_ALT AND hs <= TERMINAL_HSPEED AND ABS(vs-desiredVs) <= 5 {
+        IF height <= TERMINAL_ALT AND hs <= TERMINAL_HSPEED
+                AND ABS(vs+lmDescentSpeed(height,TOUCHDOWN_SPEED,UPRIGHT_ALT,HIGH_DESCENT_SPEED)) <= 5 {
             RETURN LEXICON("VALID",TRUE,"REASON","brake-capture","POSITION",pos,
+                "LIMIT_SEC",secondsLimit,
                 "VELOCITY",vel,"SECONDS",elapsed,"IMPULSE",impulse,"MASS",massNow,
                 "HEIGHT",height,"HS",hs,"VS",vs,"STEPS",iteration,"STAGES_USED",stageIndex+1,
                 "FUEL_LEFT",fuelLeft,"PATH_SAMPLES",samples,"MIN_CLEAR",minClear,"FLARE_HEIGHT",flareHeight).
@@ -154,7 +161,7 @@ GLOBAL FUNCTION landingPredictBrake {
             SET step TO MIN(step,MIN(0.2,MAX(0.05,(hs-APPROACH_HSPEED)/maxAcc))).
         }
         LOCAL datum IS elevation.
-        IF checkPath { SET datum TO pos:MAG-SHIP:BODY:RADIUS-height. }
+        IF checkPath { SET datum TO modelAsl-height. }
         LOCAL command IS _landingPredictionCommand(pos,vel,maxAcc,planAcc,datum,targetPosition).
         LOCAL flow IS command:MAG*massNow/item["EXHAUST"].
         IF pauseLeft > 0 { SET command TO pos*0. SET flow TO 0. SET step TO MIN(step,pauseLeft). }
@@ -200,10 +207,16 @@ GLOBAL FUNCTION landingPredictBrake {
             SET pauseLeft TO 2*MAX(0.05,LANDING_STAGE_SETTLE).
         }
         SET iteration TO iteration+1.
-        IF TIME:SECONDS-started > secondsLimit { RETURN failure. }
+        IF TIME:SECONDS-started > secondsLimit { SET limitKind TO "elapsed-seconds". BREAK. }
         IF diagnosticOnly AND (WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT HASNODE
-                OR NOT HOMECONNECTION:ISCONNECTED) { RETURN failure. }
+                OR NOT HOMECONNECTION:ISCONNECTED) { SET failure["REASON"] TO "diagnostic-context". RETURN failure. }
     }
-    IF ABORT { SET failure["REASON"] TO "abort". }
+    IF ABORT { SET failure["REASON"] TO "abort". RETURN failure. }
+    IF elapsed >= 900 { SET limitKind TO "modeled-seconds". }
+    SET failure["LIMIT"] TO limitKind.
+    SET failure["LIMIT_SEC"] TO secondsLimit.
+    SET failure["ELAPSED"] TO TIME:SECONDS-started.
+    SET failure["SECONDS"] TO elapsed.
+    SET failure["STEPS"] TO iteration.
     RETURN failure.
 }
