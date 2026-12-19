@@ -223,17 +223,44 @@ def check_prediction_limits():
 
 
 def check_c1_terrain_budget():
-    # C1 saved dry masses and approximate propellant after deorbit. Flat Mun,
-    # plausible velocity at the logged ignition height, synthetic clock per step.
+    # Boot 014 supplies the stack and ASL. The near-miss rows lack vectors,
+    # so assume a northbound pass, flat terrain and a 0.15 s ignition delay.
+    from check_espoir_fleet import profile
+    from check_landing_range import lead_environment
     env=environment()
-    env.update(LANDING_RELEASE_AFTER_BRAKE=1,LANDING_POWERED_LEAD=1,
-               LANDING_STAGE_BRAKE_CREDIT=1,LANDING_ECONOMY_BRAKE=1,LANDING_FLEXIBLE_SITE=0,
-               TERRAIN_VALIDATE=True,TERRAIN_MIN_CLEARANCE=100,LANDING_BRAKE_UNDERSHOOT_BIAS=0)
-    env['SHIP'].BODY.GEOPOSITIONOF=lambda p:NS(TERRAINHEIGHT=0)
-    stack=dict(VALID=True,MASS=2.111+.848+1.15,STAGE=2,RESERVE_ACC=8/2.111,
-               STAGES=KList([dict(THRUST=55.,EXHAUST=345*9.80665,FUEL=1.15,DROP=.848),
-                             dict(THRUST=8.,EXHAUST=290*9.80665,FUEL=1.,DROP=0.)]))
-    def simulate(tick):
+    cfg=profile('mun_lander_return')
+    env.update(cfg)
+    world=env['SHIP'].BODY
+    world.GEOPOSITIONOF=lambda p:NS(TERRAINHEIGHT=882.5)
+    stack=dict(VALID=True,MASS=4.119895,STAGE=2,RESERVE_ACC=3.77,
+               STAGES=KList([dict(THRUST=55.,EXHAUST=2892.9618,FUEL=1.160179,DROP=.83825),
+                             dict(THRUST=8.,EXHAUST=2843.9285,FUEL=1.,DROP=0.)]))
+    env['SHIP'].MASS=stack['MASS']
+    env['SHIP'].ALTITUDE=10898.1
+    pos,vel=Vec((210898.1,0,0)),Vec((-20.,0,550.))
+    grav=world.MU/world.RADIUS**2
+    _,ctx=fixture(gravity=grav,horizontal=550.,down=20.,height=10000.)
+    ctx.update(UP_VEC=pos.NORMALIZED,POSITION=pos,H_VEL=Vec((0,0,550.)),TARGET_ELEVATION=882.5,
+               PLAN_ACC=3.77,MAX_ACC=55/stack['MASS'],RESERVE_ACC=3.77,BRAKE_MODEL=stack,
+               BRAKE_STAGE_DV=956.8,TAGGED_RELEASED=False)
+    env.update(_landingBottomRadar=lambda:ctx['height'],lmDistanceToTarget=lambda *_:ctx['downrange'])
+    env['lmReleaseBrakeEnvelope']=lambda *args:call('lmReleaseBrakeEnvelope',env,*args)
+    planner,_,_=lead_environment()
+    planner.update(cfg,LATLNG=env['LATLNG'],SHIP=env['SHIP'],lmReleaseBrakeEnvelope=env['lmReleaseBrakeEnvelope'])
+    def gate_site(bias):
+        env['LANDING_BRAKE_UNDERSHOOT_BIAS']=planner['LANDING_BRAKE_UNDERSHOOT_BIAS']=bias
+        gate=env['_landingBrakeGateInfo'](ctx)
+        along=gate['H_GATE']+gate['BRAKE_BIAS']+gate['BRAKE_LEAD']
+        sample=dict(POS=pos,VEL=vel,HS=550.,DOWN=20.,HEIGHT=ctx['height'],ASL=10898.1)
+        for delta in (1,-1):
+            ctx['downrange']=along+delta
+            ctx['TARGET_LAT']=math.degrees(math.asin(ctx['downrange']/200882.5))
+            live=env['_landingBrakeGateInfo'](ctx)
+            forecast=planner['landingLeadGate'](sample,ctx['TARGET_LAT'],0,882.5,ctx['MAX_ACC'],3.77,956.8,grav,3,stack)
+            assert not live['V_NOW'] and live['H_NOW']==forecast==(delta<0)
+        lat=math.degrees(math.asin((along-.15*550)/200882.5))
+        return env['LATLNG'](lat,0).ALTITUDEPOSITION(882.5),gate['V_GATE']
+    def simulate(site,tick):
         class Clock:
             now=0
             @property
@@ -241,12 +268,20 @@ def check_c1_terrain_budget():
                 self.now+=tick
                 return self.now
         env['TIME']=Clock()
-        return env['landingPredictBrake'](Vec((210136.,0,0)),Vec((-31.,0,520.)),stack,0,1,
-                                          env['LATLNG'](0,25).ALTITUDEPOSITION(0),5.11)
-    result=simulate(.035)
+        return env['landingPredictBrake'](pos,vel,stack,882.5,1,site,5.57)
+    def miss(model,site):
+        return world.RADIUS*math.acos(float(model['POSITION'].NORMALIZED@site.NORMALIZED))
+    original,vertical=gate_site(0)
+    old=simulate(original,.035)
+    site,revised=gate_site(cfg['LANDING_BRAKE_UNDERSHOOT_BIAS'])
+    result=simulate(site,.035)
+    assert vertical==revised and miss(old,original)>env['APPROACH_RADIUS']==750
+    assert miss(result,site)<200 and result['IMPULSE']<old['IMPULSE']+2
+    print('PASS: C1 flat-terrain replay reduces capture miss %.0fm to %.0fm with matching ignition gates and unchanged vertical protection' %
+          (miss(old,original),miss(result,site)))
     assert result['VALID'] and result['STAGES_USED']==2 and result['LIMIT_SEC']==40
     assert 20<result['STEPS']*.035<40 and result['PATH_SAMPLES']==result['STEPS']+1
-    expired=simulate(.08)
+    expired=simulate(site,.08)
     assert not expired['VALID'] and expired['LIMIT']=='elapsed-seconds'
     assert expired['ELAPSED']>expired['LIMIT_SEC']==40 and expired['STEPS']<result['STEPS']
     print('PASS: staged Mun forecast samples terrain through capture past 20s and rejects a 40s timeout')

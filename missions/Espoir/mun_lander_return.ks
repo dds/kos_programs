@@ -89,7 +89,9 @@ SET LANDING_ECONOMY_TERMINAL_RETARGET TO 0.
 SET LANDING_APPROACH_MAX_TIME TO 120.
 // Stage 1 has the legs and all return engines. Stage 0 exposes the shield.
 SET LANDING_SITE_SCAN_ENABLE TO 0.
-SET LANDING_BRAKE_UNDERSHOOT_BIAS TO 0.
+// The Torch stops at release speed. Allow 350 m plus up to another
+// 350 m of projected drift before the Spiders finish horizontal arrest.
+SET LANDING_BRAKE_UNDERSHOOT_BIAS TO 350.
 SET LANDING_STAGE_LIMIT TO 1.
 SET BURN_STAGE_LIMIT TO 1.
 SET LANDING_STAGE_DISCARD_RESERVE_DV TO 1100.

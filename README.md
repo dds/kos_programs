@@ -1736,7 +1736,11 @@ RUNPATH("0:/cmd/landsite.ks").
 REBOOT.
 ```
 
-The planner requires 1,250 m/s at predicted approach entry. After touchdown
+The planner requires 1,250 m/s at predicted approach entry. The Mun C
+profile advances horizontal braking by 350 m and allows up to 350 m more
+for drift after transfer separation. The planner and flight computer use
+the same settings and still require a forecast within 750 m of the site.
+After touchdown
 the probe sets a ten-minute KAC review timer, runs the experiments locally
 and verifies one stored record per distinct title. Duplicate readings can
 remain on the disposable hardware. At `SURFACE_REVIEW`, check the data and
