@@ -146,7 +146,7 @@ def check_profiles_and_dependencies():
         'duna_orbital_surveyor','ike_orbital_surveyor','duna_lander','ike_lander',
         'kerbin_orbital_surveyor','kerbin_lander','minmus_orbital_surveyor','minmus_lander',
         'eeloo_flyby','moho_flyby','moho_orbital_surveyor','moho_lander',
-        'mun_relay_tripack','minmus_relay_tripack','minmus_contract_lander_return',
+        'mun_relay_tripack','minmus_relay_tripack','minmus_contract_lander_return','mun_lander_return',
         'kerbin_molniya_north','kerbin_molniya_south','kerbin_molniya_pair',
         'mun_contract_survey_return','kerbin_mapping_retask','kerbin_rdv_target','kerbin_rdv_chaser'}
     assert bands['science_impact'] == ['science_impact']
@@ -346,7 +346,7 @@ def check_lander_provider_and_radio_policy():
     policy = (ROOT/'lib/mission_type.ks').read_text()
     deps,phases,bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     assert bands['surface_science'] == ['surface_science']
-    assert closure(['science_surface'],deps) == {'science_surface','science_flight','thrust_cutoff','power'}
+    assert closure(['science_surface'],deps) == {'science_surface','science_flight','thrust_cutoff','power','sample_storage'}
     assert 'power' in closure(['solar'],deps)
     for wanted in (False,True):
         seq = Items(['LAND_ASSIST','SURFACE_SCIENCE','DONE'] if wanted else ['LAND_ASSIST','DONE'])
@@ -375,7 +375,7 @@ def surface_fixture(saved=None):
             CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0))
     events=[]
     env=dict(SHIP=ship,TIME=NS(SECONDS=100),ABORT=False,WARP=0,SAS=True,
-             SCIENCE_SURFACE_DWELL=10,SCIENCE_SURFACE_MIN_EC=.05,
+             SCIENCE_SURFACE_STORE=0,SCIENCE_SURFACE_DWELL=10,SCIENCE_SURFACE_MIN_EC=.05,
              missionTargetBody=lambda:primary,thrustCutoffOk=lambda:events.append('cutoff') or True,
              stateGet=lambda key,default='':saved.get(key,default),
              stateGetNum=lambda key,default=0:saved.get(key,default),

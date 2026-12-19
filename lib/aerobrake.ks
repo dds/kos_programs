@@ -100,6 +100,7 @@ LOCAL FUNCTION _aerobrakeProtectEntry {
 }
 
 GLOBAL FUNCTION phaseAerobrake {
+    PARAMETER releaseCapsule IS "".
     IF NOT _aerobrakeProtectEntry() { RETURN. }
     IF NOT aerobrakeApRecover() { RETURN. }
     mLogPhase("AEROBRAKE").
@@ -193,7 +194,7 @@ GLOBAL FUNCTION phaseAerobrake {
         + AEROBRAKE_HANDOFF_SPEED + " m/s before DESCENT.").
 
     // If we somehow begin already inside the atmosphere, get oriented now.
-    IF SHIP:ALTITUDE < atmHeight { _aerobrakeOrient(). }
+    IF SHIP:ALTITUDE < atmHeight AND releaseCapsule = "" { _aerobrakeOrient(). }
 
     // --- Multi-pass aerobrake loop ---
     LOCAL passNum IS 0.
@@ -203,7 +204,17 @@ GLOBAL FUNCTION phaseAerobrake {
         + " maxQAtm=" + AEROBRAKE_AP_MAX_Q + " targetPe=" + assistPe
         + " peLow=" + peLow + " peHigh=" + peHigh + " repair=" + AEROBRAKE_PE_TARGETING).
     UNTIL SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED" {
+        IF releaseCapsule <> "" AND SHIP:ALTITUDE <= atmHeight {
+            // Do not block the separation check on a long alignment wait.
+            SAS OFF.
+            LOCK STEERING TO _aerobrakeEntryDirection().
+            IF releaseCapsule:CALL() { SET releaseCapsule TO "". }
+            IF ABORT OR phaseShouldYield { RETURN. }
+        }
         IF _aerobrakeThroughThickPart(atmHeight) {
+            IF releaseCapsule <> "" {
+                mLogWarn("Capsule release unconfirmed. Check the propulsion section and parachute immediately.").
+            }
             mLog("Aerobrake: captured (Ap "
                 + ROUND(SHIP:APOAPSIS / 1000, 1) + "km) and slowed to "
                 + ROUND(SHIP:AIRSPEED, 0)
@@ -292,7 +303,10 @@ GLOBAL FUNCTION phaseAerobrake {
                 OR _aerobrakeThroughThickPart(atmHeight)
                 OR SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED"
                 OR ABORT OR phaseShouldYield {
-                _aerobrakeOrient().
+                IF releaseCapsule <> "" {
+                    IF releaseCapsule:CALL() { SET releaseCapsule TO "". }
+                    IF ABORT OR phaseShouldYield { RETURN. }
+                } ELSE { _aerobrakeOrient(). }
                 aerobrakeApObserve(atmHeight).
                 WAIT 1.
             }

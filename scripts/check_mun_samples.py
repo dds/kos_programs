@@ -1,0 +1,128 @@
+"""Exercise the Espoir C route, stored surface science and final pass in source fixtures."""
+import re
+from types import SimpleNamespace as NS
+
+import check_espoir_fleet as fleet
+import check_surface_return as home
+from check_codebase import ROOT, closure, dependency_tables, function_body
+from check_sample_return import Record, V, solar_fixture
+from check_survey_orbit import source_call
+
+
+def check_route():
+    cfg = fleet.profile('mun_lander_return')
+    assert cfg['TARGET_'] == 'MUN' and cfg['PARKING_ALT'] == 85000
+    assert cfg['CAPTURE_INC'] == cfg['SHAPE_INC'] == 90
+    assert cfg['CAPTURE_PE'] == cfg['SHAPE_PE'] == cfg['SHAPE_AP'] == 15000
+    assert cfg['SEQUENCE'][-6:] == ['LANDING_REVIEW','LAND_DEORBIT','LAND_ASSIST',
+                                    'SURFACE_SCIENCE','SURFACE_REVIEW','SURFACE_RETURN_SETUP']
+    assert cfg['LANDING_RELEASE_AFTER_BRAKE'] == cfg['LANDING_STAGE_LIMIT'] == 1
+    assert cfg['LANDING_RELEASE_DECOUPLER_TAG'] == 'lander_decoupler'
+    assert cfg['TARGET_DEORBIT_RESERVE_DV'] > cfg['SURFACE_RETURN_MIN_DV'] == 1100
+    assert cfg['SCIENCE_SURFACE_DWELL'] == 600 and cfg['SCIENCE_SURFACE_STORE'] == 1
+    assert not cfg['LANDING_FLEXIBLE_SITE'] and not cfg['LANDING_AUTO_TARGET']
+    assert cfg['LANDING_REQUIRE_KERBIN'] and cfg['TERRAIN_VALIDATE']
+    values = home.defaults()
+    for lib in ('aerobrake_config','phases'):
+        home.read_settings((ROOT/f'lib/{lib}.ks').read_text().split('GLOBAL FUNCTION')[0],values,'GLOBAL')
+    values.update(cfg, BODY_NAME='MUN')
+    rows = re.findall(r'LOG (.*?) TO profilePath\.', function_body(home.SETUP,'_writeCoastAutomation'))
+    def leg(name, env):
+        text = home.emit_profile(name,env)+'\n'+'\n'.join(home.expression(row,env) for row in rows)
+        return home.read_settings(text,home.defaults())
+    ascent = leg('phaseSurfaceReturnSetup',values)
+    assert ascent['SEQUENCE'] == ['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']
+    assert ascent['LAUNCH_STAGE_LIMIT'] == ascent['BURN_STAGE_LIMIT'] == 1
+    assert ascent['PARKING_ALT'] == 10000 and ascent['MISSION_CACHE_HANDOFF_PHASES'] == ['ESCAPE']
+    returned = leg('phaseReturnSetup',dict(ascent,targetPe=ascent['RETURN_PE']))
+    assert returned['SEQUENCE'] == ['ESCAPE','COAST','MCC','SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
+    assert returned['BURN_STAGE_LIMIT'] == returned['AEROBRAKE_ARM_CHUTES'] == 1
+    assert returned['ESCAPE_PE'] == returned['REENTRY_PE'] == returned['AEROBRAKE_PE'] == 52500
+    assert returned['AEROBRAKE_CORRECTION_PE_MIN'] == returned['MCC_AEROBRAKE_SAFE_PE_MIN'] == 52000
+    assert returned['AEROBRAKE_CORRECTION_PE_MAX'] == returned['MCC_AEROBRAKE_SAFE_PE_MAX'] == 53000
+    assert returned['AEROBRAKE_PE_TARGETING'] == returned['AEROBRAKE_AP_BURN'] == 1
+    assert returned['AEROBRAKE_AP_RESERVE_DV'] == 10 and not returned['COAST_AUTO_WARP']
+    assert returned['DESCENT_RELEASE_ALT'] == 42000 and returned['DESCENT_DECOUPLER_TAG'] == 'none'
+    deps, phases, bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
+    for phase in cfg['SEQUENCE']+ascent['SEQUENCE']+returned['SEQUENCE']:
+        assert closure(phases[phase.lower()],deps)
+    assert 'sample_descent' in bands['sample_entry']
+    print('PASS: Espoir Mun waypoint, protected ascent and stored-sample entry through both profile rewrites')
+
+
+def check_session():
+    for ok in (True,False):
+        env, saved, events = fleet.surface_fixture()
+        env.update(SCIENCE_SURFACE_STORE=1,
+                   scienceFlightPulse=lambda ctx,tx,*args:events.append(('pulse',tx)),
+                   sampleSurfaceStored=lambda collect:ok)
+        fleet.surface_run(env)
+        assert ('pulse',False) in events and ('pulse',True) not in events
+        assert ('advance' in events) == ok and ('held' in events) != ok
+    print('PASS: store-only dwell has no radio submissions and blocks handoff on unverified collection')
+
+
+def check_release():
+    for fault in ('valid','abort','identity','storage','engine','node','alignment','pressure','late',
+                  'wrong-part','cutoff','after-save','unconfirmed'):
+        env, saved, _ = solar_fixture()
+        ship = env['SHIP']
+        ship.BODY.NAME = 'Kerbin'
+        ship.ORBIT.ECCENTRICITY = .3
+        ship.ALTITUDE,ship.VERTICALSPEED,ship.Q = 52500,-100,.02
+        ship.FACING = NS(FOREVECTOR=V((1,0,0)))
+        ship.SRFRETROGRADE = NS(FOREVECTOR=V((1,0,0)))
+        saved.update(mission_id='kerbin_return',launch_time=500,phase='SAMPLE_ENTRY',
+                     sample_plan=Record(core='cpu',mission='kerbin_return',capsule='cap',launch=500,releaseAlt=42000))
+        events = []
+        def release(event):
+            assert event=='Decouple' and saved['sample_capsule_attempt']
+            events.append('release')
+        dc = NS(UID='cap',STAGE=0,GETMODULE=lambda _:NS(DOEVENT=release))
+        ship.PARTSTAGGED=lambda _:fleet.Items([] if 'release' in events and fault!='unconfirmed' else [dc])
+        def persist(key,value):
+            saved[key]=value
+            if key=='sample_capsule_attempt' and fault=='after-save':env['HASNODE']=True
+        env.update(CORE=NS(PART=NS(UID='cpu')),stateGetNum=saved.get,stateSet=persist,
+                   REENTRY_PE=52500,AEROBRAKE_AP_MAX_Q=.1,sampleSeparator=lambda _:dc,
+                   thrustCutoffOk=lambda:fault!='cutoff',sampleCapsuleOk=lambda:fault!='storage',
+                   sampleSurfaceStored=lambda _:fault!='storage',sampleCapsuleEquipped=lambda:True,
+                   sampleStored=lambda:True,aerobrakeEntryOnly=lambda:False,
+                   phaseAerobrake=lambda *args:events.append(args),fixture_delegate=lambda f:f,
+                   mLogError=lambda *_:None,yieldToPrompt=lambda:events.append('hold'))
+        env.update(fleet.profile('mun_lander_return'))
+        ready=lambda:source_call(home.SETUP,'_returnCapsuleReady',env)
+        assert ready() == (fault!='storage')
+        dc.STAGE=1
+        assert not ready()
+        dc.STAGE=0
+        env['phaseSampleEntry']()
+        if fault=='storage':
+            assert events==['hold']
+            continue
+        callback, = events.pop()
+        assert not callback() and 'sample_capsule_attempt' not in saved
+        ship.ALTITUDE,ship.VERTICALSPEED = 41900,100
+        assert not callback() and 'sample_capsule_attempt' not in saved
+        ship.VERTICALSPEED = -100
+        if fault=='pressure':ship.Q=.25
+        if fault=='alignment':ship.FACING.FOREVECTOR=V((0,1,0))
+        if fault=='late':ship.ALTITUDE=30000
+        if fault=='abort':env['ABORT']=True
+        if fault=='identity':saved['launch_time']=1000
+        if fault=='wrong-part':dc.UID='other'
+        if fault=='node':env['HASNODE']=True
+        if fault=='engine':ship.THRUST=1
+        assert bool(callback()) == (fault=='valid'),fault
+        assert not callback()
+        assert events.count('release')==int(fault in ('valid','unconfirmed')),fault
+        if fault=='valid':
+            env['phaseSampleEntry']()
+            assert events==['release',()]
+    print('PASS: retain through skips, release once on descent, validate interlocks before and after saving, resume passively')
+
+
+if __name__=='__main__':
+    check_route()
+    check_session()
+    check_release()

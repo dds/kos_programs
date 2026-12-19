@@ -55,6 +55,23 @@ def check_collection():
     assert not env['sampleStored']() and saved['sample_manifest']['reading'] == 2
     collect()
     assert env['sampleInventory'](False,'flyby_low')
+    # A surface ScienceBox can accept only one of the landed duplicates.
+    # An unavailable instrument has no reading to lose. A new title does.
+    saved.pop('sample_manifest')
+    saved['science_flight_pending'] = Map(barometer='landed')
+    env['TIME'].SECONDS += 4
+    box.DATA.pop()
+    exp.reading()
+    exp.DATA[0].TITLE = Text('reading')
+    assert env['sampleSurfaceStored'](True)
+    assert saved['sample_manifest']['reading'] == 1
+    exp.DATA[0].TITLE = Text('new')
+    assert not env['sampleSurfaceStored'](False)
+    env['TIME'].SECONDS += 4
+    assert not env['sampleSurfaceStored'](True)
+    assert not env['sampleStored']()
+    collect()
+    assert env['sampleSurfaceStored'](False)
     container.DECOUPLEDIN = 3
     assert not env['sampleStored']()
     print('PASS: low-space deploy, no transmission, duplicate records, stalled collection and detached storage')

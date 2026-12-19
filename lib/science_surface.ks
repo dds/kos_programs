@@ -7,6 +7,7 @@
 
 GLOBAL SCIENCE_SURFACE_DWELL IS 600.
 GLOBAL SCIENCE_SURFACE_MIN_EC IS 0.05.
+GLOBAL SCIENCE_SURFACE_STORE IS 0.
 
 GLOBAL FUNCTION phaseSurfaceScience {
     SET WARP TO 0.
@@ -59,7 +60,7 @@ GLOBAL FUNCTION phaseSurfaceScience {
             SET txPaused TO lowPower.
             mLog("STATS surface-science txPowerHold=" + txPaused + " ec=" + ROUND(charge,3)).
         }
-        scienceFlightPulse(context,NOT txPaused).
+        scienceFlightPulse(context,SCIENCE_SURFACE_STORE <= 0 AND NOT txPaused).
         WAIT MIN(1,MAX(0.1,deadline-TIME:SECONDS)).
     }
     SET WARP TO 0.
@@ -68,6 +69,17 @@ GLOBAL FUNCTION phaseSurfaceScience {
     IF SHIP:BODY <> groundBody OR SHIP:STATUS <> groundStatus {
         mLogError("Surface science interrupted: craft left its settled surface state.").
         yieldToPrompt(). RETURN.
+    }
+    IF SCIENCE_SURFACE_STORE > 0 {
+        scienceFlightPulse(context,FALSE,"",TRUE).
+        IF NOT sampleSurfaceStored(TRUE) {
+            WAIT 1.
+            IF ABORT OR NOT sampleSurfaceStored(FALSE) {
+                mLogError("Surface samples unverified. Check the capsule ScienceBox and reboot to retry collection.").
+                yieldToPrompt(). RETURN.
+            }
+        }
+        PRINT "Capsule storage verified for each distinct science title.".
     }
     mLog("STATS surface-science result=session-ended homeLink=" + HOMECONNECTION:ISCONNECTED
         + " deliveryConfirmed=False").

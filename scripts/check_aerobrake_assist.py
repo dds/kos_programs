@@ -50,9 +50,9 @@ def slew(current,desired,maximum_degrees):
     return Vec((math.cos(angle),math.sin(angle),0))
 
 
-def fixture(available=869, before_entry=None, saved=None, thrust=2.74):
+def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000., ap=47600000.):
     env=ks.environment()
-    mu,radius,pe,ap=3.5316e12,600000.,653000.,47600000.
+    mu,radius=3.5316e12,600000.
     semi=(pe+ap)/2;ecc=(ap-pe)/(ap+pe);motion=math.sqrt(mu/semi**3)
     anomaly=0.
     if before_entry is not None:
@@ -65,7 +65,7 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74):
     state=dict(pos=[semi*(math.cos(anomaly)-ecc),semi*math.sqrt(1-ecc**2)*math.sin(anomaly)],
                vel=[-semi*motion*math.sin(anomaly)/(1-ecc*math.cos(anomaly)),
                     semi*motion*math.sqrt(1-ecc**2)*math.cos(anomaly)/(1-ecc*math.cos(anomaly))],
-               mass=1.,actual_dv=0.,throttle='0',steering='',min_pe=53000.,max_pe=53000.,
+               mass=1.,actual_dv=0.,throttle='0',steering='',min_pe=pe-radius,max_pe=pe-radius,
                thrust_history=[],state_history=[],drag=0.,turn_rate=math.inf)
     dry=math.exp(-available/(315*9.80665))
     data={} if saved is None else dict(saved)
@@ -157,9 +157,9 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74):
     return env,state,data,refresh
 
 
-def run_assist(env):
+def run_assist(env, target=53000, high=54000):
     source=function_body(SOURCE,'aerobrakeApAssist').replace('SAS OFF.','SET SAS TO FALSE.')
-    env.update(atmHeight=70000,peLow=52000,peHigh=54000,targetPe=53000)
+    env.update(atmHeight=70000,peLow=52000,peHigh=high,targetPe=target)
     try:ks.run(ks.parse(source),env)
     except ks.Returned as result:return result.value
 
@@ -274,6 +274,22 @@ def check_finite_plan():
     assert plan['AP']<47600000 and plan['IGNITE']>5
     assert env['CONFIG'].IPU==150 and 'aerobrake_prior_ipu' not in data
     print('PASS: finite variable-mass three-minute plan selects useful energy reduction within both Pe bounds using actual fuel')
+
+
+def check_mun_entry():
+    for drag in (0, .5, 2):
+        env,sim,data,_=fixture(available=150,before_entry=180,thrust=8,pe=652500.,ap=12000000.)
+        sim['drag']=drag
+        plan=run_assist(env,52500,53000)
+        assert plan['OK'] and plan['DV']==140
+        assert env['SHIP'].THRUST==0 and env['SHIP'].DELTAV.VACUUM>=10
+        assert not data['aerobrake_ap_active']
+        if drag==2:
+            assert sim['actual_dv']==0 and env['control']['REASON']=='periapsis-corridor'
+        else:
+            assert sim['actual_dv']>50 and env['SHIP'].APOAPSIS<5000000
+            assert 52000<=sim['min_pe']<=sim['max_pe']<=53000
+    print('PASS: Mun-like 52.5 km entry lowers Ap with 10 m/s retained and refuses ignition after excessive drag')
 
 
 def check_powered_alignment(turn_rate):
@@ -471,6 +487,7 @@ if __name__=='__main__':
     check_entry_and_direction()
     for mode in ('RETROGRADE','PROGRADE'):check_live_entry_orientation(mode)
     check_finite_plan()
+    check_mun_entry()
     for turn_rate in (0,5):check_powered_alignment(turn_rate)
     check_source_execution()
     for args in ((869,0),(869,100),(3200,0)):check_uncapped_fuel(*args)

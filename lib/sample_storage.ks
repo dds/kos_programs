@@ -32,9 +32,10 @@ GLOBAL FUNCTION sampleStored {
     RETURN TRUE.
 }
 
-GLOBAL FUNCTION sampleInventory {
+LOCAL FUNCTION _sampleInventory {
     PARAMETER collect.
     PARAMETER lowTag.
+    PARAMETER surface.
     LOCAL box IS sampleBox().
     IF box = 0 OR ABORT { RETURN FALSE. }
     LOCAL inventory IS LEXICON().
@@ -60,14 +61,18 @@ GLOBAL FUNCTION sampleInventory {
                     // Let the shared pulse acknowledge the deployment first.
                     IF pending:HASKEY(key) OR instrument:DATA:LENGTH = 0 { RETURN FALSE. }
                     SET loose TO TRUE.
-                    FOR datum IN instrument:DATA { _sampleCount(inventory,datum:TITLE). }
+                    FOR datum IN instrument:DATA {
+                        // Identical landed Goo readings share one stock container slot.
+                        IF NOT surface OR NOT inventory:HASKEY(datum:TITLE) {
+                            _sampleCount(inventory,datum:TITLE).
+                        }
+                    }
                 }
             }
             SET index TO index+1.
         }
     }
-    IF loose AND collect AND NOT ABORT AND TIME:SECONDS >= _sampleRetryAfter {
-        SET _sampleRetryAfter TO TIME:SECONDS+3.
+    IF (loose OR surface) AND collect AND NOT ABORT AND TIME:SECONDS >= _sampleRetryAfter {
         LOCAL expected IS stateGet("sample_manifest",LEXICON()):COPY.
         FOR key IN inventory:KEYS {
             IF NOT expected:HASKEY(key) OR expected[key] < inventory[key] {
@@ -75,10 +80,32 @@ GLOBAL FUNCTION sampleInventory {
             }
         }
         stateSet("sample_manifest",expected).
-        box:COLLECTALL().
+        IF loose {
+            SET _sampleRetryAfter TO TIME:SECONDS+3.
+            box:COLLECTALL().
+        }
         mLog("STATS sample collection records="+box:DATA:LENGTH+" verified="+sampleStored()).
     }
+    IF surface {
+        // Unavailable instruments (e.g. barometers in vacuum) can remain
+        // pending forever. Verify every actual title, including after a retry.
+        FOR title_ IN inventory:KEYS {
+            IF NOT stateGet("sample_manifest",LEXICON()):HASKEY(title_) { RETURN FALSE. }
+        }
+        RETURN sampleStored().
+    }
     RETURN NOT loose AND pending:LENGTH = 0 AND reserved > 0 AND lowOk AND sampleStored().
+}
+
+GLOBAL FUNCTION sampleInventory {
+    PARAMETER collect.
+    PARAMETER lowTag.
+    RETURN _sampleInventory(collect,lowTag,FALSE).
+}
+
+GLOBAL FUNCTION sampleSurfaceStored {
+    PARAMETER collect.
+    RETURN _sampleInventory(collect,"",TRUE).
 }
 
 GLOBAL FUNCTION sampleSeparator {

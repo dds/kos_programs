@@ -49,7 +49,7 @@ GLOBAL FUNCTION bootLibAscentWatchPhase {
 
 GLOBAL FUNCTION ascentStageAttemptPending {
     IF NOT _stagingArmed { RETURN FALSE. }
-    IF STAGE:NUMBER <= 0 { RETURN FALSE. }
+    IF STAGE:NUMBER <= MAX(0,LAUNCH_STAGE_LIMIT) { RETURN FALSE. }
     IF _noThrustStages >= 2 { RETURN FALSE. }
     IF NOT ADDONS:MJ:AVAILABLE { RETURN FALSE. }
     IF NOT ADDONS:MJ:ASCENT:ENABLED
@@ -122,7 +122,7 @@ GLOBAL FUNCTION armAscentStaging {
         // the unit's stage is gone) and, with no engines left,
         // needs-stage stays true forever and would machine-gun
         // STAGE through chute/decoupler stages.
-        IF STAGE:NUMBER <= 0 { RETURN. }
+        IF STAGE:NUMBER <= MAX(0,LAUNCH_STAGE_LIMIT) { RETURN. }
         // Allow staging during any ascent phase even if MJ2 dropped
         // out mid-circularization (e.g. methane booster may burn past
         // the gravity turn all the way to near-orbit; MJ2 disables

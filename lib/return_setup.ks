@@ -26,6 +26,7 @@ GLOBAL RETURN_DESCENT_RELEASE_ALT IS -1.
 GLOBAL SURFACE_RETURN_SEQUENCE IS LIST("PRELAUNCH", "LAUNCH", "PARK", "RETURN_SETUP").
 GLOBAL SURFACE_RETURN_PARKING_ALT IS 20000.
 GLOBAL SURFACE_RETURN_INCLINATION IS 0.
+GLOBAL SURFACE_RETURN_MIN_DV IS 0.
 GLOBAL SURFACE_RETURN_AZIMUTH IS 0.
 // Optional post-ascent SHAPE settings, written into the generated local
 // surface-return profile. Empty preserves every existing return sequence.
@@ -97,6 +98,20 @@ LOCAL FUNCTION _writeSurfaceReturnOrbit {
     }
 }
 
+LOCAL FUNCTION _returnCapsuleReady {
+    IF NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") { RETURN TRUE. }
+    LOCAL dc IS sampleSeparator("return_decoupler").
+    IF dc = 0 OR NOT sampleIdle() OR NOT sampleCapsuleEquipped()
+            OR NOT sampleSurfaceStored(FALSE) OR stateGet("sample_capsule_attempt",FALSE)
+            OR NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_DESCENT")
+            OR NOT (RETURN_DESCENT_RELEASE_ALT > 35000 AND RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN)
+            OR NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
+        mLogError("Sample return held. Verify idle controls, stored science, chute, shield and protected return_decoupler.").
+        RETURN FALSE.
+    }
+    RETURN TRUE.
+}
+
 GLOBAL FUNCTION phaseSurfaceReturnSetup {
     IF BODY:NAME <> "Mun" AND BODY:NAME <> "Minmus" {
         mLogError("SURFACE_RETURN_SETUP requires Mun or Minmus surface; current body="
@@ -126,6 +141,14 @@ GLOBAL FUNCTION phaseSurfaceReturnSetup {
         yieldToPrompt(). RETURN.
     }
 
+    IF NOT _returnCapsuleReady() { yieldToPrompt(). RETURN. }
+    IF SURFACE_RETURN_MIN_DV > 0 AND NOT (STAGE:DELTAV:VACUUM >= SURFACE_RETURN_MIN_DV
+            AND STAGE:DELTAV:VACUUM < 1e30) {
+        mLogError("Surface return held. Active stage dV=" + STAGE:DELTAV:VACUUM
+            + " required=" + SURFACE_RETURN_MIN_DV).
+        yieldToPrompt(). RETURN.
+    }
+
     IF HOMECONNECTION:ISCONNECTED {
         archiveLog().
         mLog("Surface landing log archived before relaunch setup.").
@@ -149,6 +172,10 @@ GLOBAL FUNCTION phaseSurfaceReturnSetup {
     LOG "SET MISSION_TYPE TO " + configLiteral("surface_return") + "." TO profilePath.
     LOG "SET TARGET_ TO " + configLiteral(BODY:NAME:TOUPPER) + "." TO profilePath.
     LOG "SET SEQUENCE TO " + configLiteral(SURFACE_RETURN_SEQUENCE) + "." TO profilePath.
+    IF RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") {
+        LOG "SET MISSION_CACHE_NEXT_BAND TO 1." TO profilePath.
+        LOG "SET MISSION_CACHE_HANDOFF_PHASES TO LIST(" + configLiteral("ESCAPE") + ")." TO profilePath.
+    }
     LOG "SET PARKING_ALT TO " + configLiteral(PARKING_ALT) + "." TO profilePath.
     LOG "SET LAUNCH_INCLINATION TO " + configLiteral(LAUNCH_INCLINATION) + "." TO profilePath.
     LOG "SET LAUNCH_AZIMUTH TO " + configLiteral(LAUNCH_AZIMUTH) + "." TO profilePath.
@@ -159,6 +186,11 @@ GLOBAL FUNCTION phaseSurfaceReturnSetup {
         LOG "SET AUTO_TRANSMIT TO 0." TO profilePath.
     }
     LOG "SET RETURN_SEQUENCE TO " + configLiteral(RETURN_SEQUENCE) + "." TO profilePath.
+    IF RETURN_BURN_STAGE_LIMIT >= 0 {
+        LOG "SET RETURN_BURN_STAGE_LIMIT TO " + configLiteral(RETURN_BURN_STAGE_LIMIT) + "." TO profilePath.
+        LOG "SET LAUNCH_STAGE_LIMIT TO " + configLiteral(RETURN_BURN_STAGE_LIMIT) + "." TO profilePath.
+        LOG "SET BURN_STAGE_LIMIT TO " + configLiteral(RETURN_BURN_STAGE_LIMIT) + "." TO profilePath.
+    }
     LOG "SET RETURN_PE TO " + configLiteral(RETURN_PE) + "." TO profilePath.
     LOG "SET RETURN_PE_TOLERANCE TO " + configLiteral(RETURN_PE_TOLERANCE) + "." TO profilePath.
     LOG "SET RETURN_PE_MIN TO " + configLiteral(RETURN_PE_MIN) + "." TO profilePath.
@@ -255,6 +287,10 @@ GLOBAL FUNCTION phaseReturnSetup {
         mLog("Outbound tour log archived before Kerbin return setup.").
     }
 
+    IF NOT _returnCapsuleReady() { yieldToPrompt(). RETURN. }
+    LOCAL capsule IS 0.
+    IF RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") { SET capsule TO sampleSeparator("return_decoupler"). }
+
     LOCAL targetPe IS REENTRY_PE.
     IF RETURN_PE >= 0 { SET targetPe TO RETURN_PE. }
     IF NOT (RETURN_PE_MIN >= -1 AND RETURN_PE_MIN < 1e30)
@@ -288,6 +324,10 @@ GLOBAL FUNCTION phaseReturnSetup {
     LOG "SET MCC_RETURN_RESERVE_DV TO " + configLiteral(MCC_RETURN_RESERVE_DV) + "." TO profilePath.
     IF RETURN_BURN_STAGE_LIMIT >= 0 {
         LOG "SET BURN_STAGE_LIMIT TO " + configLiteral(RETURN_BURN_STAGE_LIMIT) + "." TO profilePath.
+    }
+    IF RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") {
+        LOG "SET MISSION_CACHE_NEXT_BAND TO 1." TO profilePath.
+        LOG "SET RETURN_ESCAPE_PE_TOLERANCE TO " + configLiteral(RETURN_PE_TOLERANCE) + "." TO profilePath.
     }
     IF RETURN_PE_TOLERANCE >= 0 {
         LOCAL minPe IS MAX(RETURN_PE_MIN,MAX(0,targetPe-RETURN_PE_TOLERANCE)).
@@ -336,6 +376,10 @@ GLOBAL FUNCTION phaseReturnSetup {
     _returnSetupClearLibCache().
     stateSet("launch_time", ROUND(TIME:SECONDS)).
 
+    IF RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") {
+        stateSet("sample_plan",LEXICON("mission","kerbin_return","core",CORE:PART:UID,
+            "capsule",capsule:UID,"launch",stateGetNum("launch_time",0),"releaseAlt",RETURN_DESCENT_RELEASE_ALT)).
+    }
     mLog("Return setup: sequence=" + RETURN_SEQUENCE
         + " Pe=" + ROUND(targetPe/1000, 1) + "km"
         + " entryToleranceKm=" + ROUND(RETURN_PE_TOLERANCE/1000, 1)

@@ -1719,6 +1719,52 @@ It preserves the strict cutoff report, current phase, fuel ledgers, departure
 history and engine-restoration intent. Marker removal is one state write;
 ordinary excursion commands and automatic residual recovery remain strict.
 
+#### Espoir C Mun sample return
+
+Select `mun_lander_return` in the Espoir boot menu. Stage 1 must separate
+the transfer section at `lander_decoupler` and light the landing engines.
+Keep the legs and propulsion on that stage through Mun ascent and Kerbin
+braking. Tag the stage 0 separator **below the heat shield** `return_decoupler`.
+Keep the kOS core, one ScienceBox, a shield with ablator, power, attitude
+control and a stock parachute on the capsule side.
+
+The probe flies to 85 km LKO and a 15 km polar Mun orbit. At
+`LANDING_REVIEW`, select a sunlit, Kerbin-visible waypoint and run
+
+```ks
+RUNPATH("0:/cmd/landsite.ks").
+REBOOT.
+```
+
+The planner requires 1,250 m/s at predicted approach entry. After touchdown
+the probe sets a ten-minute KAC review timer, runs the experiments locally
+and verifies one stored record per distinct title. Duplicate readings can
+remain on the disposable hardware. At `SURFACE_REVIEW`, check the data and
+fuel, then authorize the return with
+
+```ks
+RUNPATH("0:/cmd/setphase.ks","SURFACE_RETURN_SETUP").
+REBOOT.
+```
+
+Use this handoff to preserve the sample-return policy. The standalone
+`home.ks` command configures a whole-stack return. Relaunch requires
+1,100 m/s in the active stage and verified capsule hardware and science.
+The return uses a 10 km parking orbit, escape and MCC targeting a 52.5 km
+Kerbin Pe. Auto-warp is off. On each pass, the controller can spend excess
+fuel lowering Ap within the 52–53 km corridor. It reserves 10 m/s for Pe
+repairs and checks for drift over 250 m after a skip.
+
+On descent through 42 km the controller tries to expose the shield by
+firing only the tagged separator. It checks for idle thrust, alignment
+within 5° of surface retrograde, acceptable dynamic pressure and verified
+samples. It can wait for those conditions down to 35 km. A recorded
+attempt will not repeat on reboot. Watch the first entry for heating,
+separation clearance and chute deployment. Engine survival, debris breakup
+and the number of passes depend on the vehicle and trajectory.
+
+#### Espoir Minmus landers
+
 `minmus_contract_lander_return` retains its legacy id for flights already
 underway, but now flies the polar two-site landing/return campaign. It launches
 into85km LKO, targets a90deg arrival in B-plane correction and captures toward

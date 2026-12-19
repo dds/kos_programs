@@ -95,7 +95,7 @@ def check_conic_alarm_and_reboot():
     print('PASS: real conic entry alarm handles inbound/outbound ellipses, replaces stale times, reuses on reboot, preserves other craft alarms, and retains a clock deadline without KAC; invalid/no-crossing epochs never fabricate an alarm')
 
 
-def check_multi_pass_order():
+def check_multi_pass_order(capsule=False):
     env,sim,_,refresh = flight_fixture(before_entry=100)
     alarms,events = alarm_fixture(env)
     env['TIME'].SECONDS=1000
@@ -136,12 +136,32 @@ def check_multi_pass_order():
     env['_aerobrakeAwaitEntry']=lambda alt,inside,stage:execute(function_body(AERO,'_aerobrakeAwaitEntry'),dict(env,atmHeight=alt,inPass=inside,entryStage=stage))
     env['_aerobrakeThroughThickPart']=lambda alt:execute(function_body(AERO,'_aerobrakeThroughThickPart'),dict(env,atmHeight=alt))
     source=function_body(AERO,'phaseAerobrake')
+    if capsule:
+        def release():
+            if ship.ALTITUDE > 42000:
+                return False
+            events.append(('release',ship.ALTITUDE))
+            return True
+        def step(dt):
+            env['TIME'].SECONDS+=dt
+            if ship.ALTITUDE < 70000:
+                if exits[0]<2:orient()
+                elif ship.ALTITUDE>42000:ship.ALTITUDE=42000
+                else:orient()
+        env.update(releaseCapsule=NS(CALL=release),fixture_wait=step,
+                   _aerobrakeRestorePe=lambda *args:events.append(('check-pe',exits[0])) or True)
+        source=source.replace('SAS OFF.','SET SAS TO FALSE.')
     execute(source,env)
     created=[e[2] for e in events if e[0]=='alarm']
     assert created==times,(created,events)
     assert events.index(('capture',))<events.index(('alarm','RO9: Atmo entry: Kerbin',9000))<events.index(('solar',8100))
     assert events.index(('alarm','RO9: Atmo entry: Kerbin',22000))<events.index(('solar',21100))
     assert env['passNum']==3 and events[-1]==('advance',) and len(alarms)==1
+    if capsule:
+        assert [e for e in events if e[0]=='release']==[('release',42000)]
+        assert events.index(('check-pe',1))<events.index(('check-pe',2))<events.index(('release',42000))
+        print('PASS: capsule callback survives two skips and Pe checks before a single release on final descent')
+        return
     print('PASS: three real phase-loop passes refresh next-entry KillWarp alarms after exits/capture repair and before solar holds; no per-tick alarm churn, no duplicate or prompt exit, 900s entry-based preparation preserved')
 
 
@@ -304,6 +324,7 @@ def check_solar_dependency_and_wait():
 if __name__=='__main__':
     check_conic_alarm_and_reboot()
     check_multi_pass_order()
+    check_multi_pass_order(capsule=True)
     check_manual_stage_wait()
     check_manual_stage_phase_replan()
     check_hardware_policy()

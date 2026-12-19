@@ -6,6 +6,13 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir C `mun_lander_return` awaits its first flight. Check transfer
+  separation at the Mun, touchdown fuel against the 1,100 m/s relaunch
+  minimum and distinct titles in the ScienceBox. On return verify each
+  52–53 km pass, apoapsis repair, engine heating, separation clearance at
+  42 km and capsule stability through parachute deployment. No breakup or
+  thermal prediction is available from the source fixtures.
+
 - Espoir-Moho-Probe-B1 at UT 6071269.2. Boot 005 rejected the unflown
   1592.3 m/s XING node at UT 6077392.9. Boot 003 had predicted Moho Pe
   7486.7 km. Bounded vector repair now permits the expected solar transit.

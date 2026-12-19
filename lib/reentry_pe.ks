@@ -28,7 +28,8 @@ GLOBAL FUNCTION reentryPeRecover {
     PARAMETER peLow.
     PARAMETER peHigh.
     PARAMETER allowLegacy IS FALSE.
-    IF ABORT OR stateGet("phase","") <> "AEROBRAKE"
+    IF ABORT OR (stateGet("phase","") <> "AEROBRAKE"
+            AND (stateGet("phase","") <> "SAMPLE_ENTRY" OR allowLegacy))
             OR NOT maneuverBurnInterrupted()
             OR stateGet("burn_body","") <> SHIP:BODY:NAME
             OR stateGet("burn_abort_reason","") <> "residual-outside-tolerance"
