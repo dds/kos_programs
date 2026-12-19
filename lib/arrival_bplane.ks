@@ -363,6 +363,7 @@ LOCAL FUNCTION _bplaneNewtonStep {
     PARAMETER wantLan.
     PARAMETER qT.
     PARAMETER qR.
+    PARAMETER fixedAim IS 0.
     LOCAL pro IS nd:PROGRADE.
     LOCAL rad IS nd:RADIALOUT.
     LOCAL normalDv IS nd:NORMAL.
@@ -376,7 +377,10 @@ LOCAL FUNCTION _bplaneNewtonStep {
             WAIT 0.02.
             LOCAL sample IS measureArrival(nd,targetBody).
             IF sample <> 0 {
-                LOCAL desired IS targetBplaneVector(targetBody,sample,wantPe,wantInc,wantLan,TRUE).
+                LOCAL desired IS fixedAim.
+                IF desired = 0 {
+                    SET desired TO targetBplaneVector(targetBody,sample,wantPe,wantInc,wantLan,TRUE).
+                }
                 SET slopeT TO ((sample["bt"]-desired["bt"])-qT)/probe.
                 SET slopeR TO ((sample["br"]-desired["br"])-qR)/probe.
             }
@@ -753,6 +757,10 @@ GLOBAL FUNCTION bplaneCorrectionAllowed {
             AND nd:TIME-burnSeconds/2-TIME:SECONDS >= BPLANE_EXISTING_NODE_MIN_ETA
             AND planned["entryUt"]-nd:TIME-burnSeconds/2 > SOI_BUFFER_TIME) {
         _bplaneHoldCorrection("insufficient-pre-soi-burn-lead",missionOwned). RETURN FALSE.
+    }
+    IF checkCorridor AND BPLANE_ARRIVAL_MODE = "FLYBY" AND BPLANE_PE_ONLY <> 0
+            AND NOT (ABS(planned["patch"]:PERIAPSIS-CAPTURE_PE) <= BPLANE_PE_TOL) {
+        _bplaneHoldCorrection("flyby-periapsis-changed",missionOwned). RETURN FALSE.
     }
     IF BPLANE_REQUIRE_PLANE <> 0 AND checkCorridor {
         LOCAL patch IS planned["patch"].
@@ -1417,9 +1425,65 @@ LOCAL FUNCTION _bplaneCreateCorrectionNode {
     RETURN nd.
 }
 
-// A single Pe constraint needs a scalar solve, not the plane solver's
-// two B-vector constraints. Differentiate KSP's actual patch elements;
-// a minimum-length step may use any axis when no arrival plane is requested.
+// A Pe gradient can zigzag on long arcs when timing and lateral miss have
+// very different sensitivities. Aim along the current B direction, frozen
+// only while probing this step. Recomputing that direction at each probe
+// would erase lateral sensitivity. No orbit plane is required or imposed.
+LOCAL FUNCTION _bplaneFlybyStep {
+    PARAMETER nd.
+    PARAMETER targetBody.
+    PARAMETER wantPe.
+    LOCAL meas IS measureArrival(nd,targetBody).
+    IF meas = 0 { RETURN LIST(). }
+    LOCAL rp IS targetBody:RADIUS + wantPe.
+    LOCAL ratio IS SQRT(rp^2 + 2*targetBody:MU*rp/meas["vinf2"]) / meas["bMag"].
+    LOCAL aim IS LEXICON("bt",ratio*meas["bt"],"br",ratio*meas["br"]).
+    RETURN _bplaneNewtonStep(nd,targetBody,wantPe,-1,-1,
+        meas["bt"]-aim["bt"],meas["br"]-aim["br"],aim).
+}
+
+// Scalar fallback also works with native patch elements alone.
+LOCAL FUNCTION _bplanePeStep {
+    PARAMETER nd.
+    PARAMETER targetBody.
+    PARAMETER wantPe.
+    PARAMETER hit.
+    LOCAL peNow IS hit["patch"]:PERIAPSIS.
+    LOCAL peError IS wantPe-peNow.
+    LOCAL basePro IS nd:PROGRADE.
+    LOCAL baseRad IS nd:RADIALOUT.
+    LOCAL baseNormal IS nd:NORMAL.
+    LOCAL gradients IS LIST().
+    LOCAL probeStep IS FD_STEP.
+    IF BPLANE_ARRIVAL_MODE = "FLYBY" {
+        // On long arcs even 0.05 m/s can shift the pass by a body radius.
+        SET probeStep TO MIN(FD_STEP,MAX(0.001,(targetBody:RADIUS+wantPe)*0.05
+            /MAX(1,hit["entryUt"]-nd:TIME))).
+    }
+    FOR axis IN LIST("PROGRADE", "RADIALOUT", "NORMAL") {
+        LOCAL slope IS 0.
+        // Try both signs if the first probe loses the encounter.
+        FOR probe IN LIST(probeStep, -probeStep) {
+            _bplaneNodeAxisSet(nd, axis, _bplaneNodeAxisGet(nd, axis) + probe).
+            WAIT 0.1.
+            LOCAL sample IS findArrivalPatch(nd, targetBody).
+            IF sample <> 0 {
+                SET slope TO (sample["patch"]:PERIAPSIS - peNow) / probe.
+            }
+            SET nd:PROGRADE TO basePro.
+            SET nd:RADIALOUT TO baseRad.
+            SET nd:NORMAL TO baseNormal.
+            WAIT 0.1.
+            IF sample <> 0 { BREAK. }
+        }
+        gradients:ADD(slope).
+    }
+    LOCAL grad2 IS gradients[0]^2 + gradients[1]^2 + gradients[2]^2.
+    IF NOT (grad2 >= 0.000001) { RETURN LIST(). }
+    RETURN LIST(peError * gradients[0] / grad2, peError * gradients[1] / grad2,
+        peError * gradients[2] / grad2).
+}
+
 LOCAL FUNCTION _bplanePlanPeOnly {
     PARAMETER targetBody.
     PARAMETER wantPe.
@@ -1433,7 +1497,7 @@ LOCAL FUNCTION _bplanePlanPeOnly {
     LOCAL nd IS _bplaneCreateCorrectionNode(targetBody,missionOwned,dvCap).
     IF nd = 0 { RETURN 0. }
     WAIT 0.1.
-    // Keep the acquisition impulse on the same node for the scalar solve.
+    // Keep the acquisition impulse on the same node for Pe refinement.
     // Only a verified Pe solution can reach the common execution gate.
     IF acquire AND NOT _acquireEncounter(nd,targetBody,dvCap,TRUE) {
         _bplaneHoldCorrection("flyby-acquisition-failed",missionOwned). RETURN 0.
@@ -1443,11 +1507,15 @@ LOCAL FUNCTION _bplanePlanPeOnly {
         + " cap=" + dvCap + " toleranceKm=" + (BPLANE_PE_TOL / 1000)).
     // Plan inside the acceptance corridor, leaving room for execution error.
     LOCAL solveTol IS MIN(500, BPLANE_PE_TOL * 0.25).
+    LOCAL tryVector IS BPLANE_ARRIVAL_MODE = "FLYBY".
+    LOCAL stopReason IS "iteration-limit".
     UNTIL iteration >= 16 {
-        IF ABORT OR TIME:SECONDS+BPLANE_EXISTING_NODE_MIN_ETA >= nd:TIME { BREAK. }
+        IF ABORT OR TIME:SECONDS+BPLANE_EXISTING_NODE_MIN_ETA >= nd:TIME {
+            SET stopReason TO "abort-or-deadline". BREAK.
+        }
         SET iteration TO iteration + 1.
         LOCAL hit IS findArrivalPatch(nd, targetBody).
-        IF hit = 0 { BREAK. }
+        IF hit = 0 { SET stopReason TO "patch-lost". BREAK. }
         LOCAL peNow IS hit["patch"]:PERIAPSIS.
         LOCAL peError IS wantPe - peNow.
         IF ABS(peError) <= solveTol {
@@ -1460,36 +1528,16 @@ LOCAL FUNCTION _bplanePlanPeOnly {
         LOCAL basePro IS nd:PROGRADE.
         LOCAL baseRad IS nd:RADIALOUT.
         LOCAL baseNormal IS nd:NORMAL.
-        LOCAL gradients IS LIST().
-        LOCAL probeStep IS FD_STEP.
-        IF BPLANE_ARRIVAL_MODE = "FLYBY" {
-            // On long arcs even 0.05 m/s can shift the pass by a body radius.
-            SET probeStep TO MIN(FD_STEP,MAX(0.001,(targetBody:RADIUS+wantPe)*0.05
-                /MAX(1,hit["entryUt"]-nd:TIME))).
+        LOCAL delta IS LIST().
+        IF tryVector { SET delta TO _bplaneFlybyStep(nd,targetBody,wantPe). }
+        LOCAL vectorStep IS delta:LENGTH = 3.
+        IF NOT vectorStep {
+            SET delta TO _bplanePeStep(nd,targetBody,wantPe,hit).
+            IF delta:LENGTH = 0 { SET stopReason TO "no-gradient". BREAK. }
         }
-        FOR axis IN LIST("PROGRADE", "RADIALOUT", "NORMAL") {
-            LOCAL slope IS 0.
-            // Try both signs if the first probe loses the encounter.
-            FOR probe IN LIST(probeStep, -probeStep) {
-                _bplaneNodeAxisSet(nd, axis, _bplaneNodeAxisGet(nd, axis) + probe).
-                WAIT 0.1.
-                LOCAL sample IS findArrivalPatch(nd, targetBody).
-                IF sample <> 0 {
-                    SET slope TO (sample["patch"]:PERIAPSIS - peNow) / probe.
-                }
-                SET nd:PROGRADE TO basePro.
-                SET nd:RADIALOUT TO baseRad.
-                SET nd:NORMAL TO baseNormal.
-                WAIT 0.1.
-                IF sample <> 0 { BREAK. }
-            }
-            gradients:ADD(slope).
-        }
-        LOCAL grad2 IS gradients[0]^2 + gradients[1]^2 + gradients[2]^2.
-        IF grad2 < 0.000001 { BREAK. }
-        LOCAL stepPro IS peError * gradients[0] / grad2.
-        LOCAL stepRad IS peError * gradients[1] / grad2.
-        LOCAL stepNormal IS peError * gradients[2] / grad2.
+        LOCAL stepPro IS delta[0].
+        LOCAL stepRad IS delta[1].
+        LOCAL stepNormal IS delta[2].
         LOCAL stepSize IS SQRT(stepPro^2 + stepRad^2 + stepNormal^2).
         LOCAL scale IS MIN(1, dvCap / MAX(0.000001, stepSize)).
         LOCAL improved IS FALSE.
@@ -1522,7 +1570,13 @@ LOCAL FUNCTION _bplanePlanPeOnly {
             SET nd:RADIALOUT TO baseRad.
             SET nd:NORMAL TO baseNormal.
             WAIT 0.1.
-            BREAK.
+            IF NOT vectorStep { SET stopReason TO "no-improvement". BREAK. }
+            SET tryVector TO FALSE.
+        }
+        IF BPLANE_ARRIVAL_MODE = "FLYBY" {
+            mLog("STATS bplane flyby-step iteration=" + iteration + " vector=" + vectorStep
+                + " fromPeKm=" + ROUND(peNow/1000,3) + " improved=" + improved
+                + " dv=" + ROUND(nd:DELTAV:MAG,4)).
         }
     }
     LOCAL finalHit IS findArrivalPatch(nd, targetBody).
@@ -1537,7 +1591,8 @@ LOCAL FUNCTION _bplanePlanPeOnly {
         }
         mLog("STATS bplane pe-only converged=False PeKm="
             + ROUND(finalHit["patch"]:PERIAPSIS / 1000, 3)
-            + " dv=" + ROUND(nd:DELTAV:MAG, 3) + " cap=" + dvCap).
+            + " dv=" + ROUND(nd:DELTAV:MAG, 3) + " cap=" + dvCap
+            + " iterations=" + iteration + " stop=" + stopReason).
     }
     _bplaneHoldCorrection("pe-recovery-not-converged-within-budget").
     RETURN 0.

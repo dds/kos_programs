@@ -1398,6 +1398,15 @@ solar orbit and tries to restore the encounter and target 25 km in one
 correction. Failure to validate the correction holds the mission.
 Never repeat a flown departure with `transferretry`.
 
+If BPLANE holds in solar orbit with `pe-recovery-not-converged-within-budget`,
+check the planned dV against the cap before changing the budget. The solver
+can also run out of iterations. For a flyby without a required plane it
+steers both components of the miss and checks the predicted Pe after each
+step. Look for `STATS bplane flyby-step`. With no manual node or interrupted
+burn, use `REBOOT.` with a link to load updated guidance and retry automatically.
+This can execute the correction. The Moho profile requires 23–27 km at
+correction admission and schedules a later refinement after departure.
+
 The flyby skips capture entirely. Use a Kerbin-range antenna and stay with the
 active probe at 1× through the close pass. The science alarm is scheduled
 30 seconds before [Moho's 80 km low-space boundary](https://ksp-planet-data.netlify.app/).

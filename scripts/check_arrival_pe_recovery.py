@@ -47,6 +47,7 @@ def solve(response, cap, tolerance=2000, public=False):
                _bplaneHoldCorrection=holds.append)
     env['MIN_EXEC_DV']=.3
     install(env);torch_hardware(env)
+    env['_bplanePeStep']=lambda *args:ks.call('_bplanePeStep',env,*args)
     env['_bplaneCreateCorrectionNode']=lambda *args:ks.call('_bplaneCreateCorrectionNode',env,*args)
     if public:
         env.update(MIN_EXEC_DV=float(re.search(r'LOCAL MIN_EXEC_DV\s+IS ([0-9.]+)\.', SOURCE)[1]),
@@ -63,39 +64,124 @@ def solve(response, cap, tolerance=2000, public=False):
     return result, nodes, holds
 
 
+def flyby_env(sun,nodes,holds,encounter,measure,closest,fault="none"):
+    env=dict(NODE=Node,TIME=NS(SECONDS=1000),SHIP=NS(BODY=sun,
+             ORBIT=NS(ECCENTRICITY=.4,HASNEXTPATCH=fault=='intervening')),
+             BPLANE_ARRIVAL_MODE='ORBIT' if fault=='orbit' else 'FLYBY',
+             BPLANE_EXISTING_NODE_MIN_ETA=30,BPLANE_PE_TOL=2000,FD_STEP=.05,
+             ACQUIRE_INITIAL_STEP=2,ACQUIRE_STEP_GROWTH=1.2,ACQUIRE_MIN_STEP=.05,
+             fixtureIterations=range(150),ABORT=False,WARP=0,BPLANE_LEAD=300,
+             LIST=lambda *xs:KList(xs),LEXICON=lambda *xs:dict(zip(xs[::2],xs[1::2])),
+             SQRT=math.sqrt,ROUND=round,MIN_EXEC_DV=.3,fixture_wait=lambda _:None,
+             fixture_add=nodes.append,_findClosestApproach=closest,
+             findArrivalPatch=encounter,measureArrival=measure,NEWTON_DAMP=.7,
+             _bplaneHoldCorrection=lambda reason,*_:holds.append(reason))
+    install(env);torch_hardware(env)
+    for name in ('_acquireEncounter','_bplaneAcquireAxis','_bplaneNodeAxisGet',
+                 '_bplaneNodeAxisSet','_bplaneCreateCorrectionNode','_bplanePeStep',
+                 '_bplaneFlybyStep','_bplaneNewtonStep'):
+        env[name]=lambda *args,name=name:ks.call(name,env,*args)
+    return env
+
+
+def check_b2_flyby():
+    # B2 saved solar elements and the logged approach epoch. Model the
+    # encounter locally with two-body propagation and an inbound SOI switch.
+    # KSP's encounter search, finite burn and steering are not simulated.
+    import check_survey_orbit as orbit
+    from math import sin, cos, radians
+    sun=NS(NAME='Sun',MU=1.1723328e18)
+    moho=NS(NAME='Moho',BODY=sun,RADIUS=250000,MU=1.6860938e11,SOIRADIUS=9646663,
+            ORBIT=NS(PERIOD=2215754))
+    def state(a,e,inc,lan,arg,mean,epoch,ut):
+        def axis(w):
+            x,y,z=map(radians,(lan,inc,w))
+            return (cos(x)*cos(z)-sin(x)*sin(z)*cos(y),
+                    sin(x)*cos(z)+cos(x)*sin(z)*cos(y),sin(y)*sin(z))
+        return orbit.propagate(sun.MU,a,e,mean,epoch,axis(arg),axis(arg+90),ut)
+    epoch=6107041.7989764456
+    pv=state(9947597745.9525776,.38439350192538807,.14982422306117057,
+             237.24789192971286,348.43864884061207,3.6001313738030354,epoch,epoch)
+    flown=orbit.Orbit(sun,*pv,epoch)
+    def relative(nd,t):
+        r,v=(nd.ORBIT if nd else flown).state(t)
+        p,w=state(5263138304,.2,7,70,15,3.14,0,t)
+        return orbit.add(r,orbit.mul(p,-1)),orbit.add(v,orbit.mul(w,-1))
+    def closest(nd):
+        t=8724742
+        for _ in range(6):
+            r,v=relative(nd,t)
+            t-=orbit.dot(r,v)/orbit.dot(v,v)
+        return dict(time=t,distance=orbit.norm(r))
+    def encounter(nd,_):
+        ca=closest(nd)
+        if ca['distance']>=moho.SOIRADIUS:return 0
+        t=ca['time']
+        for _ in range(8):
+            r,v=relative(nd,t)
+            tau=orbit.dot(r,v)/orbit.dot(v,v)
+            t-=tau+math.sqrt(max(0,tau**2+(moho.SOIRADIUS**2-orbit.dot(r,r))/orbit.dot(v,v)))
+        assert abs(orbit.norm(r)-moho.SOIRADIUS)<1 and orbit.dot(r,v)<0
+        h=orbit.cross(r,v)
+        vinf2=orbit.dot(v,v)-2*moho.MU/orbit.norm(r)
+        b=orbit.norm(h)/math.sqrt(vinf2)
+        scale=moho.MU/vinf2
+        pe=math.hypot(scale,b)-scale-moho.RADIUS
+        # Resolve the incoming impact parameter in a transverse basis.
+        ev=orbit.add(orbit.mul(orbit.cross(v,h),1/moho.MU),orbit.mul(orbit.unit(r),-1))
+        u=orbit.mul(ev,1/orbit.dot(ev,ev))
+        direction=orbit.add(u,orbit.mul(orbit.unit(orbit.cross(h,ev)),math.sqrt(1-orbit.dot(u,u))))
+        bvec=orbit.mul(orbit.unit(orbit.cross(direction,h)),b)
+        axis=orbit.unit(orbit.cross(direction,(0,0,1)))
+        return dict(bt=orbit.dot(bvec,axis),br=orbit.dot(bvec,orbit.cross(direction,axis)),
+                    bMag=b,vinf2=vinf2,patch=NS(PERIAPSIS=pe),entryUt=t)
+
+    assert abs(closest(0)['distance']-13741100)<100
+    for scalar,cap in ((True,150),(False,150),(False,8)):
+        nodes,holds=[],[]
+        env=flyby_env(sun,nodes,holds,encounter,encounter,lambda *_:closest(nodes[0]))
+        env['TIME'].SECONDS=6107035.41897659
+        env['SHIP'].ORBIT=flown
+        env['NODE']=lambda *args:orbit.Node(env,*args)
+        if scalar:env['_bplaneFlybyStep']=lambda *_:KList()
+        result=ks.call('_bplanePlanPeOnly',env,moho,25000,cap,True)
+        assert len(nodes)==1 and nodes[0].DELTAV.MAG<=cap+.001
+        pe=encounter(nodes[0],moho)['patch'].PERIAPSIS
+        if scalar or cap==8:
+            assert result==0 and holds==['pe-recovery-not-converged-within-budget']
+            if scalar:assert pe>2e6
+        else:
+            assert result is nodes[0] and not holds and 11<result.DELTAV.MAG<13
+            assert abs(pe-25000)<=500
+    print('PASS: B2 solar orbit reproduces 13741km miss, vector step recovers 25km flyby, 8m/s cap holds')
+
+
 def check_flyby_acquisition():
     # A pass beyond one Moho year. Synthetic local sensitivity, no KSP propagation.
-    for fault in ('none','orbit','intervening','cap','expired'):
+    for fault in ('lost-probes','orbit','intervening','cap','expired','singular','wrong-direction'):
         sun=NS(NAME='Sun')
-        target=NS(NAME='Moho',RADIUS=250000,BODY=sun,ORBIT=NS(PERIOD=2215754))
+        target=NS(NAME='Moho',RADIUS=250000,MU=1.6860938e11,BODY=sun,ORBIT=NS(PERIOD=2215754))
         nodes,holds=[],[]
         def separation(nd):
             return abs(9705300-3e6*nd.PROGRADE)
         def encounter(nd,_):
             if not nd or separation(nd)>=9646663:return 0
             return dict(patch=NS(PERIAPSIS=separation(nd)-250000),entryUt=2600000)
+        def measure(nd,body):
+            if not encounter(nd,body):return 0
+            if fault=='lost-probes' and nd.PROGRADE != 2:return 0
+            bt=separation(nd)
+            if fault=='wrong-direction':bt=1e6+3e6*nd.PROGRADE
+            br=1e6*nd.NORMAL if fault=='wrong-direction' else 0
+            return dict(bt=bt,br=br,bMag=math.hypot(bt,br),vinf2=17e6)
         def closest(_,start,end,steps):
             assert start==nodes[0].TIME and start+target.ORBIT.PERIOD<2600000<end
             if fault=='expired':env['TIME'].SECONDS=start
             return dict(time=2600000,distance=separation(nodes[0]))
         cap=.01 if fault=='cap' else 150
-        env=dict(NODE=Node,TIME=NS(SECONDS=1000),SHIP=NS(BODY=sun,
-                 ORBIT=NS(ECCENTRICITY=.4,HASNEXTPATCH=fault=='intervening')),
-                 BPLANE_ARRIVAL_MODE='ORBIT' if fault=='orbit' else 'FLYBY',
-                 BPLANE_EXISTING_NODE_MIN_ETA=30,BPLANE_PE_TOL=2000,FD_STEP=.05,
-                 ACQUIRE_INITIAL_STEP=2,ACQUIRE_STEP_GROWTH=1.2,ACQUIRE_MIN_STEP=.05,
-                 fixtureIterations=range(150),ABORT=False,WARP=0,BPLANE_LEAD=300,
-                 LIST=lambda *xs:KList(xs),LEXICON=lambda *xs:dict(zip(xs[::2],xs[1::2])),
-                 SQRT=math.sqrt,ROUND=round,MIN_EXEC_DV=.3,fixture_wait=lambda _:None,
-                 fixture_add=nodes.append,_findClosestApproach=closest,
-                 findArrivalPatch=encounter,measureArrival=encounter,
-                 _bplaneHoldCorrection=lambda reason,*_:holds.append(reason))
-        install(env);torch_hardware(env)
-        for name in ('_acquireEncounter','_bplaneAcquireAxis','_bplaneNodeAxisGet',
-                     '_bplaneNodeAxisSet','_bplaneCreateCorrectionNode'):
-            env[name]=lambda *args,name=name:ks.call(name,env,*args)
+        env=flyby_env(sun,nodes,holds,encounter,measure,closest,fault)
         result=ks.call('_bplanePlanPeOnly',env,target,25000,cap,True)
-        if fault=='none':
+        if fault in ('lost-probes','singular','wrong-direction'):
             assert nodes==[result] and not holds and 3<result.DELTAV.MAG<4
             assert abs(encounter(result,target)['patch'].PERIAPSIS-25000)<500
         elif fault in ('orbit','intervening'):
@@ -289,6 +375,7 @@ def check_operator_flow():
 
 if __name__=='__main__':
     check_flyby_acquisition()
+    check_b2_flyby()
     check_solver()
     check_shared_minimum()
     check_midcourse_deferral()

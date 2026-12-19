@@ -1,6 +1,6 @@
 # Flight automation work
 
-Updated 2026-12-18. Keep this list current as scope changes. A source check
+Updated 2026-12-19. Keep this list current as scope changes. A source check
 passing is not native flight validation. Preserve mission safeguards and
 record remaining uncertainty before closing a task.
 
@@ -12,12 +12,13 @@ record remaining uncertainty before closing a task.
   NEXT check initialPeKm, corrected Pe, burn wait and actual encounter in
   flight. The older rejection log omitted the patch and Pe details.
 
-- Espoir-Moho-Probe-B2 at UT 6069008. XING stopped with 0.05639 m/s
-  remaining. Its estimated closest approach was 9705.3 km against a
-  9646.7 km SOI. Linked reboot during escape can hand an owned tiny tail
-  to BPLANE. Source tests cover recovery and a synthetic long-arc flyby.
-  NEXT verify the Kerbin exit alarm, actual Moho patch, correction cost
-  and resulting 25 km pass. Solar return still searches direct routes only.
+- Espoir-Moho-Probe-B2, boots 006–007. The XING tail handoff and Sun
+  alarm worked. At UT 6107035 the actual path missed Moho. The solver
+  acquired a trial encounter but stopped at Pe 2310.757 km for 9.662 m/s.
+  A source test using the saved solar elements reproduces the 13741 km
+  initial miss. The revised flyby solver reaches about 25.18 km for
+  12.01 m/s in that model. NEXT verify the live correction, achieved Pe
+  and midpoint refinement. Solar return still searches direct routes only.
 
 - Espoir-Moho-Probe-A, UT 6062886.5. A circular phase estimate deferred
   launch by 2696054 s even though the saved transfer alarm was UT 6067318.88.

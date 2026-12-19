@@ -45,7 +45,7 @@ def fixture(entry=1866063.7):
                BPLANE_LEAD=300,SOI_BUFFER_TIME=120,BPLANE_EXISTING_NODE_MIN_ETA=30,
                ALLOW_GRAVITY_ASSIST=0,_bplaneAllowGravityAssist=lambda:False,
                FD_STEP=.05,ROUND=round,BPLANE_PE_TOL=2000)
-    for name in ('findArrivalPatch','_bplaneCreateCorrectionNode','_bplaneNodeAxisGet','_bplaneNodeAxisSet'):
+    for name in ('findArrivalPatch','_bplaneCreateCorrectionNode','_bplanePeStep','_bplaneNodeAxisGet','_bplaneNodeAxisSet'):
         env[name]=lambda *args,name=name:ks.call(name,env,*args)
     env['measureArrival']=lambda node,target:env['findArrivalPatch'](node,target)
     return env,moon,nodes,holds,entry
@@ -111,13 +111,16 @@ def check_warp_settles_before_epoch_read():
 
 
 def check_postsolve_timing_gate():
-    for fault in ('none','planning-age','entry-retimed'):
+    for fault in ('none','planning-age','entry-retimed','flyby-drift','flyby-boundary'):
         env,moon,_,holds,entry=fixture()
         node=env['_bplaneCreateCorrectionNode'](moon,True)
         original=dict(entryUt=entry,patch=NS(PERIAPSIS=15000,INCLINATION=90,LAN=0))
         planned=dict(original)
         if fault=='planning-age':env['TIME'].SECONDS=node.TIME-29
         if fault=='entry-retimed':planned['entryUt']=node.TIME+119
+        if fault.startswith('flyby'):
+            env.update(BPLANE_ARRIVAL_MODE='FLYBY',BPLANE_PE_ONLY=1,BPLANE_REQUIRE_PLANE=0,CAPTURE_PE=15000)
+            planned['patch'].PERIAPSIS=17001 if fault=='flyby-drift' else 17000
         env.update(nd=node,targetBody=moon,phaseCap=100,checkCorridor=True,missionOwned=False,
                    _bplaneTrimCap=lambda *_:100,_bplaneTrimSpent=lambda _:0,
                    _bplaneElementPlaneError=lambda *_:0,_bplaneWantInc=lambda:90,
@@ -126,8 +129,10 @@ def check_postsolve_timing_gate():
                    findArrivalPatch=lambda nd,_:planned if nd else original)
         guard=function_body(SOURCE,'bplaneCorrectionAllowed').replace(
             'PARAMETER nd, targetBody, phaseCap.','PARAMETER nd. PARAMETER targetBody. PARAMETER phaseCap.')
-        assert run(guard,env)==(fault=='none')
-        assert holds==([] if fault=='none' else ['insufficient-pre-soi-burn-lead'])
+        ok=fault in ('none','flyby-boundary')
+        assert run(guard,env)==ok
+        reason='flyby-periapsis-changed' if fault=='flyby-drift' else 'insufficient-pre-soi-burn-lead'
+        assert holds==([] if ok else [reason])
     print('PASS: final admission rechecks remaining node lead and solved SOI timing; slow planning or a retimed encounter cannot bypass the timing buffer')
 
 
