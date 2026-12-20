@@ -7,6 +7,10 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
+- [ ] **Mun C1.3** — Confirm XING replans from parking orbit after the
+  unflown attempt at UT 6495450. Abort was already active during coast.
+  On a test save verify a pre-ignition Abort preserves the node, cancels
+  the burn alarm and leaves the departure unflown.
 - [ ] **Moho B2** — Check the live encounter at the flyby review, four
   Kerbin days (86,400 s) before SOI entry. Check the actual alarm against
   the current patch. Earlier estimate was UT 8637371. Compare the unchanged
@@ -14,7 +18,9 @@ original investigations, completed changes and superseded plans. Use the
   solar orbit, Pe, total cost through Kerbin capture, science and capsule status.
   Boot 008 restored a flyby at 82.271 km Pe for 11.906 m/s. A saved-orbit
   estimate of 838 m/s for a direct return excludes the 60 m/s reserve and
-  still needs confirmation in KSP.
+  still needs confirmation in KSP. After Moho exit decline the direct
+  plan and run `RUNPATH("0:/cmd/evecheck.ks").` before authorizing return.
+  Save the native patch trace and verify the temporary node is gone.
 - [ ] **Duna fleet** — On one linked, stopped probe before heliocentric
   REFINE_BPLANE, run `RUNPATH("0:/cmd/assistmcc.ks",1).` then `REBOOT.`
   Review the archived assistmcc diagnostic and confirm that the existing
@@ -27,18 +33,14 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Development priorities
 
-1. **Moho → Eve → Kerbin.** Search the outgoing trajectory even when no
-   direct return can be priced. Refine encounter times and compare incoming
-   and outgoing speeds relative to Eve, required turn and safe flyby Pe.
-   Prove the Sun → Eve → Sun → Kerbin patches in KSP using a temporary
-   maneuver. Include corrections, any powered turn, capture and reserve.
-   Archive the comparison before adding an operator-approved route, alarms,
-   Eve targeting and post-flyby verification.
-2. **Ike → Duna capture.** Use the Duna arrival geometry and Ike's motion
-   to seed the midpoint search. Validate actual Ike clearance and final
-   Duna polar capture cost against direct capture. Reuse ASSIST_COAST
-   for an approved route once the preview works. Keep Duna → Ike capture
-   as a separate case. Leave departure dates unchanged.
+1. **Moho → Eve → Kerbin.** Use the first live evecheck to refine the
+   flyby aim direction and home encounter. Compare actual capture and
+   correction costs with direct return before adding operator approval,
+   alarms and post-flyby verification. Keep unpowered turn checks in place.
+2. **Ike → Duna capture.** Check measured miss and guided midpoint trials
+   in KSP. Require safe Ike clearance and a cheaper Duna polar capture
+   before adding operator approval and ASSIST_COAST handoff. Keep Duna
+   → Ike capture separate and leave departure dates unchanged.
 3. **Ascent and return.** Compare direct departure with parking insertion
    using measured stage thrust, burn timing and fuel. Preserve return and
    entry reserves. Check manual-warp midpoint health during waitForSOI.

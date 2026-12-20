@@ -74,6 +74,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/arrival.ks", "plan").` | Preview an arrival correction and hold for review; does not burn or advance the mission |
 | `RUNPATH("0:/cmd/arrival.ks", "status").` | Show actual arrival Pe, capture fuel estimate, correction spending and interrupted-burn reason without flying |
 | `RUNPATH("0:/cmd/assistsearch.ks").` | Manually search for a missing assist encounter around the existing node using the selected Espoir profile; restores the node and archives the candidate/diagnostics, never burns |
+| `RUNPATH("0:/cmd/evecheck.ks").` | Compare direct and Eve-assisted Kerbin returns after Moho exit at an unapproved SOLAR_RETURN hold. Uses temporary nodes only |
 | `RUNPATH("0:/cmd/bplanecheck.ks").` | Read-only archived arrival snapshot: native patch elements/state vectors, B-plane consistency and last executor report; run at1x with idle controls |
 | `RUNPATH("0:/cmd/flybyscience.ks",1).` | Enable optional science on configured flybys at the next reboot; `0` disables it. Adds no maneuver allowance |
 | `RUNPATH("0:/cmd/airtest.ks").` | Airplane assist shakeout card (see [Aircraft](#aircraft)) |
@@ -900,6 +901,13 @@ ordinary mission resume/reboot still keeps the hold, and the command does
 not clear ABORT. A long interruption can make the original trajectory
 inaccurate, so this command is an operator decision, not an automatic retry.
 
+An active Abort action group during the burn wait stops the countdown and
+retains the node. The checkpoint log shows when the executor detected Abort.
+Neither the log nor the saved action group identifies who activated it.
+Check `RUNPATH("0:/cmd/burnreport.ks").` and the actual trajectory before
+clearing Abort with `SET ABORT TO FALSE.` A resumed burn keeps its earlier
+flight history even if this ignition never starts.
+
 If ignition never produced thrust and the node has been deleted, use
 `RUNPATH("0:/cmd/transferretry.ks").` then `REBOOT.` to clear the saved
 departure-attempt markers and plan a new window. This explicit reset requires
@@ -1511,6 +1519,10 @@ refreshes the profile and libraries. Keep an active burn running to completion.
   The lowest-cost route can take longer. Look for `STATS flyby-return
   selected` and its estimated Kerbin arrival `homeUt`. The normal B-plane
   checks and burn executor still apply. Eve estimates are advisory only.
+  Each direction gets up to 25 seconds of extra search time for Eve, even
+  when the direct estimate fails. The comparison reserves the final minute
+  for direct targeting. A candidate needs a speed mismatch of at most 1 m/s
+  and enough room for the turn above Eve's atmosphere plus 10 km.
   An inconclusive comparison falls back to normal altitude refinement.
 - If the search is interrupted, inspect the retained node. To discard
   **all** existing nodes and replan from the live orbit in `REFINE_BPLANE`,
@@ -1520,6 +1532,15 @@ refreshes the profile and libraries. Keep an active burn running to completion.
   direct transfer to Kerbin. The cost includes powered capture and 60 m/s
   for corrections and entry. No affordable verified encounter means a hold
   with the science stage still attached.
+- To check Eve on the actual outgoing orbit, decline approval and run
+  `RUNPATH("0:/cmd/evecheck.ks").` at the stopped prompt. Keep the probe
+  active, linked and idle at 1× with no node. Allow up to five minutes.
+  For an affordable match the command tries up to five temporary departures
+  and checks for Sun → Eve → Sun → Kerbin with a 95–105 km Kerbin Pe.
+  Inspect `native`, `affordable` and the capture margin in
+  `0:/logs/archive/_diagnostics/evecheck_*.log`. A missing patch or failed
+  search is inconclusive. The command never approves a route, separates
+  hardware or burns. Reboot to resume normal direct planning.
 - Press **R** within 120 seconds at the approval prompt to authorize the
   return including both releases. Any other key or timeout holds. Reboot
   to search again after declining. The approved departure survives a
@@ -2333,6 +2354,12 @@ the ordinary fresh admission and burn. If no correction is needed, it creates
 and removes a temporary zero-delta-v node. Even a successful assist candidate
 stays in the report; the normal direct mission continues. No additional burn,
 science detour allowance, alarm or automatic warp is introduced.
+
+For an Ike flyby before Duna capture, the midpoint preview measures how
+small changes to the maneuver move the closest approach relative to Ike.
+It uses up to 15 of the existing probes to aim for an encounter and refine
+the resulting Duna periapsis and inclination. Compare `initialMissSoi`,
+`initialClosestUt` and `guidedTrials` with the final patch trace and cost.
 
 The same search limits apply: 50 m/s radius, 64 node probes, 1,536 position
 samples, 20 game seconds and 30 wall seconds. Reports go directly to

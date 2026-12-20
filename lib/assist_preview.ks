@@ -165,6 +165,10 @@ GLOBAL FUNCTION assistPreviewResult {
             + " positions=" + result["POSITIONS"] + " stop=" + result["STOP"]
             + " cancelled=" + result["CANCELLED"] + " tiers=" + configLiteral(result["TIERS"])
             + " bestTier=" + result["BEST_TIER"]).
+        IF result:HASKEY("NEAR_UT") {
+            diagnosticArchiveLine(reportState,"STATS assist-search initialClosestUt=" + result["NEAR_UT"]
+                + " initialMissSoi=" + result["INITIAL_SOI"] + " guidedTrials=" + result["GUIDED"]).
+        }
         IF result["BEST_TIER"] >= 0 {
             diagnosticArchiveLine(reportState,"STATS assist-search progress loss=" + result["BEST_LOSS"]
                 + " offsets=" + configLiteral(result["BEST_OFFSETS"])).

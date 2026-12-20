@@ -89,7 +89,7 @@ def fixture(entry=False,departure=False):
         # Smooth near-miss distance BEFORE the synthetic native moon patch
         # exists; crossing the toy SOI creates the encounter/exit patches.
         return Vec(((10-nd.RADIALOUT)*400000,nd.NORMAL*300000,(epoch-14000)*10))
-    env.update(fixture_wait=wait,POSITIONAT=position)
+    env.update(fixture_wait=wait,POSITIONAT=position,VDOT=lambda a,b:float(a@b),V=lambda *v:Vec(v))
     for name in re.findall(r'(?:LOCAL|GLOBAL) FUNCTION (\w+)',SOURCE):
         env[name]=lambda *args,name=name:call(name,env,*args)
     env['NATIVE_PROBE']=NS(CALL=env['assistSearchNativeProbe'])
@@ -129,6 +129,45 @@ def check_acquisition_and_restore():
         evidence=env['assistEvaluate'](nd,route,env['assistRouteBodies'](route),0,'',env['SHIP'].BODY.NAME)
         assert evidence['OK'] and evidence['COST']+limits['RESERVE_DV']<=env['SHIP'].DELTAV.VACUUM
     print('PASS: no encounter -> smooth closest approach -> wrong post-moon Pe -> full native-goal candidate; fixed epoch/vector cap, total-cost savings, budgets and original-node restoration hold in Sun and Kerbin-departure contexts')
+
+
+def check_guided_polar_acquisition():
+    # A narrow encounter between the coarse grid points, 18.85 SOI radii
+    # away at baseline. The closest epoch moves as the trial changes.
+    env,nd,route,limits,direct,state,_,_,trace=fixture()
+    ike,duna=env['assistRouteBodies'](route)
+    route[-1].update(MIN_PE=68000,MAX_PE=70000,AP=90000,INC=90,INC_TOL=.2)
+    clock=env['TIME']
+    def patch(body,pe,epoch,ecc,next_patch=None,exit_ut=0,inc=0):
+        return NS(BODY=body,PERIAPSIS=pe,ECCENTRICITY=ecc,INCLINATION=inc,
+                  ETA=EventEta(clock,epoch),HASNEXTPATCH=next_patch is not None,
+                  NEXTPATCH=next_patch,NEXTPATCHETA=exit_ut-clock.SECONDS)
+    def miss():
+        return 18.85-3*nd.RADIALOUT+nd.NORMAL, nd.RADIALOUT+2*nd.NORMAL
+    def orbit(_):
+        x,y=miss()
+        final=patch(duna,69000+(x-.2)*50000,18000,1.005,inc=90+10*(y-.12))
+        moon=patch(ike,31000,13000,1.6,final,14000)
+        met=math.hypot(x,y)<1
+        transit=patch(duna,69000,16000,1.5,moon if met else patch(env['SHIP'].BODY,1e9,30000,.1),
+                      12000 if met else 20000,90)
+        return patch(env['SHIP'].BODY,1e10,9000,.1,transit,10000)
+    type(nd).ORBIT=property(orbit)
+    def position(obj,epoch):
+        if obj is ike:return Vec((0,0,0))
+        return Vec((*miss(),(epoch-14000-nd.NORMAL*30)/8000))*ike.SOIRADIUS
+    env['POSITIONAT']=position
+    limits.update(CHANGE_DV=50,TRIALS=14)
+    result=search(env,nd,route,limits,direct)
+    assert result['OK'] and result['RESTORED'] and result['GUIDED']>=3,result
+    assert result['TRIALS']<=14 and abs(result['INITIAL_SOI']-18.85)<.001
+    assert abs(result['NEAR_UT']-14000)<100
+    assert (nd.RADIALOUT,nd.NORMAL,nd.PROGRADE)==(0,0,900)
+    assert all(math.hypot(x,y,z-900)<=50 for x,y,z in trace)
+    state['phase']='XING'
+    blind=search(env,nd,route,limits,direct)
+    assert not blind['OK'] and blind['GUIDED']==0 and blind['RESTORED']
+    print('PASS: measured moon miss and Pe/plane response find a synthetic polar capture from 18.85 SOI radii in 14 probes')
 
 
 def check_context_cancellation():
@@ -263,6 +302,7 @@ def check_departure_rule_and_manual_isolation():
 
 if __name__=='__main__':
     check_acquisition_and_restore()
+    check_guided_polar_acquisition()
     check_context_cancellation()
     check_cost_and_final_proof()
     check_entry_science_policy_and_limits()

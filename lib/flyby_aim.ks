@@ -67,52 +67,6 @@ LOCAL FUNCTION _aimSide {
     RETURN 0.
 }
 
-// Advisory only. A Lambert pair is not a native assisted encounter.
-// Price a velocity match after the most useful allowed unpowered turn.
-// The miss is an optimistic estimate, not an authorized powered flyby.
-LOCAL FUNCTION _aimAssistMismatch {
-    PARAMETER incoming, outgoing, mu, radius.
-    LOCAL speed IS incoming:MAG.
-    IF speed < 1 OR outgoing:MAG < 1 OR radius <= 0 OR mu <= 0 { RETURN 1e30. }
-    LOCAL maxTurn IS 2*ARCSIN(1/(1+radius*speed^2/mu)).
-    LOCAL miss IS MAX(0,VANG(incoming,outgoing)-maxTurn).
-    RETURN SQRT(MAX(0,(speed-outgoing:MAG)^2+2*speed*outgoing:MAG*(1-COS(miss)))).
-}
-
-LOCAL FUNCTION _aimAssistPreview {
-    PARAMETER ctx, assistBody, home, firstUt, lastUt.
-    LOCAL yr IS home:ORBIT:PERIOD.
-    LOCAL radius IS assistBody:RADIUS+assistBody:ATM:HEIGHT+10000.
-    LOCAL best IS 1e30.
-    LOCAL i IS 0.
-    UNTIL i > 16 {
-        IF NOT _aimValid(ctx) { RETURN. }
-        LOCAL depart IS firstUt+(lastUt-firstUt)*i/16.
-        LOCAL start IS orbitalStateVectors(SHIP,depart,SUN).
-        FOR j IN LIST(3,6,9,12) {
-            LOCAL viaUt IS depart+j*yr/24.
-            LOCAL via IS orbitalStateVectors(assistBody,viaUt,SUN).
-            LOCAL leg IS solarTransferLeg(start,via,viaUt-depart).
-            IF leg <> 0 AND leg["departure"]:MAG < best {
-                FOR k IN LIST(4,6,8,10,12,14) {
-                    LOCAL finish IS orbitalStateVectors(home,viaUt+k*yr/24,SUN).
-                    LOCAL leg2 IS solarTransferLeg(via,finish,k*yr/24).
-                    IF leg2 <> 0 {
-                        LOCAL miss IS _aimAssistMismatch(leg["arrival"],leg2["departure"],assistBody:MU,radius).
-                        LOCAL cost IS leg["departure"]:MAG+miss+solarCaptureCost(home,100000,9500000,leg2["arrival"]:MAG^2).
-                        IF cost < best {
-                            SET best TO cost.
-                            SET ctx["via"] TO LEXICON("cost",cost,"miss",miss,"depart",depart,"viaUt",viaUt,
-                                "homeUt",viaUt+k*yr/24).
-                        }
-                    }
-                }
-            }
-        }
-        SET i TO i+1.
-    }
-}
-
 // Only sample the post-encounter solar arc. Keep the same departure
 // horizon as SOLAR_RETURN and never extrapolate through another SOI.
 LOCAL FUNCTION _aimReturn {
@@ -134,28 +88,15 @@ LOCAL FUNCTION _aimReturn {
     LOCAL start IS orbitalStateVectors(SHIP,firstUt,SUN).
     IF start["p"]:MAG <= 0 OR ABS(2/start["p"]:MAG-start["v"]:MAG^2/SUN:MU
             -1/out:SEMIMAJORAXIS)*out:SEMIMAJORAXIS > 0.0001 { RETURN 0. }
-    LOCAL dt IS (lastUt-firstUt)/32.
-    LOCAL df IS yr/24.
-    LOCAL best IS LEXICON("cost",1e30).
-    LOCAL i IS 0.
-    UNTIL i > 32 {
-        IF NOT _aimValid(ctx) { RETURN 0. }
-        FOR j IN LIST(3,6,9,12,15,18,21) {
-            LOCAL trial IS solarReturnLeg(home,firstUt+i*dt,j*df,100000,9500000).
-            IF trial["cost"] < best["cost"] { SET best TO trial. }
-        }
-        SET i TO i+1.
-    }
-    LOCAL priced IS solarRefineDates(home,best,firstUt,lastUt,dt,df,100000,9500000,16,ctx).
-    IF priced <> 0 AND BODYEXISTS("Eve") {
-        SET ctx["via"] TO 0.
-        _aimAssistPreview(ctx,BODY("Eve"),home,firstUt,lastUt).
-        LOCAL via IS ctx["via"].
-        IF via <> 0 {
-            mLog("STATS flyby-return advisory=Eve angle="+ctx["angle"]+" estimatedDv="+ROUND(via["cost"],1)
-                +" mismatchDv="+ROUND(via["miss"],1)+" departUt="+ROUND(via["depart"],0)
-                +" eveUt="+ROUND(via["viaUt"],0)+" homeUt="+ROUND(via["homeUt"],0)).
-        }
+    LOCAL priced IS solarDirectPreview(ctx,home,firstUt,lastUt).
+    IF BODYEXISTS("Eve") AND _aimValid(ctx) AND TIME:SECONDS < ctx["deadline"]-60 {
+        // Bound the extra work per side and leave the final minute for direct targeting.
+        LOCAL previewCtx IS ctx:COPY.
+        SET previewCtx["deadline"] TO MIN(ctx["deadline"]-60,TIME:SECONDS+25).
+        LOCAL via IS solarAssistPreview(previewCtx,BODY("Eve"),home,firstUt,lastUt).
+        mLog("STATS flyby-return advisory=Eve angle="+ctx["angle"]
+            +" timedOut="+(TIME:SECONDS >= previewCtx["deadline"])
+            +solarAssistRow(via,ctx["fuel"],priced)).
     }
     RETURN priced.
 }
@@ -164,6 +105,7 @@ LOCAL FUNCTION _aimCompare {
     PARAMETER ctx, base, fuel, minimum.
     IF NOT _aimResponse(ctx,base) { RETURN 0. }
     LOCAL home IS BODY("Kerbin").
+    SET ctx["fuel"] TO fuel.
     LOCAL natural IS 0.
     LOCAL best IS 0.
     FOR angle IN LIST(0,90,-90,180,45,-45,135,-135) {
@@ -189,10 +131,10 @@ LOCAL FUNCTION _aimCompare {
                 }
             }
         }
-        IF natural = 0 {
-            mLog("STATS flyby-return skip reason=unpriced-natural-pass check conic patch limit and outgoing solar orbit").
-            RETURN 0.
-        }
+    }
+    IF natural = 0 {
+        mLog("STATS flyby-return skip reason=unpriced-natural-pass check conic patch limit and outgoing solar orbit").
+        RETURN 0.
     }
     // Small differences are within the uncertainty of a coarse forecast.
     IF best = 0 OR NOT (natural["score"]-best["score"] >= 50) {

@@ -98,8 +98,12 @@ GLOBAL FUNCTION solarRefineDates {
     UNTIL i >= iterations {
         IF context = 0 {
             IF NOT _solarIdle() { RETURN 0. }
-        } ELSE IF ABORT OR WARP <> 0 OR TIME:SECONDS > context["deadline"]
-                OR NOT rendezvousOwned(context["ship"],context["node"],context["stamp"]) { RETURN 0. }
+        } ELSE {
+            IF ABORT OR WARP <> 0 OR TIME:SECONDS >= context["deadline"] OR SHIP <> context["ship"] { RETURN 0. }
+            IF context["node"] = 0 {
+                IF NOT sampleIdle() OR NOT HOMECONNECTION:ISCONNECTED { RETURN 0. }
+            } ELSE IF NOT rendezvousOwned(context["ship"],context["node"],context["stamp"]) { RETURN 0. }
+        }
         LOCAL center IS best.
         FOR dx IN LIST(-1,0,1) {
             FOR dy IN LIST(-1,0,1) {

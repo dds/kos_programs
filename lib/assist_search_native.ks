@@ -169,7 +169,11 @@ LOCAL FUNCTION _assistSearchSeparation {
         SET budget["STOP"] TO "position-budget-or-context". RETURN 1e30.
     }
     SET budget["POSITIONS"] TO budget["POSITIONS"]+1.
-    RETURN (POSITIONAT(SHIP,epoch)-POSITIONAT(ctx["BODIES"][ctx["SEEK"]],epoch)):MAG.
+    LOCAL delta IS POSITIONAT(SHIP,epoch)-POSITIONAT(ctx["BODIES"][ctx["SEEK"]],epoch).
+    IF delta:MAG < ctx["NEAREST"] {
+        SET ctx["NEAREST"] TO delta:MAG. SET ctx["DELTA"] TO delta. SET ctx["NEAR_UT"] TO epoch.
+    }
+    RETURN delta:MAG.
 }
 
 LOCAL FUNCTION _assistSearchMiss {
@@ -177,6 +181,7 @@ LOCAL FUNCTION _assistSearchMiss {
     PARAMETER path.
     PARAMETER budget.
     IF NOT (path["END"] > path["START"] AND path["END"] < 1e30) { RETURN 1e30. }
+    SET ctx["NEAREST"] TO 1e30.
     LOCAL step IS (path["END"]-path["START"])/12.
     LOCAL bestUt IS path["START"].
     LOCAL best IS 1e30.
@@ -197,6 +202,7 @@ LOCAL FUNCTION _assistSearchMiss {
         IF leftDist < rightDist { SET hi TO rightUt. } ELSE { SET lo TO leftUt. }
         SET iteration TO iteration+1.
     }
+    IF budget["STOP"] <> "" { RETURN 1e30. }
     RETURN best.
 }
 
@@ -269,14 +275,27 @@ GLOBAL FUNCTION assistSearchNativeProbe {
         } ELSE {
             LOCAL path IS _assistSearchWalk(ctx).
             IF path["GOAL"] <> 0 {
-                SET sample["TIER"] TO 2. SET sample["LOSS"] TO _assistSearchGoalLoss(path["GOAL"],ctx["GOAL"]).
+                LOCAL goal IS ctx["GOAL"].
+                LOCAL hit IS path["GOAL"].
+                SET sample["TIER"] TO 2. SET sample["LOSS"] TO _assistSearchGoalLoss(hit,goal).
+                IF goal:HASKEY("MAX_PE") {
+                    LOCAL width IS MAX(1000,goal["MAX_PE"]-goal["MIN_PE"]).
+                    LOCAL incError IS 0.
+                    IF goal:HASKEY("INC") { SET incError TO (hit:INCLINATION-goal["INC"])/0.5. }
+                    SET sample["ERROR"] TO V((hit:PERIAPSIS-(goal["MIN_PE"]+goal["MAX_PE"])/2)/width,
+                        incError,0).
+                }
             } ELSE IF path["SEEK"] <> 0 {
                 SET sample["TIER"] TO 1. SET sample["LOSS"] TO 1.
             } ELSE IF path["PARENT"] <> 0 {
                 LOCAL distance IS _assistSearchMiss(ctx,path,budget).
                 IF distance < 1e29 {
                     SET sample["TIER"] TO 0.
-                    SET sample["LOSS"] TO distance/ctx["BODIES"][ctx["SEEK"]]:SOIRADIUS.
+                    LOCAL soi IS ctx["BODIES"][ctx["SEEK"]]:SOIRADIUS.
+                    SET sample["LOSS"] TO distance/soi.
+                    SET sample["ERROR"] TO ctx["DELTA"]/soi.
+                    SET sample["STEP"] TO MIN(0.25,MAX(0.005,soi/MAX(1,ctx["NEAR_UT"]-ctx["UT"])/8)).
+                    SET sample["NEAR_UT"] TO ctx["NEAR_UT"].
                 }
             }
         }

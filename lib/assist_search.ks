@@ -93,6 +93,94 @@ LOCAL FUNCTION _assistSearchProbe {
     RETURN sample.
 }
 
+// Fit a two-axis correction to signed moon separation or terminal
+// Pe/inclination. Pick the best-conditioned pair from measured responses.
+// Each probe has its own nearest epoch, so the moon moves during retargeting.
+LOCAL FUNCTION _assistSearchFit {
+    PARAMETER base.
+    PARAMETER samples.
+    PARAMETER stepDv.
+    PARAMETER cap.
+    PARAMETER fraction.
+    LOCAL best IS LIST().
+    LOCAL loss IS 1e30.
+    LOCAL error IS base["ERROR"].
+    LOCAL desiredDelta IS -error.
+    IF base["TIER"] = 0 AND error:MAG > 0 {
+        // Aim inside the SOI, clear of a centre strike. Try both sides.
+        SET desiredDelta TO error:NORMALIZED*fraction-error.
+    }
+    FOR pair IN LIST(LIST(0,1),LIST(0,2),LIST(1,2)) {
+        LOCAL i IS pair[0]. LOCAL j IS pair[1].
+        IF samples[i]:HASKEY("ERROR") AND samples[j]:HASKEY("ERROR")
+                AND samples[i]["TIER"] = base["TIER"] AND samples[j]["TIER"] = base["TIER"] {
+            LOCAL a IS (samples[i]["ERROR"]-error)/stepDv.
+            LOCAL b IS (samples[j]["ERROR"]-error)/stepDv.
+            LOCAL aa IS VDOT(a,a). LOCAL ab IS VDOT(a,b). LOCAL bb IS VDOT(b,b).
+            LOCAL det IS aa*bb-ab^2.
+            IF aa+bb > 1e-14 {
+                // Rank one is common for a Pe-only goal.
+                LOCAL x IS VDOT(a,desiredDelta)/(aa+bb).
+                LOCAL y IS VDOT(b,desiredDelta)/(aa+bb).
+                IF det > 1e-8*aa*bb {
+                    SET x TO (bb*VDOT(a,desiredDelta)-ab*VDOT(b,desiredDelta))/det.
+                    SET y TO (aa*VDOT(b,desiredDelta)-ab*VDOT(a,desiredDelta))/det.
+                }
+                LOCAL residual IS (a*x+b*y-desiredDelta):MAG+0.00001*SQRT(x^2+y^2).
+                IF residual < loss {
+                    LOCAL offsets IS base["OFFSETS"]:COPY.
+                    SET offsets[i] TO offsets[i]+x. SET offsets[j] TO offsets[j]+y.
+                    LOCAL shrink IS cap/MAX(cap,assistSearchMagnitude(offsets)).
+                    SET best TO LIST(offsets[0]*shrink,offsets[1]*shrink,offsets[2]*shrink).
+                    SET loss TO residual.
+                }
+            }
+        }
+    }
+    RETURN best.
+}
+
+// Spend at most fifteen probes from the existing budget. A fit is only
+// a seed. All route, timing, cost and restoration checks still apply.
+LOCAL FUNCTION _assistSearchGuide {
+    PARAMETER ctx.
+    PARAMETER probe.
+    PARAMETER limits.
+    PARAMETER budget.
+    PARAMETER beam.
+    PARAMETER best.
+    FOR iteration IN LIST(0,1,2) {
+        IF beam:LENGTH = 0 OR budget["PROBES"]+5 > limits["TRIALS"]-2
+                OR budget["POSITIONS"]+115 > limits["POSITIONS"] OR ctx["CANCELLED"] { BREAK. }
+        LOCAL base IS _assistSearchOrder(beam)[0].
+        IF NOT base:HASKEY("ERROR") { BREAK. }
+        LOCAL stepDv IS 0.001.
+        IF base:HASKEY("STEP") { SET stepDv TO base["STEP"]. }
+        LOCAL samples IS LIST().
+        FOR axis IN LIST(0,1,2) {
+            IF NOT assistSearchTimeLeft(budget,1) OR ctx["CANCELLED"] { RETURN best. }
+            LOCAL offsets IS base["OFFSETS"]:COPY.
+            SET offsets[axis] TO offsets[axis]+stepDv.
+            IF assistSearchMagnitude(offsets) > limits["CHANGE_DV"] { RETURN best. }
+            LOCAL sample IS _assistSearchProbe(ctx,probe,offsets,limits,budget).
+            samples:ADD(sample). _assistSearchKeep(beam,sample).
+            IF sample["ELIGIBLE"] { SET sample["OK"] TO TRUE. RETURN sample. }
+        }
+        FOR fraction IN LIST(0.45,-0.45) {
+            IF NOT assistSearchTimeLeft(budget,1) OR ctx["CANCELLED"] { RETURN best. }
+            LOCAL offsets IS _assistSearchFit(base,samples,stepDv,limits["CHANGE_DV"],fraction).
+            IF offsets:LENGTH = 0 OR assistSearchMagnitude(offsets) > limits["CHANGE_DV"] { BREAK. }
+            LOCAL sample IS _assistSearchProbe(ctx,probe,offsets,limits,budget).
+            SET budget["GUIDED"] TO budget["GUIDED"]+1.
+            _assistSearchKeep(beam,sample).
+            IF sample["ELIGIBLE"] { SET sample["OK"] TO TRUE. RETURN sample. }
+            IF base["TIER"] <> 0 { BREAK. }
+        }
+        IF NOT _assistSearchBetter(_assistSearchOrder(beam)[0],base) { BREAK. }
+    }
+    RETURN best.
+}
+
 // Three small basins avoid retaining a full candidate grid. Coarse probes
 // include diagonal directions; local refinement changes only PRN components.
 GLOBAL FUNCTION assistSearchVectors {
@@ -109,6 +197,12 @@ GLOBAL FUNCTION assistSearchVectors {
     LOCAL zero IS _assistSearchProbe(ctx,probe,LIST(0,0,0),limits,budget).
     _assistSearchKeep(beam,zero).
     IF zero["ELIGIBLE"] { SET best TO zero. SET best["OK"] TO TRUE. }
+    SET budget["GUIDED"] TO 0.
+    IF NOT best["OK"] AND ctx["PHASE"] = "REFINE_BPLANE" AND ctx["SEEK"] = 0
+            AND ctx["BODIES"]:LENGTH >= 2 AND ctx["BODIES"][0]:HASBODY
+            AND ctx["BODIES"][0]:BODY = ctx["BODIES"][ctx["BODIES"]:LENGTH-1] {
+        SET best TO _assistSearchGuide(ctx,probe,limits,budget,beam,best).
+    }
     FOR fraction IN LIST(0.25,1) {
         FOR direction IN directions {
             FOR sign IN LIST(-1,1) {
@@ -153,6 +247,10 @@ GLOBAL FUNCTION assistSearchVectors {
         SET best TO _assistSearchProbe(ctx,probe,best["OFFSETS"],limits,budget).
         SET best["OK"] TO best["ELIGIBLE"].
     } ELSE { SET best["OK"] TO FALSE. }
+    SET best["GUIDED"] TO budget["GUIDED"].
+    IF zero:HASKEY("NEAR_UT") {
+        SET best["NEAR_UT"] TO zero["NEAR_UT"]. SET best["INITIAL_SOI"] TO zero["LOSS"].
+    }
     SET best["TRIALS"] TO budget["PROBES"].
     SET best["POSITIONS"] TO budget["POSITIONS"].
     SET best["STOP"] TO budget["STOP"].

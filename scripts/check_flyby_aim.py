@@ -99,7 +99,8 @@ def fixture():
                arrivalBurnSeconds=lambda dv:dv/4+2,arrivalCorrectionLead=lambda _:300,
                findArrivalPatch=lambda *_:baseline)
     bind(env,AIM)
-    eve=NS(MU=8.1717302e12,RADIUS=700000,ATM=NS(HEIGHT=90000),BODY=sun)
+    bind(env,(ROOT/"lib/solar_assist.ks").read_text())
+    eve=NS(MU=8.1717302e12,RADIUS=700000,SOIRADIUS=85109365,ATM=NS(EXISTS=True,HEIGHT=90000),BODY=sun)
     eve.ORBIT=s.Orbit(sun,*map(swap,state(9832684544,.01,2.1,15,0,3.14,0,0)),0)
     env.update(ARCSIN=lambda x:math.degrees(math.asin(x)),SUN=sun,COS=lambda x:cos(radians(x)),SIN=lambda x:sin(radians(x)),NODE=lambda *a:s.Node(env,*a),measureArrival=measure,
         BPLANE_PE_TOL=2000,BPLANE_ARRIVAL_MODE='FLYBY',BPLANE_PE_ONLY=1,BPLANE_REQUIRE_PLANE=0,
