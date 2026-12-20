@@ -2139,15 +2139,18 @@ requires chutes and measured deorbit fuel plus50m/s reserve; strong touchdown
 thrust is optional.
 The planner still validates reachability, terrain, light and radio before a burn.
 
-For a steep waypoint on **Espoir Mun C1**, run the following at the idle
-`LAND_DEORBIT` prompt with no node. It searches within 1,000 m of the
-confirmed coordinates even if the active waypoint changed. To refine a new
-waypoint, run the no-argument form first, then the radius form before
-rebooting. In `LANDING_REVIEW` the radius form uses the selected waypoint.
+For a steep waypoint on **Espoir Mun C1**, activate navigation to the
+waypoint and run the following from idle `LANDING_REVIEW` or `LAND_DEORBIT`
+with no node. Each call searches within 1,000 m of the active waypoint
+on the current body, even when a different site was previously saved.
 
 ```ks
 RUNPATH("0:/cmd/landsite.ks",1000).
 ```
+
+To search around the saved site in `LAND_DEORBIT`, deactivate waypoint
+navigation first. Check the printed search center and coordinates. Changing
+the selection during a search leaves the previous target intact.
 
 The radius can be any positive distance up to 2,000 m. The command checks
 the center first, then locks the flattest sample on the nearest ring that

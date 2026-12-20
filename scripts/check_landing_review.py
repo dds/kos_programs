@@ -138,7 +138,8 @@ def check_repeat_selection():
 
 def check_nearby_site():
     # Boot 015 center grade. Surrounding terrain is synthetic.
-    for case in ('steep','safe','review','none','invalid','abort','switch','node','warp','pending',
+    for case in ('steep','safe','review','replace','no-flat','moved','cleared','selected',
+                 'none','invalid','abort','switch','node','warp','pending',
                  'context','unlocked','air','scan','radius','oversized','missing','dateline','pole'):
         env,ship,state,events,overrides,world=fixture(False)
         ship.BODY.NAME='Mun';ship.BODY.RADIUS=200000
@@ -147,8 +148,8 @@ def check_nearby_site():
         lat,lng=53.9938835917737,53.3915904501249
         if case=='dateline':lng=179.999
         if case=='pole':lat=89.999
-        if case=='review':
-            state['phase']='LANDING_REVIEW'
+        if case=='review':state['phase']='LANDING_REVIEW'
+        if case in ('review','replace','no-flat','moved','cleared'):
             world['waypoint']=NS(GEOPOSITION=NS(LAT=native(lat),LNG=native(lng)))
         if case=='air':ship.BODY.ATM.EXISTS=True
         if case=='context':state['landing_site_context']='other'
@@ -158,7 +159,8 @@ def check_nearby_site():
                    CONSTANT=NS(PI=math.pi),CEILING=math.ceil,fixture_wait=lambda _:None,
                    LANDING_TERRAIN_MAX_SLOPE=5,LANDING_REQUIRE_SITE=0,LANDING_SITE_SCAN_ENABLE=int(case=='scan'),
                    LANDING_FLEXIBLE_SITE=0,TARGET_LOCK=int(case!='unlocked'),
-                   TARGET_LAT=native(0 if case=='review' else lat),TARGET_LNG=native(lng))
+                   TARGET_LAT=native(16.439944 if world['waypoint'] else lat),
+                   TARGET_LNG=native(-50.152854 if world['waypoint'] else lng))
         samples=[]
         def distance(a,b):
             hav=math.sin(math.radians(a-lat)/2)**2+math.cos(math.radians(lat))*math.cos(
@@ -172,18 +174,22 @@ def check_nearby_site():
             if case=='switch':env['KUNIVERSE'].ACTIVEVESSEL=NS()
             if case=='node':env['HASNODE'].value=True
             if case=='warp':env['WARP']=1
+            if case=='moved':world['waypoint'].GEOPOSITION.LNG=native(0)
+            if case=='cleared':world['waypoint']=0
+            if case=='selected':world['waypoint']=NS(GEOPOSITION=NS(LAT=native(1),LNG=native(2)))
             if case=='invalid':return -1 if len(samples)%2 else math.nan
             if case=='safe':return .02
-            if case=='none' or d<49:return .402358949290864
+            if case in ('none','no-flat') or d<49:return .402358949290864
             return .01 if a>lat else .06
         env.update(landingTerrainGrade=grade,
                    _landsiteNearby=lambda *args:entry.call(COMMAND,'_landsiteNearby',env,*args))
-        overrides.update(RETURN_PE=52500,TARGET_DEORBIT_RESERVE_DV=1250)
+        overrides.update(RETURN_PE=52500,TARGET_DEORBIT_RESERVE_DV=1250,
+                         TARGET_LAT=env['TARGET_LAT'],TARGET_LNG=env['TARGET_LNG'],LANDING_RADIO_MODE='OFFLINE')
         before=state.copy();old=overrides.copy()
         entry.call(COMMAND,'_cmdLandsite',env)
         assert overrides['RETURN_PE']==52500 and overrides['TARGET_DEORBIT_RESERVE_DV']==1250
-        assert len(samples)<1000 and not events
-        if case in ('steep','safe','review','dateline','pole'):
+        assert len(samples)<1000 and not events and overrides['LANDING_RADIO_MODE']=='OFFLINE'
+        if case in ('steep','safe','review','replace','dateline','pole'):
             assert state['phase']=='LAND_DEORBIT' and overrides['TARGET_LOCK']==1
             assert overrides['LANDING_FLEXIBLE_SITE']==0 and overrides['LANDING_ECONOMY_TERMINAL_RETARGET']==0
             a,b=overrides['TARGET_LAT'],overrides['TARGET_LNG']
@@ -193,9 +199,10 @@ def check_nearby_site():
                 if case!='pole':assert a>lat
         else:
             assert state==before and overrides==old,case
-            if case in ('none','invalid'):assert abs(max(samples)-radius)<1e-6
+            if case in ('none','no-flat','invalid'):assert abs(max(samples)-radius)<1e-6
+            if case in ('moved','cleared','selected'):assert len(samples)>1
             if case in ('context','pending','unlocked','air','scan','radius','oversized','missing'):assert not samples
-    print('PASS: bounded C1 terrain search preserves safe centers, locks nearest passing ring, handles poles and date line, and never commits interrupted or failed searches')
+    print('PASS: radius search prefers the active waypoint, falls back to the saved site, handles poles and date line, and preserves the target on navigation changes or failure')
 
 
 def check_landing_reserve():

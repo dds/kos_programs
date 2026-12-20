@@ -58,7 +58,8 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Flight validation
 
-- [ ] On the held Mun flight, replace the fixed site from `LAND_DEORBIT`.
+- [ ] On the held Mun flight, switch active waypoints and repeat
+  `landsite.ks` with a radius from `LAND_DEORBIT`. Check the search center.
   Compare `landlight` status before reboot with the new deorbit coordinates
   and check that the saved radio and return settings survive.
 

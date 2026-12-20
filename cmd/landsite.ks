@@ -2,7 +2,7 @@
 // RUNPATH("0:/cmd/landsite.ks").  // selected waypoint
 // RUNPATH("0:/cmd/landsite.ks",LEXICON("lat",12.3,"lng",45.6)).
 // RUNPATH("0:/cmd/landsite.ks",1000).  // search within metres of the
-// selected waypoint in LANDING_REVIEW or the confirmed site in LAND_DEORBIT
+// active waypoint, or the saved LAND_DEORBIT site if none is active here
 @LAZYGLOBAL OFF.
 PARAMETER opts IS LEXICON().
 
@@ -103,17 +103,16 @@ LOCAL FUNCTION _cmdLandsite {
     }
     LOCAL lat IS 999.
     LOCAL lng IS 999.
-    // Only the radius form refines the saved site. A fresh waypoint or
-    // explicit pair must never silently fall back to the previous lock.
-    IF nearby AND replacing {
-        SET lat TO TARGET_LAT. SET lng TO TARGET_LNG.
-        PRINT "Refining saved coordinates. To replace them, run landsite without a radius.".
-    } ELSE IF coords:HASKEY("lat") AND coords:HASKEY("lng") {
+    LOCAL fromWaypoint IS FALSE.
+    IF coords:HASKEY("lat") AND coords:HASKEY("lng") {
         SET lat TO coords["lat"]. SET lng TO coords["lng"].
     } ELSE IF coords:LENGTH = 0 {
         LOCAL wp IS selectedWaypoint().
         IF wp <> 0 {
+            SET fromWaypoint TO TRUE.
             SET lat TO wp:GEOPOSITION:LAT. SET lng TO wp:GEOPOSITION:LNG.
+        } ELSE IF nearby AND replacing {
+            SET lat TO TARGET_LAT. SET lng TO TARGET_LNG.
         }
     }
     IF NOT lat:ISTYPE("Scalar") OR NOT lng:ISTYPE("Scalar") {
@@ -133,7 +132,9 @@ LOCAL FUNCTION _cmdLandsite {
     IF NOT SEQUENCE:CONTAINS(next) { PRINT "This mission has no matching landing phase; nothing changed.". RETURN. }
     LOCAL site IS LEXICON("FOUND",FALSE).
     IF nearby {
-        PRINT "Searching within " + opts + " m of " + lat + "," + lng + ".".
+        LOCAL centerName IS "saved site".
+        IF fromWaypoint { SET centerName TO "active waypoint". }
+        PRINT "Searching within " + opts + " m of " + centerName + " " + lat + "," + lng + ".".
         SET site TO _landsiteNearby(lat,lng,opts,maxLat).
     }
     IF NOT landingReviewOrbitSafe() OR HASNODE OR landingOrbitContext() <> context
@@ -146,6 +147,12 @@ LOCAL FUNCTION _cmdLandsite {
         IF NOT site["FOUND"] {
             PRINT "No sample within " + LANDING_TERRAIN_MAX_SLOPE + " degrees in " + site["SAMPLES"]
                 + " checks. Target unchanged.". RETURN.
+        }
+        // The ring search can span several frames while navigation changes.
+        LOCAL currentWp IS selectedWaypoint().
+        IF (currentWp <> 0) <> fromWaypoint OR (currentWp <> 0 AND
+                (currentWp:GEOPOSITION:LAT <> lat OR currentWp:GEOPOSITION:LNG <> lng)) {
+            PRINT "Waypoint changed during search. Target unchanged. Run landsite again.". RETURN.
         }
         SET lat TO site["LAT"]. SET lng TO site["LNG"].
         PRINT "Offset " + ROUND(site["DIST"],1) + " m, slope " + ROUND(ARCTAN2(site["GRADE"],1),2)
