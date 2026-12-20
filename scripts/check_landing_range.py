@@ -138,7 +138,7 @@ def lead_environment():
     semi=1/(2/apo-speed**2/mu);ecc=apo/semi-1;rate=math.sqrt(mu/semi**3)
     impact_e=2*math.pi-math.acos((1-radius/semi)/ecc)
     coast=(impact_e-ecc*math.sin(impact_e)-math.pi)/rate
-    nd=NS(TIME=1000.,DELTAV=NS(MAG=20.))
+    nd=NS(TIME=1000.,DELTAV=NS(MAG=20.),ORBIT=NS(APOAPSIS=apo-radius,PERIAPSIS=2*semi-apo-radius))
     def position(ut):
         mean=math.pi+rate*(ut-nd.TIME)
         anomaly=mean
@@ -190,6 +190,21 @@ def lead_environment():
     env['LANDING_FLEXIBLE_SITE']=1
     env['lmSurfaceTrackOffset']=lambda *args:call('lmSurfaceTrackOffset',env,*args)
     return env,nd,impact_ut
+
+
+def check_c11_radial():
+    env,_,_=lead_environment()
+    apses=dict(RP=195180.,RA=215050.)
+    # Boot 017 after warp. 38.6 m/s cannot be the descent rate on this orbit.
+    for asl,hs,measured,expected in ((12715.2,542.2,38.6,16.95),(10485.,547.9,22.,22.38)):
+        r=200000.+asl
+        env['lmGroundPositionAt']=lambda t:Vec((hs*t,0,r-measured*t))
+        env['lmGroundGeoAt']=lambda _:NS(TERRAINHEIGHT=1913.4,LAT=34.,LNG=50.)
+        sample=env['_landingLeadStateAt'](0,796.9,5.64,apses)
+        assert abs(sample['DOWN']-expected)<.05 and abs(sample['HS']-hs)<.01
+        assert abs(sample['VEL'][2]+expected)<.05
+        assert env['_landingLeadStateAt'](0,796.9,5.64,dict(RP=195180.,RA=210000.))==0
+    print('PASS: Mun C1.1 boot 017 ellipse recovers 16.95 m/s descent from a 38.6 m/s sample and rejects inconsistent radii')
 
 
 def check_native_lead():
@@ -578,6 +593,7 @@ def check_powered_cross_fit():
 
 
 if __name__=='__main__':
+    check_c11_radial()
     check_range_preview()
     check_powered_cross_fit()
     check_reported_ignition()

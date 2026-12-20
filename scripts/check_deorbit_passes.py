@@ -133,6 +133,7 @@ def staged_forecast(env,oracle,geo):
         return oracle(node.TIME,node.retro,node.normal)
     def forecast(node,la,lo,*args):
         ground=oracle.postburn(node.TIME,node.retro,node.normal)
+        node.ORBIT=NS(PERIAPSIS=ground.apses[0],APOAPSIS=ground.apses[1])
         def pos(t):return Vec(ground(t))
         lead.update(lmGroundPositionAt=pos,lmGroundVelocityAt=lambda t:(pos(t)-pos(t-.5))/.5,
                     lmGroundGeoAt=lambda t:geo_at(pos(t)))
@@ -275,7 +276,8 @@ def check_daylight_turn():
         # Even with ample total fuel, unused transfer propellant cannot
         # substitute for reserves on the stage that will finish landing.
         lead['landingPredictBrake']=lambda *args:dict(VALID=True,STAGES_USED=2,MASS=1.5,FUEL_LEFT=.01,IMPULSE=200)
-        node=NS(TIME=solved['UT'],DELTAV=NS(MAG=solved['DV']))
+        pe,ap=oracle.postburn(solved['UT'],solved['RETRO'],solved['NORMAL']).apses
+        node=NS(TIME=solved['UT'],DELTAV=NS(MAG=solved['DV']),ORBIT=NS(PERIAPSIS=pe,APOAPSIS=ap))
         assert lead['landingDeorbitLeadPolicy'](node,lat,lng)['REASON']=='approach-reserve'
         assert all(abs(t['NORMAL'])<=110 for t in trials)
         assert env['leadPolicy']['CAPTURE_DIST']<50,env['leadPolicy']

@@ -114,6 +114,7 @@ def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=Fa
                     anomaly -= (anomaly-ecc*math.sin(anomaly)-mean)/(1-ecc*math.cos(anomaly))
                 p = semi*((math.cos(anomaly)-ecc)*peri+math.sqrt(1-ecc**2)*math.sin(anomaly)*transverse)
                 return rotation(-spin*t)@p
+            ground_position.apses=(semi*(1-ecc)-radius,semi*(1+ecc)-radius)
             return ground_position
         contact = radius*(math.cos(nu)*peri+math.sin(nu)*transverse)
         contact_vel = math.sqrt(mu/latus)*(-math.sin(nu)*peri+(ecc+math.cos(nu))*transverse)

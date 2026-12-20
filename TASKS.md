@@ -6,6 +6,12 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Mun C1.1 boots 015–017 under Espoir-Minmus-Lander-C1_6252001.
+  Boot 016 exceeded the prediction time budget. Boot 017 estimated
+  38.6 m/s down at 12,715 m ASL, inconsistent with the planned ellipse,
+  and moved ignition 113 s earlier. Verify radialModel=ellipse and the
+  full powered footprint after a linked reboot at 1x. Keep the 750 m gate.
+
 - Verify C1's linked PRELAUNCH reboot after the accidental debris selection.
   Ordinary returns ignore vessel targets. Check that a rescue requires R
   and a named chaser still uses the assigned peer. Source replays cover

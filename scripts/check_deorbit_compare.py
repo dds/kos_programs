@@ -129,7 +129,10 @@ def check_lander7_ridge():
         if gate(mid): hi=mid
         else: lo=mid
     assert hi>50
-    policy=env['landingDeorbitLeadPolicy'](NS(TIME=-675,DELTAV=NS(MAG=0)),0,0)
+    # This synthetic constant-descent path is not a Kepler ellipse.
+    sample=env['_landingLeadStateAt']
+    env['_landingLeadStateAt']=lambda ut,elev,hull,apses:sample(ut,elev,hull)
+    policy=env['landingDeorbitLeadPolicy'](NS(TIME=-675,DELTAV=NS(MAG=0),ORBIT=NS(PERIAPSIS=-100,APOAPSIS=25000)),0,0)
     assert policy['VALID'] and -1<policy['IGNITION_UT']<0,policy
     assert policy['CAPTURE_DIST']>9000 and env['landingPoweredFootprintReason'](policy)=='powered-footprint-distance'
     assert env['_dcForecast'](ctx,trial)=='approach-miss' and trial['MISS']>9000,trial

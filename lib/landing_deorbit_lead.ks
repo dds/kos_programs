@@ -17,8 +17,21 @@ LOCAL FUNCTION _landingLeadStateAt {
     PARAMETER ut.
     PARAMETER targetElevation.
     PARAMETER hullClearance.
+    PARAMETER apses IS 0.
     LOCAL positionVec IS lmGroundPositionAt(ut).
     LOCAL velocityVec IS (positionVec-lmGroundPositionAt(ut-0.5))/0.5.
+    IF apses <> 0 {
+        // A half-second difference across physics ticks can inject tens
+        // of m/s radially. Rotation has no radial component. Use the
+        // post-node ellipse for magnitude, preserving the sampled branch.
+        LOCAL r IS positionVec:MAG.
+        LOCAL rp IS apses["RP"].
+        LOCAL ra IS apses["RA"].
+        IF NOT (r > 0 AND r >= rp-1 AND r <= ra+1) { RETURN 0. }
+        LOCAL radial IS SQRT(MAX(0,2*SHIP:BODY:MU*(ra-r)*(r-rp)/(ra+rp)))/r.
+        IF VDOT(positionVec,velocityVec) < 0 { SET radial TO -radial. }
+        SET velocityVec TO VXCL(positionVec,velocityVec)+positionVec:NORMALIZED*radial.
+    }
     RETURN landingLeadSample(positionVec,velocityVec,lmGroundGeoAt(ut),targetElevation,hullClearance).
 }
 
@@ -77,7 +90,10 @@ GLOBAL FUNCTION landingLeadIgnition {
     LOCAL ignition IS LEXICON().
     UNTIL ABORT OR probes >= 1024 {
         LOCAL sample IS 0.
-        IF sampler = 0 { SET sample TO _landingLeadStateAt(ut,elevation,hullClearance). }
+        IF sampler = 0 {
+            SET sample TO _landingLeadStateAt(ut,elevation,hullClearance,ctx).
+            IF sample = 0 { RETURN LEXICON("VALID",FALSE,"REASON","position-outside-node-orbit"). }
+        }
         ELSE {
             SET sample TO sampler:CALL(ctx,trial,ut).
             IF sample = 0 { RETURN LEXICON("VALID",FALSE,"REASON","context"). }
@@ -264,8 +280,12 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     IF hi <= lo OR hi-lo > 1800 { SET policy["REASON"] TO "impact-time". RETURN policy. }
     LOCAL elevation IS LATLNG(targetLat,targetLng):TERRAINHEIGHT.
     LOCAL delay IS MAX(LANDING_BRAKE_REACTION_TIME,1+2*MAX(0.05,LANDING_STAGE_SETTLE)).
+    LOCAL patch IS nd:ORBIT.
+    LOCAL rp IS SHIP:BODY:RADIUS+patch:PERIAPSIS.
+    LOCAL ra IS SHIP:BODY:RADIUS+patch:APOAPSIS.
+    IF NOT (rp > 0 AND ra > rp AND ra < 1e30) { SET policy["REASON"] TO "invalid-node-ellipse". RETURN policy. }
     LOCAL crossing IS landingLeadIgnition(lo,hi,targetLat,targetLng,elevation,
-        activeAcc,planAcc,stageDv,gravAcc,delay,stack,hullClearance).
+        activeAcc,planAcc,stageDv,gravAcc,delay,stack,hullClearance,0,LEXICON("RP",rp,"RA",ra)).
     IF NOT crossing["VALID"] { SET policy["REASON"] TO crossing["REASON"]. RETURN policy. }
     SET hi TO crossing["UT"].
     LOCAL ignition IS crossing["SAMPLE"].
@@ -355,6 +375,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         + " vGate=" + ROUND(ignition["V_GATE"],1) + " vNow=" + (ignition["HEIGHT"] <= ignition["V_GATE"])
         + " nodeUt=" + nd:TIME + " prograde=" + nd:PROGRADE + " normal=" + nd:NORMAL
         + " hs=" + ROUND(ignition["HS"],1) + " down=" + ROUND(ignition["DOWN"],1)
+        + " radialModel=ellipse apM=" + ROUND(ra-SHIP:BODY:RADIUS,1) + " peM=" + ROUND(rp-SHIP:BODY:RADIUS,1)
         + " activeAcc=" + ROUND(activeAcc,2) + " planAcc=" + ROUND(planAcc,2)
         + " stageDvAfterDeorbit=" + ROUND(stageDv,1)
         + " nominalIgnitionDelay=0 nominalStageDelay=" + (2*MAX(0.05,LANDING_STAGE_SETTLE))
