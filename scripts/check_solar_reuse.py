@@ -23,6 +23,12 @@ class Items(KList):
     def ISTYPE(self, name): return name == 'List'
 
 
+class Shares(dict):
+    LENGTH = property(len)
+    KEYS = property(lambda self: list(self))
+    HASKEY = dict.__contains__
+
+
 class Identity:
     def __mul__(self, axis): return axis
     @property
@@ -36,8 +42,8 @@ for index, component in enumerate('XYZ'):
 def environment():
     primary = Vec((1, 0, 0))
     facing = NS(FOREVECTOR=primary, TOPVECTOR=Vec((0, 1, 0)), STARVECTOR=Vec((0, 0, 1)))
-    module = NS(HASFIELD=lambda name: name == 'energy flow')
-    panel = NS(HASMODULE=lambda name: True, GETMODULE=lambda name: module, FACING=facing)
+    module = NS(HASFIELD=lambda name: name == 'energy flow', GETFIELD=lambda _: reading[0])
+    panel = NS(UID='p1', HASMODULE=lambda name: True, GETMODULE=lambda name: module, FACING=facing)
     saved = dict(solar_axis=Items((1, 0, 0)), solar_axis_peak=10., solar_axis_distance=1e10,
                  solar_axis_panels=1, solar_axis_scaled=1,solar_axis_tolerance=1)
     attempts, finishes, unlocked, reading = [], [], [], [10.]
@@ -61,6 +67,9 @@ def environment():
                shipPowerFraction=lambda: .8)
     env.update({name:float(value) for name,value in
                 re.findall(r'GLOBAL (SOLAR_\w+) IS (\d+(?:\.\d+)?)\.',SOURCE)})
+    env['LEXICON'] = lambda *xs: Shares(zip(xs[::2],xs[1::2]))
+    env['_solarShares'] = lambda: ks.call('_solarShares',env)
+    env['_solarRetainedReference'] = lambda panels: ks.call('_solarRetainedReference',env,panels)
     env['solarPanelInfo'] = lambda: ks.call('solarPanelInfo', env)
     env['solarCacheReference'] = lambda: ks.call('solarCacheReference', env)
     env['_solarOrient'] = lambda *args: ks.call('_solarOrient', env, *args)
@@ -121,6 +130,54 @@ def check_cache_decisions():
     ks.call('orientForSolar', env, True)
     assert len(attempts) > 1 and finishes[-1][2] == 'best of 6'
     print('PASS: saved axis tried first; near-peak reuse, low-flow search, bad-axis recovery, eclipse/unreadable retention, old-save learning and explicit forced search')
+
+
+def check_staged_cache():
+    env, saved, attempts, _, _, reading = environment()
+    ship = env['SHIP']
+    facing = ship.PARTS[0].FACING
+    def panel(uid, flow):
+        module = NS(HASFIELD=lambda name: name == 'energy flow', GETFIELD=lambda _: flow)
+        return NS(UID=uid, HASMODULE=lambda _: True, GETMODULE=lambda _: module, FACING=facing)
+
+    # C1.1 totals with deliberately unequal individual panel contributions.
+    ship.PARTS = Items(panel(str(i), f) for i,f in enumerate((.38,.39,.4,.365)))
+    reading[0] = 1.535
+    axis = Vec((.992,0,.126)).NORMALIZED
+    ks.call('_solarFinish',env,axis,True,'pre-release',1.5789,1)
+    ship.PARTS = Items(ship.PARTS[:2])
+    assert env['solarCacheReference']() < 0  # No unverified roll during descent.
+    expected = 1.5789 * .77 / 1.535
+    retained = env['_solarRetainedReference']
+    assert math.isclose(retained(ship.PARTS),expected)
+    assert retained(Items([panel('new',.4)])) < 0
+    assert retained(Items([NS(UID='0', GETMODULE=lambda _: NS(HASFIELD=lambda _:False))])) < 0
+    shares = saved.pop('solar_axis_shares')
+    assert retained(ship.PARTS) < 0
+    saved['solar_axis_shares'] = shares
+    env['SUN'].POSITION = Vec((2e10,0,0))
+    assert math.isclose(retained(ship.PARTS),expected/4)
+    env['SUN'].POSITION = Vec((1e10,0,0))
+    env['_solarAimSettle'] = lambda axis,deadline,lock,label,*_: attempts.append(label) or True
+    env['_solarFinish'] = lambda *args: ks.call('_solarFinish',env,*args)
+    reading[0] = .73787
+    assert ks.call('orientForSolar',env) and attempts == ['cache']
+    assert saved['solar_axis_panels'] == 2 and len(saved['solar_axis_shares']) == 2
+    assert math.isclose(env['solarCacheReference'](),expected)
+
+    # A full battery and a marginal shortfall do not justify another six turns.
+    env['shipPowerFraction'] = lambda: 1
+    saved.update(solar_axis_peak=.78115597,solar_axis_distance=13600826305)
+    env['SUN'].POSITION = Vec((13599719654.55,0,0))
+    peak = env['solarCacheReference']()
+    for flow,limit,search in ((.70045295,.9,False),(.889*peak,.9,True),(.944*peak,.95,True)):
+        attempts.clear()
+        env['SOLAR_REUSE_RATIO'] = limit
+        reading[0] = flow
+        assert ks.call('orientForSolar',env)
+        assert (attempts != ['cache']) == search
+        if not search: assert math.isclose(saved['solar_axis_peak'],peak)
+    print('PASS: staged panel shares scale by identity and distance, full-charge tolerance preserves the peak and respects custom limits')
 
 
 def check_reference_and_persistence():
@@ -304,6 +361,26 @@ def check_settle_deadline():
     assert ks.call('orientForSolar',env,False,True,True,12)==False
     assert len(attempts)==1 and not finishes and saved['solar_axis_peak']==10
     print('PASS: solar alignment/search respects its deadline and actual settling; failed/partial attempts preserve the proven axis and peak')
+
+
+def check_mid_turn_warp():
+    for recovers in (True,False):
+        env,_,attempts,_,_,_=environment()
+        env.update(aShip=Vec((1,0,0)),deadlineUt=8,keepOnFailure=False,
+                   VANG=lambda *_:0,_solarAim=attempts.append)
+        env['SHIP'].FACING=Identity()
+        def tick(dt):
+            env['TIME'].SECONDS+=dt
+            if env['TIME'].SECONDS >= .9:
+                env['KUNIVERSE'].TIMEWARP.ISSETTLED=recovers and env['WARP']==0
+            elif .4 <= env['TIME'].SECONDS < .45:
+                env['WARP']=5
+                env['KUNIVERSE'].TIMEWARP.ISSETTLED=False
+        env['fixture_wait']=tick
+        assert run_solar_body('_solarAimSettle',env)==recovers
+        assert env['WARP']==0 and len(attempts)==1
+        assert 1.9 <= env['TIME'].SECONDS < 8
+    print('PASS: warp interruption restarts the quiet interval at 1x within the original turn deadline')
 
 
 def check_long_turn_and_timeout_reason():
@@ -779,11 +856,13 @@ def check_hold_deferrals():
 
 if __name__ == '__main__':
     check_cache_decisions()
+    check_staged_cache()
     check_reference_and_persistence()
     check_occultation()
     check_transfer_burn_coast()
     for args in ((True,True),(True,False),(False,True),(True,False,True)):check_aerobrake_coast_entry(*args)
     check_settle_deadline()
+    check_mid_turn_warp()
     check_long_turn_and_timeout_reason()
     check_search_axis_route()
     check_reference_early_exit()

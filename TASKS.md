@@ -37,6 +37,13 @@ record remaining uncertainty before closing a task.
   range, alignment and throttle. Simulation assumes ideal or delayed steering
   and estimates cross-track from TR because the original vector was absent.
 
+- C1.1 boot 040 dropped from four panels to two. Solar discovery took
+  123.5 s to recover the same axis. Boot 041 rejected 89.65% of peak at
+  full charge and timed out during a turn in warp. On the next return
+  with a pre-release solar measurement, verify `STATS solar cache` shows
+  `subset=True`, the two-panel reference and a validated hold. Check
+  that interrupted turns settle at 1x before warp resumes.
+
 - Verify C1's linked PRELAUNCH reboot after the accidental debris selection.
   Ordinary returns ignore vessel targets. Check that a rescue requires R
   and a named chaser still uses the assigned peer. Source replays cover

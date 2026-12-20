@@ -185,29 +185,41 @@ LOCAL FUNCTION _solarAimSettle {
     LOCAL acquired IS FALSE.
     LOCAL quietSince IS -1.
     UNTIL TIME:SECONDS >= deadline OR ABORT {
-        IF TIME:SECONDS >= nextSample {
-            solarDiagnosticSample(label,"turning",aShip,_solarAimDirection(aim)).
-            SET nextSample TO TIME:SECONDS + 5.
-        }
-        LOCAL angleError IS VANG(SHIP:FACING*aShip,SUN:POSITION).
-        IF angleError <= tolerance { SET acquired TO TRUE. }
-        // Continuously check the readout window. A brief spin/drift inside
-        // the interval must restart it, even if both endpoints look quiet.
-        IF acquired AND angleError <= readoutTolerance
-                AND SHIP:ANGULARVEL:MAG <= maxRate {
-            IF quietSince < 0 { SET quietSince TO TIME:SECONDS. }
-            IF TIME:SECONDS-quietSince >= SOLAR_SETTLE_SECONDS {
-                SET settled TO TRUE.
-                BREAK.
-            }
-        } ELSE {
-            IF quietSince >= 0 {
-                solarDiagnosticSample(label,"readout-reacquire",aShip,_solarAimDirection(aim)).
+        // A turn can go on rails after acquisition begins. Resume the
+        // same lock at 1x, with a fresh settle interval and no extra time.
+        IF WARP > 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED {
+            IF WARP > 0 {
+                mLog("STATS solar aim label="+label+" status=warp-interrupted warp="+WARP).
+                SET WARP TO 0.
             }
             SET quietSince TO -1.
-            IF angleError > readoutTolerance { SET acquired TO FALSE. }
+            SET acquired TO FALSE.
+            WAIT 0.05.
+        } ELSE {
+            IF TIME:SECONDS >= nextSample {
+                solarDiagnosticSample(label,"turning",aShip,_solarAimDirection(aim)).
+                SET nextSample TO TIME:SECONDS + 5.
+            }
+            LOCAL angleError IS VANG(SHIP:FACING*aShip,SUN:POSITION).
+            IF angleError <= tolerance { SET acquired TO TRUE. }
+            // Continuously check the readout window. A brief spin/drift inside
+            // the interval must restart it, even if both endpoints look quiet.
+            IF acquired AND angleError <= readoutTolerance
+                    AND SHIP:ANGULARVEL:MAG <= maxRate {
+                IF quietSince < 0 { SET quietSince TO TIME:SECONDS. }
+                IF TIME:SECONDS-quietSince >= SOLAR_SETTLE_SECONDS {
+                    SET settled TO TRUE.
+                    BREAK.
+                }
+            } ELSE {
+                IF quietSince >= 0 {
+                    solarDiagnosticSample(label,"readout-reacquire",aShip,_solarAimDirection(aim)).
+                }
+                SET quietSince TO -1.
+                IF angleError > readoutTolerance { SET acquired TO FALSE. }
+            }
+            WAIT MIN(0.1,MAX(0,deadline-TIME:SECONDS)).
         }
-        WAIT MIN(0.1,MAX(0,deadline-TIME:SECONDS)).
     }
     IF ABORT { SET timeoutReason TO "operator-abort". }
     IF ABORT OR NOT settled {
@@ -220,7 +232,8 @@ LOCAL FUNCTION _solarAimSettle {
         IF NOT keepOnFailure { UNLOCK STEERING. }
         RETURN FALSE.
     }
-    LOCAL success IS NOT ABORT AND (deadlineUt <= 0 OR TIME:SECONDS <= deadlineUt)
+    LOCAL success IS NOT ABORT AND WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED
+        AND (deadlineUt <= 0 OR TIME:SECONDS <= deadlineUt)
         AND VANG(SHIP:FACING * aShip,SUN:POSITION) <= readoutTolerance AND SHIP:ANGULARVEL:MAG <= maxRate.
     LOCAL resultStatus IS "settled".
     IF NOT success { SET resultStatus TO "readout-drift-or-deadline". }
@@ -237,6 +250,47 @@ LOCAL FUNCTION _solarAimSettle {
     RETURN success.
 }
 
+// Save the contribution of each panel at the winning attitude. A tank
+// with two shaded panels need not contribute half of a four-panel peak.
+LOCAL FUNCTION _solarShares {
+    LOCAL total IS 0.
+    LOCAL shares IS LEXICON().
+    FOR part IN SHIP:PARTS {
+        IF part:HASMODULE("ModuleDeployableSolarPanel") {
+            LOCAL panel IS part:GETMODULE("ModuleDeployableSolarPanel").
+            IF NOT panel:HASFIELD("energy flow") { RETURN LEXICON(). }
+            LOCAL output IS panel:GETFIELD("energy flow").
+            IF output < 0 { RETURN LEXICON(). }
+            SET shares[part:UID] TO output.
+            SET total TO total + output.
+        }
+    }
+    IF total <= 0 { RETURN LEXICON(). }
+    FOR id_ IN shares:KEYS { SET shares[id_] TO shares[id_] / total. }
+    RETURN shares.
+}
+
+// A removed panel invalidates the old total. Only an identified subset
+// can try the old axis in coast. Landing still requires an unchanged set.
+LOCAL FUNCTION _solarRetainedReference {
+    PARAMETER panels.
+    LOCAL count_ IS stateGetNum("solar_axis_panels",-1).
+    LOCAL distance_ IS stateGetNum("solar_axis_distance",0).
+    LOCAL peak IS stateGetNum("solar_axis_peak",-1).
+    IF count_ <= panels:LENGTH OR peak <= 0 OR distance_ <= 0 OR SUN:POSITION:MAG <= 0
+            OR stateGetNum("solar_axis_scaled",0) <> 1 { RETURN -1. }
+    LOCAL shares IS stateGet("solar_axis_shares",LEXICON()).
+    IF shares:LENGTH <> count_ { RETURN -1. }
+    LOCAL fraction IS 0.
+    FOR part IN panels {
+        IF NOT shares:HASKEY(part:UID)
+                OR NOT part:GETMODULE("ModuleDeployableSolarPanel"):HASFIELD("energy flow") { RETURN -1. }
+        SET fraction TO fraction + shares[part:UID].
+    }
+    IF NOT (fraction > 0 AND fraction <= 1.001) { RETURN -1. }
+    RETURN peak * fraction * (distance_ / SUN:POSITION:MAG)^2.
+}
+
 // Cache the winning axis, release/keep steering per the caller, and log.
 LOCAL FUNCTION _solarFinish {
     PARAMETER aShip.
@@ -249,6 +303,7 @@ LOCAL FUNCTION _solarFinish {
         ROUND(aShip:X, 4), ROUND(aShip:Y, 4), ROUND(aShip:Z, 4))).
     IF flow > 0 {
         LOCAL info IS solarPanelInfo().
+        stateSet("solar_axis_shares",_solarShares()).
         stateSet("solar_axis_peak", MAX(flow, referenceFlow)).
         stateSet("solar_axis_distance", SUN:POSITION:MAG).
         stateSet("solar_axis_panels", info["COUNT"]).
@@ -391,6 +446,11 @@ LOCAL FUNCTION _solarOrient {
     mLog("STATS solar search status=begin force=" + forceSearch
         + " budget=" + ROUND(deadlineUt-TIME:SECONDS,2) + " turnTimeout=" + SOLAR_AIM_TIMEOUT).
     LOCAL referenceFlow IS solarCacheReference().
+    LOCAL subset IS FALSE.
+    IF NOT forceSearch AND referenceFlow <= 0 {
+        SET referenceFlow TO _solarRetainedReference(panels).
+        SET subset TO referenceFlow > 0.
+    }
 
     LOCAL cached IS stateGet("solar_axis", LIST()).
     IF NOT forceSearch AND referenceFlow > 0 AND cached:ISTYPE("List") AND cached:LENGTH >= 3 {
@@ -399,7 +459,20 @@ LOCAL FUNCTION _solarOrient {
             SET aShip TO aShip:NORMALIZED.
             IF NOT _solarAimSettle(aShip,deadlineUt,lockSteering,"cache",SOLAR_HOLD_TOLERANCE) { RETURN FALSE. }
             LOCAL cachedFlow IS shipSolarFlow().
-            IF referenceFlow > 0 AND cachedFlow >= referenceFlow * SOLAR_REUSE_RATIO {
+            IF cachedFlow < 0 OR _solarSunOccluded() {
+                IF NOT lockSteering { UNLOCK STEERING. }
+                mLog("Solar cached axis retained; flow cannot be validated in eclipse/unreadable telemetry.").
+                RETURN TRUE.
+            }
+            LOCAL ratio IS cachedFlow / referenceFlow.
+            LOCAL reuse IS SOLAR_REUSE_RATIO.
+            IF reuse = 0.90 AND ratio < reuse AND shipPowerFraction() >= SOLAR_CHARGE_FULL_EC
+                    AND stateGetNum("solar_axis_scaled",0) = 1 {
+                SET reuse TO 0.89.
+            }
+            mLog("STATS solar cache panels="+panels:LENGTH+" subset="+subset+" flow="+cachedFlow
+                +" reference="+referenceFlow+" ratio="+ratio+" required="+reuse).
+            IF cachedFlow > 0 AND ratio >= reuse {
                 LOCAL learnedTolerance IS stateGetNum("solar_axis_tolerance",SOLAR_AIM_TOLERANCE).
                 IF SOLAR_REFINE_TIMEOUT > 0 AND learnedTolerance > SOLAR_REFINE_TOLERANCE
                         AND deadlineUt-TIME:SECONDS > SOLAR_AIM_TIMEOUT+4.5 {
@@ -409,17 +482,12 @@ LOCAL FUNCTION _solarOrient {
                 _solarFinish(aShip, lockSteering, "cached axis validated", referenceFlow,learnedTolerance).
                 RETURN TRUE.
             }
-            IF cachedFlow < 0 OR _solarSunOccluded() {
-                // Darkness/unreadable fields cannot invalidate a known axis
-                // or replace its successful peak with a zero measurement.
-                IF NOT lockSteering { UNLOCK STEERING. }
-                mLog("Solar cached axis retained; flow cannot be validated in eclipse/unreadable telemetry.").
-                RETURN TRUE.
-            }
             mLog("STATS solar cache status=below-reference flow=" + ROUND(cachedFlow,2)
                 + " reference=" + ROUND(referenceFlow,2) + " searching=true").
         }
     }
+    // A failed subset estimate must not qualify another axis or set its peak.
+    IF subset { SET referenceFlow TO -1. }
 
     // Snapshot the part's body-frame basis BEFORE moving the vessel.
     LOCAL pf IS panels[0]:FACING.

@@ -3600,11 +3600,15 @@ waiting for a different solar phase or providing relay coverage.
 
 Panel orientation uses a separate, saved **ship-frame panel axis**. Automatic
 coast/reorientation first aims that axis at the current Sun and measures flow.
-At least `SOLAR_REUSE_RATIO` (default 90%) of its saved successful peak reuses it;
-lower flow triggers a new search. Energy-flow references scale with Sun distance;
-changed panel counts invalidate the reference. Eclipse/unreadable measurements
-retain the last successful reference. Old saves without a measured peak learn
-one on their next successful search. Explicit forced-search commands still work.
+Reuse normally requires `SOLAR_REUSE_RATIO` (default 90%) of the saved peak.
+At 99.5% charge or higher, the default accepts 89% for energy-flow readings.
+Custom thresholds still apply. A marginal reading never lowers the saved peak.
+After jettison, coast can try the same axis if every remaining panel has a
+known share of the previous energy output. It scales the peak by their summed
+share and the change in Sun distance, then checks actual flow before reuse.
+Missing measurements, unfamiliar panels after a count change or a failed
+daylight check trigger discovery. Eclipse and unreadable flow during validation
+preserve the previous cache. Explicit forced searches still work.
 During airless descent the controller uses the cached axis to roll toward
 the Sun while preserving the commanded thrust direction. It rechecks the
 panel count and readout type after staging. An invalid cache leaves ordinary
@@ -4246,8 +4250,8 @@ retain their requested 1-degree precision during readout. Excessive drift
 or renewed spin retries the same anchored target within the original turn
 and coast deadlines. Logs include both tolerances, angular rate in radians
 and degrees/second, stable duration, and `readout-reacquire`.
-Cache validation still requires 90% of a valid saved peak when flow is
-measurable in daylight; existing eclipse/unreadable handling remains.
+If warp resumes during a turn, steering requests 1x and restarts the
+quiet interval when warp settles. The original deadline still applies.
 During maintenance, near-zero flow defers aiming only when body geometry
 confirms an eclipse. A panel facing away in daylight triggers recovery.
 The wider angular tolerance lets small drift settle sooner without changing
