@@ -123,6 +123,14 @@ LOCAL FUNCTION _dcSample {
     RETURN landingLeadSample(pos,vel,geo,ctx["ELEV"],ctx["HULL"]).
 }
 
+LOCAL FUNCTION _dcCoastSample {
+    PARAMETER ctx.
+    PARAMETER trial.
+    PARAMETER ut.
+    IF NOT _dcStable(ctx) { RETURN 0. }
+    RETURN _dcSample(ctx,trial,ut).
+}
+
 LOCAL FUNCTION _dcForecast {
     PARAMETER ctx.
     PARAMETER trial.
@@ -139,32 +147,17 @@ LOCAL FUNCTION _dcForecast {
     LOCAL gravAcc IS SHIP:BODY:MU/SHIP:BODY:RADIUS^2.
     IF planAcc <= gravAcc { RETURN "underpowered". }
     LOCAL delay IS MAX(LANDING_BRAKE_REACTION_TIME,1+2*MAX(0.05,LANDING_STAGE_SETTLE)).
-    LOCAL lo IS trial["UT"]+1.
-    LOCAL hi IS trial["ARRIVE"].
-    LOCAL i IS 0.
-    UNTIL i > 12 OR ABORT {
-        LOCAL ut IS (lo+hi)/2.
-        IF i = 0 { SET ut TO lo. }
-        LOCAL sample IS _dcSample(ctx,trial,ut).
-        IF landingLeadGate(sample,ctx["LAT"],ctx["LNG"],ctx["ELEV"],activeAcc,
-                planAcc,stageDv,gravAcc,delay,stack) {
-            IF i = 0 { RETURN "no-coast". }
-            SET hi TO ut.
-        } ELSE { SET lo TO ut. }
-        SET i TO i+1.
+    LOCAL crossing IS landingLeadIgnition(trial["UT"]+1,trial["ARRIVE"],ctx["LAT"],ctx["LNG"],
+        ctx["ELEV"],activeAcc,planAcc,stageDv,gravAcc,delay,stack,ctx["HULL"],_dcCoastSample@,ctx,trial).
+    IF NOT crossing["VALID"] {
+        IF crossing["REASON"] = "no-coast-before-powered-stop" { RETURN "no-coast". }
+        RETURN crossing["REASON"].
     }
-    // Coarse coast sampling supplements the predictor's powered path checks.
-    LOCAL lowest IS 1e30.
-    SET i TO 1.
-    UNTIL i > 48 OR ABORT {
-        LOCAL sample IS _dcSample(ctx,trial,trial["UT"]+(hi-trial["UT"])*i/48).
-        SET lowest TO MIN(lowest,sample["ASL"]-sample["TERRAIN"]-ctx["HULL"]).
-        SET i TO i+1.
-    }
-    SET trial["COAST"] TO lowest.
-    IF lowest < TERRAIN_MIN_CLEARANCE { RETURN "coast-terrain". }
+    LOCAL hi IS crossing["UT"].
+    LOCAL ignition IS crossing["SAMPLE"].
+    SET trial["COAST"] TO crossing["LOWEST"].
+    IF trial["COAST"] < TERRAIN_MIN_CLEARANCE { RETURN "coast-terrain". }
     IF NOT _dcStable(ctx) OR TIME:SECONDS+100 > ctx["STOP"] { RETURN "context". }
-    LOCAL ignition IS _dcSample(ctx,trial,hi).
     LOCAL targetPos IS LATLNG(ctx["LAT"],ctx["LNG"]):ALTITUDEPOSITION(ctx["ELEV"])-SHIP:BODY:POSITION.
     LOCAL result IS landingPredictBrake(ignition["POS"],ignition["VEL"],stack,ctx["ELEV"],1,
         targetPos,ctx["HULL"],TRUE).

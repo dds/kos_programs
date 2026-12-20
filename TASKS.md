@@ -1,10 +1,17 @@
 # Flight automation work
 
-Updated 2026-12-19. Keep this list current as scope changes. A source check
+Updated 2026-12-20. Keep this list current as scope changes. A source check
 passing is not native flight validation. Preserve mission safeguards and
 record remaining uncertainty before closing a task.
 
 ## Compact working handoff
+
+- Espoir-Minmus-Lander7 logged under `Espoir-Minmus-Lander1_5876000`,
+  boot 031. Vertical braking over terrain started 10.3 km out. APPROACH
+  took 267 s and 181.5 m/s across two entries. Touchdown miss was 2.1 m
+  with 782.4 m/s left. Verify the chronological ignition search on the next
+  fixed waypoint descent. Compare forecast and live ignition UT, terrain
+  height, approach distance, planning time and remaining lander fuel.
 
 - Espoir-Mun-Lander-C1 `mun_lander_return` boot 021 solved in 38/64
   trials after the time shift. Boot 023 ignited at the predicted UT,

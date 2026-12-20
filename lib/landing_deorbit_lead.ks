@@ -18,7 +18,7 @@ LOCAL FUNCTION _landingLeadStateAt {
     PARAMETER targetElevation.
     PARAMETER hullClearance.
     LOCAL positionVec IS lmGroundPositionAt(ut).
-    LOCAL velocityVec IS lmGroundVelocityAt(ut).
+    LOCAL velocityVec IS (positionVec-lmGroundPositionAt(ut-0.5))/0.5.
     RETURN landingLeadSample(positionVec,velocityVec,lmGroundGeoAt(ut),targetElevation,hullClearance).
 }
 
@@ -49,11 +49,12 @@ GLOBAL FUNCTION _landingLeadHullClearance {
     RETURN vesselBounds:EXTENTS:MAG+(vesselBounds:ABSCENTER-centerOfMass):MAG.
 }
 
-// Mirror both live ignition gates, including the fixed-site geographic gate.
-// A forecast that assumes V-only ignition while flight burns at H cannot
-// converge reliably. Native conic samples supply local terrain clearance.
-LOCAL FUNCTION _landingLeadGateAt {
-    PARAMETER ut.
+// Terrain can arm the vertical gate over a ridge and disarm it over the
+// flats. Bracket the first sampled trigger before refining its time.
+// The read-only comparison supplies the same samples from its own conic.
+GLOBAL FUNCTION landingLeadIgnition {
+    PARAMETER startUt.
+    PARAMETER endUt.
     PARAMETER targetLat.
     PARAMETER targetLng.
     PARAMETER elevation.
@@ -64,8 +65,56 @@ LOCAL FUNCTION _landingLeadGateAt {
     PARAMETER delay.
     PARAMETER stack.
     PARAMETER hullClearance.
-    LOCAL sample IS _landingLeadStateAt(ut,elevation,hullClearance).
-    RETURN landingLeadGate(sample,targetLat,targetLng,elevation,activeAcc,planAcc,stageDv,gravAcc,delay,stack).
+    PARAMETER sampler IS 0.
+    PARAMETER ctx IS 0.
+    PARAMETER trial IS 0.
+    LOCAL lo IS startUt.
+    LOCAL hi IS endUt.
+    LOCAL ut IS lo.
+    LOCAL lowest IS 1e30.
+    LOCAL probes IS 0.
+    LOCAL bracketed IS FALSE.
+    LOCAL ignition IS LEXICON().
+    UNTIL ABORT OR probes >= 1024 {
+        LOCAL sample IS 0.
+        IF sampler = 0 { SET sample TO _landingLeadStateAt(ut,elevation,hullClearance). }
+        ELSE {
+            SET sample TO sampler:CALL(ctx,trial,ut).
+            IF sample = 0 { RETURN LEXICON("VALID",FALSE,"REASON","context"). }
+        }
+        SET probes TO probes+1.
+        IF landingLeadGate(sample,targetLat,targetLng,elevation,activeAcc,planAcc,stageDv,gravAcc,delay,stack) {
+            IF ut = startUt { RETURN LEXICON("VALID",FALSE,"REASON","no-coast-before-powered-stop"). }
+            SET bracketed TO TRUE.
+            SET hi TO ut.
+            SET ignition TO sample.
+        } ELSE {
+            IF ut >= endUt { RETURN LEXICON("VALID",FALSE,"REASON","no-ignition-gate"). }
+            SET lo TO ut.
+            // The coarse upper bracket can extend beyond ignition.
+            // Count only confirmed coast samples and the final boundary.
+            SET lowest TO MIN(lowest,sample["ASL"]-sample["TERRAIN"]-hullClearance).
+        }
+        IF bracketed {
+            IF hi-lo <= 0.05 {
+                SET lowest TO MIN(lowest,ignition["ASL"]-ignition["TERRAIN"]-hullClearance).
+                RETURN LEXICON("VALID",TRUE,"UT",hi,"SAMPLE",ignition,"LOWEST",lowest,"PROBES",probes).
+            }
+            SET ut TO (lo+hi)/2.
+        } ELSE {
+            // Match the terrain survey cadence low down, tighten near the
+            // stop envelope and avoid dense sampling high above the terrain.
+            LOCAL stride IS 2.
+            IF sample["HEIGHT"]-sample["V_GATE"] < 500 {
+                SET stride TO 0.5.
+            } ELSE IF sample["ASL"] > TERRAIN_SAFE_ALT+sample["V_GATE"]+hullClearance {
+                SET stride TO 10.
+            }
+            SET ut TO MIN(endUt,lo+stride).
+        }
+    }
+    IF ABORT { RETURN LEXICON("VALID",FALSE,"REASON","abort"). }
+    RETURN LEXICON("VALID",FALSE,"REASON","coast-sample-budget").
 }
 
 GLOBAL FUNCTION landingLeadGate {
@@ -85,6 +134,7 @@ GLOBAL FUNCTION landingLeadGate {
         LOCAL handoff IS lmReleaseBrakeEnvelope(sample["HS"],sample["DOWN"],activeAcc,planAcc,gravAcc,delay).
         SET envelope["V"] TO MAX(envelope["V"],handoff["V"]).
     }
+    SET sample["V_GATE"] TO envelope["V"].
     IF sample["HEIGHT"] <= envelope["V"] { RETURN TRUE. }
     IF LANDING_FLEXIBLE_SITE > 0 { RETURN FALSE. }
     LOCAL velocityVec IS sample["VEL"].
@@ -94,6 +144,10 @@ GLOBAL FUNCTION landingLeadGate {
     LOCAL targetVec IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
     LOCAL downrange IS VDOT(VXCL(positionVec:NORMALIZED,targetVec-positionVec),hVel:NORMALIZED).
     IF downrange <= 0 { RETURN sample["HEIGHT"] <= TERRAIN_SAFE_ALT. }
+    // Nominal range is capped by H. Drift adds at most one extra bias.
+    // Skip the 32-bin fuel integration while even that bound is too short.
+    IF downrange > envelope["H"]+BRAKE_MARGIN+MAX(0,LANDING_BRAKE_GATE_LEAD_DIST)
+            +2*MAX(0,LANDING_BRAKE_UNDERSHOOT_BIAS) { RETURN FALSE. }
     LOCAL nominal IS lmNominalBrakeRange(sample["HS"],activeAcc,planAcc,stageDv,gravAcc,0,
         SHIP:BODY:RADIUS,sample["ASL"],2*MAX(0.05,LANDING_STAGE_SETTLE),stack).
     IF nominal < 0 { RETURN FALSE. }
@@ -210,24 +264,11 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     IF hi <= lo OR hi-lo > 1800 { SET policy["REASON"] TO "impact-time". RETURN policy. }
     LOCAL elevation IS LATLNG(targetLat,targetLng):TERRAINHEIGHT.
     LOCAL delay IS MAX(LANDING_BRAKE_REACTION_TIME,1+2*MAX(0.05,LANDING_STAGE_SETTLE)).
-    IF _landingLeadGateAt(lo,targetLat,targetLng,elevation,activeAcc,planAcc,stageDv,gravAcc,delay,stack,hullClearance) {
-        SET policy["REASON"] TO "no-coast-before-powered-stop". RETURN policy.
-    }
-    LOCAL iteration IS 0.
-    UNTIL iteration >= 12 OR ABORT {
-        LOCAL midpoint IS (lo+hi)/2.
-        IF _landingLeadGateAt(midpoint,targetLat,targetLng,elevation,activeAcc,planAcc,stageDv,gravAcc,delay,stack,hullClearance) { SET hi TO midpoint. }
-        ELSE { SET lo TO midpoint. }
-        SET iteration TO iteration+1.
-    }
-    IF ABORT { SET policy["REASON"] TO "abort". RETURN policy. }
-    LOCAL ignition IS _landingLeadStateAt(hi,elevation,hullClearance).
-    LOCAL gate IS lmStagedBrakeEnvelope(ignition["HS"],ignition["DOWN"],
-        activeAcc,planAcc,stageDv,gravAcc,delay,TRUE).
-    IF LANDING_RELEASE_AFTER_BRAKE > 0 AND stack["STAGES"]:LENGTH > 1 {
-        LOCAL handoff IS lmReleaseBrakeEnvelope(ignition["HS"],ignition["DOWN"],activeAcc,planAcc,gravAcc,delay).
-        SET gate["V"] TO MAX(gate["V"],handoff["V"]).
-    }
+    LOCAL crossing IS landingLeadIgnition(lo,hi,targetLat,targetLng,elevation,
+        activeAcc,planAcc,stageDv,gravAcc,delay,stack,hullClearance).
+    IF NOT crossing["VALID"] { SET policy["REASON"] TO crossing["REASON"]. RETURN policy. }
+    SET hi TO crossing["UT"].
+    LOCAL ignition IS crossing["SAMPLE"].
     LOCAL targetPosition IS LATLNG(targetLat,targetLng):ALTITUDEPOSITION(elevation)-SHIP:BODY:POSITION.
     LOCAL ballistic IS lmSurfaceTrackOffset(ignition["LAT"],ignition["LNG"],
         impactGeo:LAT,impactGeo:LNG,lmGroundVelocityAt(impactUT)).
@@ -241,8 +282,13 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         LOCAL nominal IS lmNominalBrakeRange(ignition["HS"],activeAcc,planAcc,stageDv,gravAcc,0,
             SHIP:BODY:RADIUS,ignition["ASL"],2*MAX(0.05,LANDING_STAGE_SETTLE),stack).
         IF nominal > 0 AND nominal < 1e30 {
-            LOCAL estimate IS _landingLeadRange(ignition,nominal,VXCL(ignition["POS"]:NORMALIZED,ignition["VEL"]),
-                targetPosition,activeAcc,planAcc,stageDv,gravAcc,stack).
+            // Ignition margins are not travel. Only the tagged release
+            // model uses the biased range to estimate its subsequent drift.
+            LOCAL estimate IS nominal.
+            IF LANDING_RELEASE_AFTER_BRAKE > 0 AND stack["STAGES"]:LENGTH > 1 AND stageDv >= ignition["HS"] {
+                SET estimate TO _landingLeadRange(ignition,nominal,VXCL(ignition["POS"]:NORMALIZED,ignition["VEL"]),
+                    targetPosition,activeAcc,planAcc,stageDv,gravAcc,stack).
+            }
             LOCAL aim IS ballistic["DOWNFIELD"]-estimate.
             IF aim > tolerance AND aim < 1e30 AND ABS(previewDownfield-aim) > MAX(10000,estimate/2) {
                 mLog("STATS deorbit range-preview aimM=" + ROUND(aim,0) + " rangeM=" + ROUND(estimate,0)
@@ -306,7 +352,7 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
         + " localTerrain=" + ROUND(ignition["TERRAIN"],1) + " hull=" + ROUND(ignition["HULL"],2)
         + " hullMode=geometric-radius legacyRadarHull=" + ROUND(legacyRadarHull,2)
         + " originAsl=" + ROUND(currentAsl,1) + " originRadar=" + ROUND(currentRadar,1)
-        + " vGate=" + ROUND(gate["V"],1) + " vNow=" + (ignition["HEIGHT"] <= gate["V"])
+        + " vGate=" + ROUND(ignition["V_GATE"],1) + " vNow=" + (ignition["HEIGHT"] <= ignition["V_GATE"])
         + " nodeUt=" + nd:TIME + " prograde=" + nd:PROGRADE + " normal=" + nd:NORMAL
         + " hs=" + ROUND(ignition["HS"],1) + " down=" + ROUND(ignition["DOWN"],1)
         + " activeAcc=" + ROUND(activeAcc,2) + " planAcc=" + ROUND(planAcc,2)
@@ -337,6 +383,9 @@ GLOBAL FUNCTION landingDeorbitLeadPolicy {
     SET policy["DIAGNOSTIC"] TO diagnostic.
     mLogDetail(diagnostic).
     mLog("STATS deorbit powered-summary aimM=" + ROUND(leadM,0)
+        + " coastProbes=" + crossing["PROBES"] + " ignitionUT=" + ROUND(hi,1)
+        + " vNow=" + (ignition["HEIGHT"] <= ignition["V_GATE"])
+        + " terrainM=" + ROUND(ignition["TERRAIN"],0)
         + " rangeM=" + ROUND(rangeM,0) + " height=" + ROUND(ignition["HEIGHT"],0)
         + " captureDownfield=" + ROUND(captureError["DOWNFIELD"],0)
         + " captureCross=" + ROUND(captureError["CROSS"],0)

@@ -62,8 +62,8 @@ def replay():
                    height=sample['HEIGHT'],downrange=float((target-pos)@hvel.NORMALIZED))
         live['LANDING_BRAKE_UNDERSHOOT_BIAS']=env['LANDING_BRAKE_UNDERSHOOT_BIAS']
         gate=call('_landingBrakeGateInfo',live,ctx)
-        predicted=env['_landingLeadGateAt'](ut,0,target_lng,elevation,39.05,2.45,376.3,
-                                            ctx['BRAKE_GRAV'],3,stack,4.64)
+        predicted=env['landingLeadGate'](sample,0,target_lng,elevation,39.05,2.45,376.3,
+                                            ctx['BRAKE_GRAV'],3,stack)
         assert predicted == (gate['H_NOW'] or gate['V_NOW'])
         return gate
     return env,ctx,stack,position,velocity,target,angle,gates

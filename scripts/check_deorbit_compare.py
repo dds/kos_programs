@@ -15,8 +15,8 @@ from check_runtime_contracts import KList
 from check_departure_timing import basis
 
 SOURCE = (ROOT/'cmd/deorbitcompare.ks').read_text()
-# Adapt only strings and the Lexicon suffix for the fixture interpreter.
-ks.SOURCES += '\n'+SOURCE.replace('PRINT "Forecasting "+trial["LABEL"]+" braking and terrain...".','').replace('"alt"+count','Text("alt")+count').replace(
+# Adapt the delegate, strings and Lexicon suffix for the fixture interpreter.
+ks.SOURCES += '\n'+SOURCE.replace('_dcCoastSample@','samplerRef').replace('PRINT "Forecasting "+trial["LABEL"]+" braking and terrain...".','').replace('"alt"+count','Text("alt")+count').replace(
     '"STATS deorbitcompare "+trial','Text("STATS deorbitcompare ")+trial').replace(
     '"Search ends at UT "+ROUND','Text("Search ends at UT ")+ROUND').replace(
     '"#"+rank','Text("#")+rank').replace('trial:REMOVE("DONE")','trial:pop("DONE")').replace(
@@ -27,6 +27,7 @@ def fixture():
     env, _, _ = lead_environment()
     for name in re.findall(r'LOCAL FUNCTION (\w+)', SOURCE)+['deorbitTurnEstimate','lmReleaseBrakeEnvelope','lmReleaseDriftLead']:
         env[name] = lambda *args, name=name: ks.call(name, env, *args)
+    env['samplerRef'] = NS(CALL=env['_dcCoastSample'])
     ship = env['SHIP']
     world = ship.BODY
     world.MU, world.RADIUS, world.ROTATIONPERIOD = 1765800026.31247, 60000., 40400.
@@ -83,6 +84,57 @@ def check_comparison():
     print(f'PASS: two-stage comparison estimates {trial["TOTAL"]:.1f} m/s through handoff against 232.75 logged')
     assert trial['MISS']<150 and abs(trial['TOTAL']-232.75)<4 and trial['RETAIN']>700
     assert trial['CLEAR']>100 and trial['COAST']>100
+
+
+def check_lander7_ridge():
+    # Boot 031 ignition at t=0. Local tangent approximation and a synthetic
+    # ridge matching the logged clearances, not a reconstructed terrain mesh.
+    env,ctx=fixture()
+    ship=env['SHIP']
+    stack=ctx['STACK']
+    stack.update(MASS=2.974618,RESERVE_ACC=3.37136)
+    stack['STAGES'][0]['FUEL']=.949903
+    ship.MASS=stack['MASS']
+    ship.DELTAV=NS(VACUUM=2151.73)
+    ctx.update(UT=-675,ARRIVE=151,LAT=0,LNG=0,ELEV=0,HULL=5,MASS=ship.MASS,
+               STAGE_DV=1112.9,RESERVE_ACC=stack['RESERVE_ACC'])
+    ctx['NODE'].TIME=ctx['UT']
+    env.update(TARGET_DEORBIT_RESERVE_DV=900,landingBrakeStack=lambda:stack,
+               vesselLandingReserveAcc=lambda:3.37136,vesselLandingBrakeStageDv=lambda:1112.9)
+    env['TIME'].SECONDS=-1000
+    env['ADDONS'].TR.TIMETILLIMPACT=1151
+    def position(t):
+        angle=(153*t-10303)/60000
+        return Vec((math.cos(angle),math.sin(angle),0))*(64282-27.2*t)
+    def geo(lat,lng):
+        point=Geo(lat,lng,ship.BODY)
+        t=(math.radians(lng)*60000+10303)/153
+        point.TERRAINHEIGHT=max(0,min(3389+79*t,3389,3389-400*(t-5)))
+        return point
+    def ground(pos):
+        return geo(0,math.degrees(math.atan2(pos[1],pos[0])))
+    ship.BODY.GEOPOSITIONOF=ground
+    env.update(LATLNG=geo,lmGroundGeoAt=lambda t:ground(position(t)),lmGroundPositionAt=position,
+               lmGroundVelocityAt=lambda t:(position(t)-position(t-.5))/.5)
+    env['ADDONS'].TR.IMPACTPOS=ground(position(151))
+    trial=Lex(UT=-675,ARRIVE=151,PATH=0,DV=0)
+    def gate(t):
+        sample=env['_dcSample'](ctx,trial,t)
+        return env['landingLeadGate'](sample,0,0,0,55/ship.MASS,3.37136,1112.9,
+                                      ship.BODY.MU/60000**2,3,stack)
+    assert not gate(-9) and gate(0) and not gate(15)
+    lo,hi=-674,151
+    for _ in range(12):
+        mid=(lo+hi)/2
+        if gate(mid): hi=mid
+        else: lo=mid
+    assert hi>50
+    policy=env['landingDeorbitLeadPolicy'](NS(TIME=-675,DELTAV=NS(MAG=0)),0,0)
+    assert policy['VALID'] and -1<policy['IGNITION_UT']<0,policy
+    assert policy['CAPTURE_DIST']>9000 and env['landingPoweredFootprintReason'](policy)=='powered-footprint-distance'
+    assert env['_dcForecast'](ctx,trial)=='approach-miss' and trial['MISS']>9000,trial
+    print(f"PASS: Lander7 ridge brackets ignition at {policy['IGNITION_UT']:.2f}s vs {hi:.1f}s, "
+          f"both forecasts reject a {trial['MISS']:.0f}m shortfall")
 
 
 def check_ranking():
@@ -146,5 +198,6 @@ def check_guard():
 
 if __name__=='__main__':
     check_comparison()
+    check_lander7_ridge()
     check_guard()
     check_ranking()

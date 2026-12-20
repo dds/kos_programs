@@ -304,6 +304,13 @@ braking by up to 15° to leave velocity aimed toward the site. After release
 the lander aligns before reaching the higher of the vertical safety gate
 and `TERMINAL_ALT` (1,000 m). The actual attitude guard still controls thrust.
 
+The powered planner and `cmd/deorbitcompare` scan the coast in time order.
+An intervening ridge can trigger braking well before the flats come into
+view. They refine the first sampled ignition crossing to within 0.05 s.
+The scan takes steps of 10 s high above terrain, 2 s lower down and 0.5 s
+near the vertical stopping limit. Compare `ignitionUT`, `vNow` and
+`terrainM` in `STATS deorbit powered-summary` with `landing-brake begin`.
+
 With terrain validation enabled, the orbital forecast samples ground under
 the modeled descent from first ignition through approach entry. Each sample
 must clear the full hull by `TERRAIN_MIN_CLEARANCE` (100 m). This check
