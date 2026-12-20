@@ -246,6 +246,7 @@ def check_ascent_return_cache():
         env=dict(bandKey=band,SEQUENCE=Sequence(sequence),LIST=lambda *xs:KList(xs))
         extra=run(source,env)
         assert ('return_setup' in extra)==wanted
+        assert ('solar' in extra)==(wanted and band=='LAUNCH')
         if wanted:
             keep=baseline|closure(extra,deps)
             assert {'return_setup','aerobrake_config'}<=keep

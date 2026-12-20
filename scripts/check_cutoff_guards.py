@@ -86,11 +86,14 @@ def check_preview():
 
 def check_circularize_wait():
     source=body(ASCENT,'_ascentWaitForCircularize').replace(
-        'WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.','fixture_settle().')
-    for kind in ('normal','reboot-reuse','abort','already-raised','no-kac','imminent','past'):
+        'WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.','fixture_settle().').replace(
+        'LOCK STEERING TO _circBurnVec().','fixture_realign().')
+    for kind in ('normal','reboot-reuse','abort','already-raised','no-kac','imminent','past',
+                 'solar','eclipse','no-solar','thrust','atmosphere'):
         events=[];alarms={};serial=[0]
         start=1000;ignite=start+(30 if kind=='imminent' else -1 if kind=='past' else 1000)
-        ship=NS(NAME='RO9',PERIAPSIS=8103)
+        ship=NS(NAME='RO9',PERIAPSIS=8103,VERTICALSPEED=40,THRUST=int(kind=='thrust'),
+                BODY=NS(ATM=NS(EXISTS=kind=='atmosphere')),CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0))
         env=dict(TIME=NS(SECONDS=start),SHIP=ship,ABORT=False,WARP=0,
                  ADDONS=NS(KAC=NS(AVAILABLE=kind!='no-kac')),igniteUt=ignite,dv=1.7,targetPe=9900,
                  YELLOW=0,HUDTEXT=lambda *_:None,ROUND=lambda value,*args:str(round(value,*args)))
@@ -118,7 +121,16 @@ def check_circularize_wait():
             if env['TIME'].SECONDS>=ignite-60:env['WARP']=0 # KAC KillWarp.
             if kind=='abort' and env['TIME'].SECONDS>=1010:env['ABORT']=True
             if kind=='already-raised' and env['TIME'].SECONDS>=1010:ship.PERIAPSIS=9900
-        env.update(ADDALARM=add,DELETEALARM=delete,LISTALARMS=lambda _:list(alarms.values()),
+        def aim(force,lock,override,deadline):
+            assert not force and lock and not override and deadline==ignite-75
+            assert kind=='no-kac' or events[0][0]=='create'
+            events.append(('solar',deadline))
+            env['TIME'].SECONDS=deadline if kind=='eclipse' else start+2
+            return kind!='eclipse'
+        env.update(PHASES_HAS_SOLAR=kind!='no-solar',KUNIVERSE=NS(ACTIVEVESSEL=ship),
+                   shipPowerFraction=lambda:.1,shipSolarFlow=lambda:0,orientForSolar=aim,
+                   fixture_realign=lambda:events.append(('realign',env['TIME'].SECONDS)),
+                   ADDALARM=add,DELETEALARM=delete,LISTALARMS=lambda _:list(alarms.values()),
                    coastAutoWarp=coast,fixture_settle=settle,fixture_wait=wait)
         for name in ('maneuverEnsureBurnAlarm','kacEnsureAlarm','kacShipAlarmName','_circHudInterval'):
             env[name]=lambda *args,name=name:ks.call(name,env,*args)
@@ -129,6 +141,12 @@ def check_circularize_wait():
         long=kind not in ('no-kac','imminent','past')
         assert len([e for e in events if e[0]=='create'])==int(long)
         assert len([e for e in events if e[0]=='warp'])==int(long)
+        solar=kind not in ('no-solar','imminent','past','thrust','atmosphere')
+        assert (('solar',ignite-75) in events)==solar
+        if solar and kind not in ('abort','already-raised'):
+            # A simulated 10x wait can step across the KillWarp alarm by <5 s.
+            turns=[ut for event,ut in events if event=='realign']
+            assert len(turns)==1 and ignite-60<=turns[0]<ignite-55,(kind,events)
         if kind not in ('abort','already-raised','past'):assert ignite<=env['TIME'].SECONDS<ignite+.51
         assert events[-1][0]==('delete' if long else 'settle')
     circ=body(ASCENT,'_ascentCircularize')

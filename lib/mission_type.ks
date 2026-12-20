@@ -98,6 +98,9 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
     // out of radio view. Keep its small provider through prelaunch, ascent
     // optional post-ascent shaping and orbital review. Surface science
     // review before relaunch needs the same provider. Other missions do not.
+    IF bandKey = "LAUNCH" AND SEQUENCE:CONTAINS("RETURN_SETUP") {
+        roots:ADD("solar").
+    }
     IF ((bandKey = "PRELAUNCH" OR bandKey = "LAUNCH" OR bandKey = "SHAPE" OR bandKey = "PAYLOAD_OPS")
             AND SEQUENCE:CONTAINS("RETURN_SETUP"))
             OR (bandKey = "PAYLOAD_OPS" AND SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP")) {

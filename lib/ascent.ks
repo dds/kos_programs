@@ -310,7 +310,20 @@ LOCAL FUNCTION _ascentWaitForCircularize {
     LOCAL alarmId IS maneuverEnsureBurnAlarm(igniteUt,dv,"Ascent circularize").
     mLog("STATS ascent circularize wait mode=direct ignitionUt=" + ROUND(igniteUt,1)
         + " eta=" + ROUND(MAX(0,igniteUt-TIME:SECONDS),1) + " alarm=" + alarmId).
-    IF alarmId <> "" AND igniteUt > TIME:SECONDS+60 {
+    // Only a long, engine-off vacuum coast can spare a solar turn. Protect
+    // the final minute for steering even in eclipse or without a KAC alarm.
+    LOCAL solarCoast IS PHASES_HAS_SOLAR AND igniteUt > TIME:SECONDS+180
+        AND NOT ABORT AND SHIP:PERIAPSIS < targetPe AND SHIP = KUNIVERSE:ACTIVEVESSEL
+        AND WARP = 0 AND NOT SHIP:BODY:ATM:EXISTS AND SHIP:VERTICALSPEED > 0
+        AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
+        AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0.
+    IF solarCoast {
+        LOCAL initialCharge IS shipPowerFraction().
+        LOCAL aimed IS orientForSolar(FALSE,TRUE,FALSE,igniteUt-75).
+        mLog("STATS ascent circularize solar aimed="+aimed+" chargeBefore="+initialCharge
+            +" chargeAfter="+shipPowerFraction()+" flow="+shipSolarFlow()).
+    }
+    IF NOT ABORT AND alarmId <> "" AND igniteUt > TIME:SECONDS+60 {
         coastAutoWarp(igniteUt-60,"Circularize coast",alarmId).
     } ELSE {
         SET WARP TO 0.
@@ -318,6 +331,13 @@ LOCAL FUNCTION _ascentWaitForCircularize {
     }
     LOCAL nextHud IS 0.
     UNTIL TIME:SECONDS >= igniteUt OR ABORT OR SHIP:PERIAPSIS >= targetPe {
+        IF solarCoast AND TIME:SECONDS >= igniteUt-60 {
+            SET WARP TO 0.
+            WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.
+            LOCK STEERING TO _circBurnVec().
+            SET solarCoast TO FALSE.
+            mLog("STATS ascent circularize realign charge="+shipPowerFraction()+" flow="+shipSolarFlow()).
+        }
         IF TIME:SECONDS >= nextHud {
             LOCAL etaIg IS MAX(0,igniteUt-TIME:SECONDS).
             HUDTEXT("Circularize burn in " + ROUND(etaIg,0) + "s",
@@ -328,6 +348,7 @@ LOCAL FUNCTION _ascentWaitForCircularize {
     }
     SET WARP TO 0.
     WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.
+    IF solarCoast AND NOT ABORT { LOCK STEERING TO _circBurnVec(). }
     IF alarmId <> "" { DELETEALARM(alarmId). }
     RETURN NOT ABORT.
 }

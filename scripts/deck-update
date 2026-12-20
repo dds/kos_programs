@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Deploy already-published main to the one Deck checkout used by KSP.
+set -euo pipefail
+if (( $# )); then echo "Usage: scripts/deck-update" >&2; exit 2; fi
+cd "$(dirname "$0")/.."
+expected=$(git rev-parse --verify refs/heads/main)
+if [[ ! $expected =~ ^[0-9a-f]{40}$ || $(git branch --show-current) != main ||
+      $(git rev-parse --verify refs/remotes/origin/main) != "$expected" ]]; then
+    echo "Run from main after publishing it to origin." >&2
+    exit 1
+fi
+ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
+    -o HostKeyAlias=steamdeck -o StrictHostKeyChecking=yes -o ConnectTimeout=8 \
+    -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
+    deck@10.200.26.154 "bash -seu -- $expected" <<'DECK'
+fail() { echo "Deck update stopped: $*" >&2; exit 1; }
+cd "$HOME/code/kos_programs"
+archive="$HOME/Kerbal Space Program/Ships/Script"
+[[ "$archive" -ef . ]] || fail "KSP archive points elsewhere"
+[[ $(git remote get-url origin) == git@github.com:dds/kos_programs ]] || fail "unexpected origin"
+lock=.git/kos-watch-sync.lock
+mkdir "$lock" || fail "another sync is active"
+trap 'rmdir "$lock"' EXIT
+verify_checkout() {
+    [[ $(git branch --show-current) == main ]] || fail "not on main"
+    git diff --quiet && git diff --cached --quiet || fail "tracked changes present"
+}
+verify_checkout
+GIT_TERMINAL_PROMPT=0 git fetch --quiet origin main
+[[ $(git rev-parse FETCH_HEAD) == "$1" ]] || fail "remote main changed"
+git merge-base --is-ancestor HEAD "$1" || fail "local commits on Deck"
+verify_checkout
+git merge --ff-only --quiet "$1"
+verify_checkout
+[[ "$archive" -ef . && $(git -C "$archive" rev-parse HEAD) == "$1" ]] || fail "archive verification failed"
+git log -1 --format='Deck archive verified at %h %s'
+DECK

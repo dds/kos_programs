@@ -6,6 +6,12 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Minmus-Lander7 reached Kerbin AEROBRAKE with full EC and 52.57 km
+  Pe after manual ESCAPE and a 0.0955 m/s MCC. On the next return verify
+  solar charging through the circularization and ESCAPE waits. Check for
+  `scheduled-unflown` after a pre-ignition reboot with a newly saved plan.
+  Use `scripts/deck-update` after publishing main.
+
 - Espoir-Minmus-Lander7 logged under `Espoir-Minmus-Lander1_5876000`,
   boot 031. Vertical braking over terrain started 10.3 km out. APPROACH
   took 267 s and 181.5 m/s across two entries. Touchdown miss was 2.1 m

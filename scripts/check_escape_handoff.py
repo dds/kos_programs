@@ -135,6 +135,7 @@ def check_mcc_corridor_and_immediate_failure_hold():
     # started, failure is never converted into another escape-plan attempt.
     for actual_safe in (True,False):
         env,ship,state,node,events,_,patch,_=fixture();saved=state.copy();calls=[]
+        node.PROGRADE=169;node.NORMAL=node.RADIALOUT=0
         for key in list(state):
             if key.startswith('burn_'):state.pop(key)
         env['HASNODE']=False;env['ALLNODES'].clear();ship.ORBIT.HASNEXTPATCH=False
@@ -270,7 +271,63 @@ def check_completed_receipt_cannot_block_new_mission():
     print('PASS: completed receipt from another mission/launch cannot approve or block a fresh escape; the next actual executor plan invalidates that old receipt')
 
 
+def check_scheduled_escape():
+    for fault in ('ok','late','started','manual','second','edited','wrong-body','wrong-launch',
+                  'wrong-mission','abort','thrust','weak','fuel','lost-patch','miss','changed'):
+        env,ship,state,node,events,_,patch,parent=fixture('MCC')
+        ship.BODY.NAME=Text('Minmus')
+        ship.AVAILABLETHRUST=4
+        ship.MASS=1
+        ship.ORBIT.HASNEXTPATCH=False
+        patch.PERIAPSIS=51998
+        node.TIME=6239676.766
+        node.PROGRADE=node.DELTAV.MAG=166.6945
+        node.NORMAL=node.RADIALOUT=0
+        node.ORBIT=NS(BODY=ship.BODY,HASNEXTPATCH=True,NEXTPATCH=patch)
+        env['ESCAPE_PE']=52000
+        env['TIME'].SECONDS=6239629.3
+        state.update(mission_id=Text('kerbin_return'),launch_time=6237608)
+        for key in list(state):
+            if key.startswith('burn_'):state.pop(key)
+        env['HASNODE']=False;env['ALLNODES'].clear()
+        def plan(*_):
+            env['HASNODE']=True;env['ALLNODES'].append(node)
+            return node
+        def wait():
+            invoke(orbit.BURN,'_mpb',env,node,node.DELTAV.MAG,6239655.97)
+            raise InterruptedError
+        env.update(_planReturnEscape=plan,executeManeuver=wait)
+        try:env['phaseEscape']()
+        except InterruptedError:pass
+        assert state['burn_started']=='false' and 'burn_escape_schedule' in state
+        def recheck(*_):
+            if fault=='changed':node.NORMAL=1
+            return patch
+        env.update(_planReturnEscape=lambda *_:events.append('replan') or 0,
+                   executeManeuver=lambda:events.append('execute') or True,_targetPatch=recheck)
+        if fault=='late':env['TIME'].SECONDS+=22
+        if fault=='started':state['burn_started']='true'
+        if fault=='manual':state.pop('burn_escape_schedule')
+        if fault=='second':env['ALLNODES'].append(node)
+        if fault=='edited':node.PROGRADE*=-1
+        if fault=='wrong-body':state['burn_body']='Mun'
+        if fault=='wrong-launch':state['launch_time']+=1
+        if fault=='wrong-mission':state['mission_id']='other'
+        if fault=='abort':env['ABORT']=True
+        if fault=='thrust':ship.THRUST=1
+        if fault=='weak':ship.AVAILABLETHRUST=.5
+        if fault=='fuel':ship.DELTAV.VACUUM=150
+        if fault=='lost-patch':node.ORBIT.HASNEXTPATCH=False
+        if fault=='miss':patch.PERIAPSIS=90000
+        env['phaseEscape']()
+        assert 'replan' not in events and env['HASNODE'],fault
+        assert events.count('execute')==int(fault=='ok'),(fault,events)
+        assert events[-1]==('advance' if fault=='ok' else 'hold'),(fault,events)
+    print('PASS: Lander 7 scheduled ESCAPE survives reboot exactly once. Foreign, edited, late, unsafe and flown nodes remain held.')
+
+
 if __name__=='__main__':
+    check_scheduled_escape()
     check_recorded_cutoff_and_later_soi()
     check_fault_and_ownership_matrix()
     check_mcc_corridor_and_immediate_failure_hold()

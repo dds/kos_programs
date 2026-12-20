@@ -942,6 +942,19 @@ preserved. If older code created an unwanted unflown escape retry, inspect and
 remove that retry explicitly before running recovery; do not execute it as the
 original residual. Ordinary SHAPE/MCC then plans from the actual orbit.
 
+On airless surface returns the direct circularization wait can aim for
+solar power when more than three minutes remain. The search stops by T−75 s
+and steering returns to the burn direction at the T−60 s alarm. Long ESCAPE
+waits also use solar aiming and restore burn alignment at T−180 s.
+
+After a power interruption **before ESCAPE ignition**, reboot with the
+original node intact. Plans saved by this version can resume automatically
+with at least 15 seconds to scheduled ignition. The saved mission, launch,
+node time and components, available thrust, idle controls, fuel and live
+parent-body periapsis must all check out. An old or edited node stays
+held for review. A started burn follows the separate recovery checks above.
+`exnode.ks` executes a node only and does not advance the return sequence.
+
 A reboot while waiting for an unflown capture reuses the single saved node
 after checking its mission/body/launch/phase, epoch and dV signature. It must
 still be a retrograde periapsis capture with at least60s lead, predict the
@@ -4546,6 +4559,12 @@ state converter.
   [CrossOver](https://github.com/Gameslinx/Parallax-Continued#installation-instructions---mac).
   This script has no SSH, install, launch, settings-change or restore action;
   only small synthetic fixtures were captured while developing it.
+- Run `scripts/deck-update` after `git push origin main`. This no-argument
+  command fast-forwards the Deck's clean tracked checkout to the exact
+  published commit and verifies the KSP archive points there. Local Deck
+  changes, divergence or a different upstream stop the update. It leaves
+  saves, running cores and onboard caches alone. Use the literal command
+  each time so a saved approval can be reused.
 - `scripts/deck-diagnostics status` — read-only Steam Deck memory, GPU counters
   and process states. The fixed wrapper also supports `crash --boot previous`
   (or `current`), `logs --craft RO9 --count 12`, and

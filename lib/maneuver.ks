@@ -58,7 +58,7 @@ LOCAL FUNCTION _burnCoastSolar {
     }
     LOCAL stableOrbit IS FALSE.
     LOCAL phase_ IS stateGet("phase","").
-    IF (phase_ = "XING" OR phase_ = "SHAPE" OR phase_ = "DEPARTURE_SHAPE")
+    IF (phase_ = "XING" OR phase_ = "SHAPE" OR phase_ = "DEPARTURE_SHAPE" OR phase_ = "ESCAPE")
             AND SHIP:STATUS = "ORBITING" {
         LOCAL floorAlt IS 0.
         IF SHIP:BODY:ATM:EXISTS { SET floorAlt TO SHIP:BODY:ATM:HEIGHT. }
@@ -182,7 +182,7 @@ GLOBAL FUNCTION executeManeuver {
         IF TIME:SECONDS < rt - CRT {
             // Spend the long coast sun-pointed for power; the checkpoint
             // re-locks below reacquire the burn vector before ignition.
-            // XING/SHAPE bring solar; other bands may shed that library.
+            // XING, SHAPE and ESCAPE bring solar. Other bands may shed it.
             _burnCoastSolar(rt).
             mLog("Long coast wait (" + ROUND(rt - TIME:SECONDS, 0) + "s).").
             HUDTEXT("Coasting. Burn in " + ROUND(st - TIME:SECONDS, 0) + "s", 5, 2, 13, CYAN, FALSE).
@@ -1312,7 +1312,7 @@ LOCAL FUNCTION _cpb {
     }
     FOR key IN LIST(
         "burn_pending", "burn_started", "burn_phase", "burn_mission_id", "burn_launch_time", "burn_node_time",
-        "burn_start_time", "burn_dv", "burn_status", "burn_body",
+        "burn_start_time", "burn_dv", "burn_status", "burn_body", "burn_escape_schedule",
         "burn_pause_reason", "burn_abort_reason", "burn_abort_detail",
         "burn_abort_time", "burn_abort_residual", "burn_abort_paused"
     ) {

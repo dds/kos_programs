@@ -168,7 +168,7 @@ GLOBAL FUNCTION dependencyPhases {
         "MATCH", LIST("maneuver_rendezvous"),
         "CREW_XFER", LIST("maneuver_rendezvous"),
         "XING", LIST("xfer_plan"),
-        "ESCAPE", LIST("return_escape"),
+        "ESCAPE", LIST("return_escape", "solar"),
         "MCC", LIST("maneuver_mcc"),
         "AEROBRAKE", LIST("aerobrake"),
         "ATMO_WALK", LIST("landing_atmo"),

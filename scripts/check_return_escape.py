@@ -14,7 +14,7 @@ ks.SOURCES+='\n'+SOURCE
 
 
 class Node:
-    def __init__(self, dv=170.2):self.PROGRADE=dv;self.NORMAL=0;self.TIME=2024
+    def __init__(self, dv=170.2):self.PROGRADE=dv;self.NORMAL=0;self.RADIALOUT=0;self.TIME=2024
     @property
     def DELTAV(self):return NS(MAG=math.hypot(self.PROGRADE,self.NORMAL))
     def ISTYPE(self,name):return name=='Node'
@@ -223,6 +223,7 @@ def check_rejected_plan_cleanup():
         nodes=[];events=[]
         parent=NS(NAME='Kerbin')
         env.update(BODY=NS(BODY=parent,NAME='Minmus'),HASNODE=fault=='operator-node',
+                   NEXTNODE=node,_escapeScheduled=lambda nd:False,stateSet=lambda *args:None,
                    LEXICON=lambda *args:Lex(zip(args[::2],args[1::2])),
                    stateGet=lambda key,default='':default,maneuverBurnInterrupted=lambda:False,
                    returnEscapeRecover=lambda _:False,

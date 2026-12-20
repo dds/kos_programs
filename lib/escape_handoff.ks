@@ -17,7 +17,7 @@ LOCAL FUNCTION _escapeCorrectionMode {
     RETURN "".
 }
 
-LOCAL FUNCTION _escapeHandoffIdle {
+GLOBAL FUNCTION escapeHandoffIdle {
     RETURN stateGet("phase","") = "ESCAPE" AND NOT ABORT AND NOT phaseShouldYield
         AND WARP = 0 AND SHIP = KUNIVERSE:ACTIVEVESSEL
         AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
@@ -111,7 +111,7 @@ LOCAL FUNCTION _escapeHandoffNodeOwned {
 
 LOCAL FUNCTION _escapeHandoffCurrent {
     PARAMETER receipt.
-    RETURN _escapeHandoffIdle() AND receipt["MISSION"] = stateGet("mission_id","")
+    RETURN escapeHandoffIdle() AND receipt["MISSION"] = stateGet("mission_id","")
         AND receipt["MISSION"] <> "" AND receipt["LAUNCH"] = stateGetNum("launch_time",0).
 }
 
@@ -119,7 +119,7 @@ GLOBAL FUNCTION escapeBurnRecover {
     PARAMETER seq.
     PARAMETER targetPe.
     PARAMETER peTolerance.
-    IF NOT _escapeHandoffIdle()
+    IF NOT escapeHandoffIdle()
             OR NOT (ESCAPE_RESIDUAL_RECOVERY_DV > 0 AND ESCAPE_RESIDUAL_RECOVERY_DV <= 1) {
         RETURN _escapeHold("controls-or-recovery-limit").
     }

@@ -463,6 +463,36 @@ GLOBAL FUNCTION returnEscapeRecover {
     RETURN escapeBurnRecover(seq,_returnTargetPe(),RETURN_ESCAPE_PE_TOLERANCE).
 }
 
+// The planner identifies the approved vector. The executor separately
+// records the mission, epoch and ignition state before its scheduled wait.
+LOCAL FUNCTION _escapeScheduled {
+    PARAMETER nd.
+    LOCAL plan IS stateGet("burn_escape_schedule",LEXICON()).
+    IF NOT plan:HASKEY("UT") OR NOT plan:HASKEY("PRO") OR NOT plan:HASKEY("NORMAL")
+            OR NOT plan:HASKEY("RADIAL") OR NOT plan:HASKEY("PE") { RETURN FALSE. }
+    IF NOT escapeHandoffIdle() OR NOT HASNODE OR ALLNODES:LENGTH <> 1 OR NEXTNODE <> nd
+            OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
+            OR NOT (SHIP:ORBIT:ECCENTRICITY >= 0 AND SHIP:ORBIT:ECCENTRICITY < 1)
+            OR NOT (SHIP:AVAILABLETHRUST > 0 AND SHIP:MASS > 0)
+            OR getTarget(""):TOUPPER <> BODY:BODY:NAME:TOUPPER
+            OR stateGet("burn_phase","") <> "ESCAPE" OR stateGet("burn_body","") <> BODY:NAME
+            OR stateGet("burn_pending","") <> "true" OR stateGet("burn_started","") <> "false"
+            OR stateGet("burn_status","") <> "" OR stateGet("mission_id","") = ""
+            OR stateGet("burn_mission_id","") <> stateGet("mission_id","")
+            OR stateGetNum("burn_launch_time",-1) <> stateGetNum("launch_time",0) { RETURN FALSE. }
+    LOCAL ignition IS stateGetNum("burn_start_time",-1).
+    LOCAL cost IS nd:DELTAV:MAG.
+    RETURN ignition >= TIME:SECONDS+15 AND ignition <= nd:TIME AND nd:TIME < 1e30
+        AND ABS(nd:TIME-stateGetNum("burn_node_time",-1)) < 0.5
+        AND ABS(nd:TIME-plan["UT"]) < 0.5 AND plan["PE"] = _returnTargetPe()
+        AND ABS(nd:PROGRADE-plan["PRO"]) < 0.001 AND ABS(nd:NORMAL-plan["NORMAL"]) < 0.001
+        AND ABS(nd:RADIALOUT-plan["RADIAL"]) < 0.001
+        AND cost > 0 AND cost < 1e30 AND cost <= SHIP:DELTAV:VACUUM
+        AND ABS(cost-stateGetNum("burn_dv",-1)) < 0.05
+        AND nd:TIME-TIME:SECONDS > 0.51*cost*SHIP:MASS/SHIP:AVAILABLETHRUST+10
+        AND nd:ORBIT:HASNEXTPATCH AND nd:ORBIT:NEXTPATCH:BODY = BODY:BODY.
+}
+
 GLOBAL FUNCTION phaseEscape {
     IF BODY:BODY = 0 {
         mLogError("Return escape requires a parent body.").
@@ -490,8 +520,10 @@ GLOBAL FUNCTION phaseEscape {
         PRINT "Inspect the actual parent orbit, then RUNPATH('0:/cmd/escaperecover.ks').".
         yieldToPrompt(). RETURN.
     }
-    IF HASNODE {
-        PRINT "Existing maneuver retained; remove/review it before automatic return planning.".
+    LOCAL scheduled IS HASNODE.
+    IF scheduled AND NOT _escapeScheduled(NEXTNODE) {
+        mLogWarn("STATS return-escape resume status=unverified nodeUt="+NEXTNODE:TIME).
+        PRINT "Existing maneuver retained. Review the node, saved burn and ignition time.".
         yieldToPrompt(). RETURN.
     }
 
@@ -509,7 +541,13 @@ GLOBAL FUNCTION phaseEscape {
 
     LOCAL target IS BODY:BODY.
     LOCAL targetPe IS _returnTargetPe().
-    LOCAL nd IS _planReturnEscape(target, targetPe).
+    LOCAL nd IS 0.
+    IF scheduled {
+        SET nd TO NEXTNODE.
+        mLog("STATS return-escape resume status=scheduled-unflown nodeUt="+nd:TIME).
+    } ELSE {
+        SET nd TO _planReturnEscape(target, targetPe).
+    }
     IF nd = 0 OR NOT nd:ISTYPE("Node") {
         mLogError("Return escape planning failed.").
         PRINT " ".
@@ -522,7 +560,7 @@ GLOBAL FUNCTION phaseEscape {
     LOCAL returnPatch IS _targetPatch(nd, target).
     IF returnPatch = 0 {
         mLogError("STATS return-escape hold reason=lost-parent-patch").
-        REMOVE nd.
+        IF NOT scheduled { REMOVE nd. }
         yieldToPrompt().
         RETURN.
     }
@@ -540,10 +578,22 @@ GLOBAL FUNCTION phaseEscape {
             + "/" + ROUND(SHIP:DELTAV:VACUUM,1) + " m/s".
         PRINT "  Predicted/target Kerbin Pe: " + ROUND(returnPatch:PERIAPSIS/1000,1)
             + "/" + ROUND(targetPe/1000,1) + " km".
-        REMOVE nd.
-        PRINT "  Rejected planner node removed; mission held, no burn.".
+        IF scheduled { PRINT "  Scheduled node retained for review.". }
+        ELSE {
+            REMOVE nd.
+            PRINT "  Rejected planner node removed; mission held, no burn.".
+        }
         yieldToPrompt().
         RETURN.
+    }
+    IF scheduled {
+        IF NOT _escapeScheduled(nd) {
+            mLogError("ESCAPE: scheduled maneuver changed or too close to ignition. No burn.").
+            yieldToPrompt(). RETURN.
+        }
+    } ELSE {
+        stateSet("burn_escape_schedule",LEXICON("UT",nd:TIME,"PRO",nd:PROGRADE,
+            "NORMAL",nd:NORMAL,"RADIAL",nd:RADIALOUT,"PE",targetPe)).
     }
     LOCAL success IS executeManeuver().
     IF NOT success AND NOT returnEscapeRecover(xferSeq) {
