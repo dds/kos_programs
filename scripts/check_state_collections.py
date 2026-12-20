@@ -133,7 +133,7 @@ def check_waypoint_is_durable_before_handoff():
             env,initial,updates,events,_=hop.fixture()
             initial['hop_route_index']=int(append)
             store=Store(initial);store.bind(env)
-            env['selectedWaypoint']=lambda:hop.NS(LATITUDE=1,LONGITUDE=3)
+            env['selectedWaypoint']=lambda:hop.waypoint(1,3)
             def interrupted(*args):raise PowerLoss()
             env['_hopScheduleSite']=interrupted
             source=function_body(hop.HOP,'hopWaypoint')

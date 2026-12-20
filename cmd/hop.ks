@@ -31,8 +31,8 @@ LOCAL FUNCTION _cmdHop {
         IF stateGet("hop_route_active",FALSE) { hopWaypoint(). RETURN. }
         LOCAL wp IS selectedWaypoint().
         IF wp = 0 { PRINT "Select a navigation waypoint on this body first.". RETURN. }
-        SET targetLat TO wp:LATITUDE.
-        SET targetLng TO wp:LONGITUDE.
+        SET targetLat TO wp:GEOPOSITION:LAT.
+        SET targetLng TO wp:GEOPOSITION:LNG.
     }
     RUNPATH("0:/cmd/hoproute.ks",LIST(LIST(targetLat,targetLng)),700,
         toleranceM,pitchDeg,maxBurnSeconds,maxApKm,hopTwr).

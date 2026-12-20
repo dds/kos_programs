@@ -38,6 +38,12 @@ class Lex(dict):
 class Reboot(Exception):pass
 
 
+def waypoint(lat,lng):
+    # WaypointValue exposes coordinates through GeoCoordinates, unlike SHIP.
+    return NS(NAME="Val's Ridge",GEOPOSITION=NS(LAT=lat,LNG=lng),
+              ISSELECTED=True,BODY=NS(NAME='Minmus'))
+
+
 def fixture():
     state=dict(phase='HOP_REVIEW',hop_route_active=True,hop_route_body='Minmus',hop_route_index=0,
                hop_route_sites=KList([KList([0,1]),KList([0,2])]),hop_inflight=True,
@@ -153,14 +159,14 @@ def check_waypoint_and_economy_return():
     env,state,updates,events,keys=fixture()
     execute('hopWaypoint',env)
     assert not updates and len(state['hop_route_sites'])==2
-    env['selectedWaypoint']=lambda:NS(LATITUDE=1,LONGITUDE=3)
+    env['selectedWaypoint']=lambda:waypoint(1,3)
     try:execute('hopWaypoint',env)
     except Reboot:pass
     assert state['hop_route_sites']==[[0,1],[1,3]] and state['hop_route_pending']==1
     assert updates==dict(HOP_TARGET_LAT=1,HOP_TARGET_LNG=3)
     env,state,updates,events,keys=fixture()
     state['hop_route_index']=1
-    env['selectedWaypoint']=lambda:NS(LATITUDE=2,LONGITUDE=4)
+    env['selectedWaypoint']=lambda:waypoint(2,4)
     try:execute('hopWaypoint',env)
     except Reboot:pass
     assert state['hop_route_sites']==[[0,1],[0,2],[2,4]] and state['hop_route_pending']==2
@@ -294,7 +300,7 @@ def check_selected_waypoint_command():
         active=fault in ('active','active-wrong-phase')
         state.update(vehicle='Espoir',mission_id='minmus_contract_lander_return',
                      phase='HOP_REVIEW' if active else 'SURFACE_REVIEW',hop_route_active=active)
-        wp=NS(LATITUDE=1.214,LONGITUDE=-45.200,ISSELECTED=True,BODY=NS(NAME='Minmus'))
+        wp=waypoint(1.214,-45.200)
         waypoints=KList([wp]);runs=[]
         env['SHIP'].THRUST=0;env['SHIP'].CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
         env.update(targetLat=999,targetLng=999,toleranceM=750,pitchDeg=45,
@@ -314,7 +320,7 @@ def check_selected_waypoint_command():
                     'pitchDeg','maxBurnSeconds','maxApKm','hopTwr'),args))
                 invoke(route_nodes,child)
         env['RUNPATH']=runpath
-        if fault=='numeric':env.update(targetLat=wp.LATITUDE,targetLng=wp.LONGITUDE);waypoints.clear()
+        if fault=='numeric':env.update(targetLat=1.214,targetLng=-45.200);waypoints.clear()
         if fault=='missing':waypoints.clear()
         if fault=='unselected':wp.ISSELECTED=False
         if fault=='foreign':wp.BODY.NAME='Mun'

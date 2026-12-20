@@ -170,7 +170,7 @@ GLOBAL FUNCTION hopWaypoint {
     IF NOT _hopSurfaceReady() { RETURN. }
     LOCAL wp IS selectedWaypoint().
     IF wp = 0 { PRINT "Select a navigation waypoint on this body first.". RETURN. }
-    LOCAL site IS LIST(wp:LATITUDE,wp:LONGITUDE).
+    LOCAL site IS LIST(wp:GEOPOSITION:LAT,wp:GEOPOSITION:LNG).
     IF NOT _hopDestinationAllowed(site) { RETURN. }
     // Only the outer list changes; existing coordinate pairs are read-only.
     LOCAL sites IS stateGet("hop_route_sites",LIST()):COPY.
