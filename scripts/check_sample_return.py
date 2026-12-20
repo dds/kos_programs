@@ -98,6 +98,31 @@ def check_collection():
     container.DECOUPLEDIN = -1
     saved.pop('sample_manifest')
     assert not env['sampleSurfaceStored'](False) and 'sample_manifest' not in saved
+    # C1.1 left the science dwell early with four titles already boxed.
+    # Read-only verification must still refuse to create a manifest.
+    import check_surface_return as home
+    dc = NS(STAGE=0)
+    env.update(RETURN_SEQUENCE=Items(['SAMPLE_ENTRY','SAMPLE_DESCENT']),
+               RETURN_DESCENT_RELEASE_ALT=0,AEROBRAKE_AP_BURN=0,
+               RETURN_REENTRY_DIR='RETROGRADE',RETURN_PE_MIN=52000,RETURN_PE_TOLERANCE=500,
+               RETURN_BURN_STAGE_LIMIT=1,STAGE=NS(NUMBER=1),sampleIdle=lambda:True,
+               sampleSeparator=lambda _:dc,sampleCapsuleEquipped=lambda:True,
+               mLogError=lambda *_:None,fixture_wait=lambda _:None,fixture_text=Text)
+    saved['phase']='RETURN_SETUP'
+    ship.STATUS='ORBITING'
+    ready=lambda:invoke(home.SETUP,'_returnCapsuleReady',dict(env))
+    assert not ready() and 'sample_manifest' not in saved
+    ship.STATUS='LANDED'
+    saved['phase']='SURFACE_RETURN_SETUP'
+    env['TIME'].SECONDS+=4
+    box.DATA[:]=[NS(TITLE=Text(t)) for t in titles]
+    assert ready() and saved['sample_manifest']==dict.fromkeys(titles,1)
+    box.DATA.pop()
+    assert not ready() and saved['sample_manifest']==dict.fromkeys(titles,1)
+    box.DATA.clear()
+    saved.pop('sample_manifest')
+    assert not ready()
+    print('PASS: early landed return recovers four boxed titles, refuses empty, missing and orbital bootstrap')
     print('PASS: C1 accepts additional boxed records only with the original manifest complete and protects the new counts')
     print('PASS: low-space deploy, no transmission, duplicate records, stalled collection and detached storage')
 

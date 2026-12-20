@@ -21,7 +21,10 @@ record remaining uncertainty before closing a task.
   and moved ignition 113 s earlier. Verify radialModel=ellipse and the
   full powered footprint on further runs. Boot 018 accepted the same
   node with a predicted 24 m miss inside 750 m and flew the 42.7 m/s
-  deorbit. Boot 019 entered LAND_ASSIST. Verify touchdown separately.
+  deorbit. Boot 019 landed 14.3 m from the waypoint with 1596.8 m/s.
+  Boot 020 ended before dwell completion. The save showed four boxed
+  subjects but no manifest. Early SURFACE_RETURN_SETUP now collects and
+  verifies on the ground. Confirm ascent and shielded return in KSP.
 
 - Verify C1's linked PRELAUNCH reboot after the accidental debris selection.
   Ordinary returns ignore vessel targets. Check that a rescue requires R

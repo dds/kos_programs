@@ -117,7 +117,23 @@ LOCAL FUNCTION _returnCapsuleReady {
     } ELSE IF NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
         SET reason TO "return_decoupler not protected by stage limit".
     } ELSE IF NOT sampleSurfaceStored(FALSE) {
-        SET reason TO "missing or unverified ScienceBox records".
+        // An early surface departure can precede the dwell's Collect All.
+        // Reconcile already boxed data or collect loose records while still
+        // landed. Never bootstrap a missing manifest after liftoff.
+        IF stateGet("phase","") = "SURFACE_RETURN_SETUP"
+                AND (SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED") {
+            IF NOT sampleSurfaceStored(TRUE) { WAIT 1. }
+            IF NOT sampleIdle() OR sampleSeparator("return_decoupler") <> dc
+                    OR NOT sampleCapsuleEquipped() OR NOT (SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED") {
+                SET reason TO "controls, hardware or surface state changed during collection".
+            } ELSE IF NOT sampleSurfaceStored(FALSE) {
+                SET reason TO "ScienceBox collection incomplete. Resume SURFACE_SCIENCE to verify the readings".
+            } ELSE {
+                mLog("STATS sample return verified ScienceBox before early surface departure").
+            }
+        } ELSE {
+            SET reason TO "missing or unverified ScienceBox records".
+        }
     }
     IF reason <> "" {
         mLogError("Sample return held. " + reason + ".").
