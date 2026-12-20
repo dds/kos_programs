@@ -3539,6 +3539,16 @@ lower flow triggers a new search. Energy-flow references scale with Sun distance
 changed panel counts invalidate the reference. Eclipse/unreadable measurements
 retain the last successful reference. Old saves without a measured peak learn
 one on their next successful search. Explicit forced-search commands still work.
+During airless descent the controller uses the cached axis to roll toward
+the Sun while preserving the commanded thrust direction. It rechecks the
+panel count and readout type after staging. An invalid cache leaves ordinary
+guidance in control and uses the original top-side aim on final descent.
+Roll requests stay within 15 degrees of the current roll and stop tracking
+the Sun at upright height. There is no search or wait during descent.
+Look for `STATS landing-diag solar` in the landing diagnostic at or below
+20 m. `generationVerified=True` requires positive measured energy flow.
+Sun exposure alone cannot verify generation or net battery charging.
+
 These geometry/cache changes pass source-driven fixtures; in-game validation
 of site selection, finite burns and panel telemetry is still required.
 

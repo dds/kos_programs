@@ -10,7 +10,7 @@ from check_codebase import ROOT, function_body
 from check_deorbit_geometry import Vec, evaluate
 from check_runtime_contracts import KList
 
-SOURCE = (ROOT / 'lib/solar.ks').read_text()
+SOURCE = (ROOT / 'lib/solar.ks').read_text() + (ROOT / 'lib/solar_readout.ks').read_text()
 SOURCE = SOURCE.replace('SAS OFF.', 'SET SAS TO FALSE.').replace('UNLOCK STEERING.', 'unlock().')
 # KerboScript concatenates scalar values into strings; Python does not.
 SOURCE = SOURCE.replace('"fixed-" + (i+1)', 'fixedLabel(i+1)')
@@ -61,8 +61,8 @@ def environment():
                shipPowerFraction=lambda: .8)
     env.update({name:float(value) for name,value in
                 re.findall(r'GLOBAL (SOLAR_\w+) IS (\d+(?:\.\d+)?)\.',SOURCE)})
-    env['_solarPanelInfo'] = lambda: ks.call('_solarPanelInfo', env)
-    env['_solarCacheReference'] = lambda: ks.call('_solarCacheReference', env)
+    env['solarPanelInfo'] = lambda: ks.call('solarPanelInfo', env)
+    env['solarCacheReference'] = lambda: ks.call('solarCacheReference', env)
     env['_solarOrient'] = lambda *args: ks.call('_solarOrient', env, *args)
     env['_solarRefine'] = lambda axis,flow,*_:Items((axis,flow,env['SOLAR_AIM_TOLERANCE']))
     env['_solarRefinedHold'] = lambda *args:ks.call('_solarRefinedHold',env,*args)
@@ -126,15 +126,15 @@ def check_cache_decisions():
 def check_reference_and_persistence():
     env, saved, _, _, _, reading = environment()
     env['SUN'].POSITION = Vec((2e10, 0, 0))
-    assert env['_solarCacheReference']() == 2.5  # Inverse-square irradiance.
+    assert env['solarCacheReference']() == 2.5  # Inverse-square irradiance.
     saved['solar_axis_panels'] = 2
-    assert env['_solarCacheReference']() < 0
+    assert env['solarCacheReference']() < 0
     saved['solar_axis_panels'] = 1
-    env['_solarPanelInfo'] = lambda: dict(COUNT=1, SCALED=0)
+    env['solarPanelInfo'] = lambda: dict(COUNT=1, SCALED=0)
     saved['solar_axis_scaled'] = 0
-    assert env['_solarCacheReference']() < 0  # Exposure/mixed units cannot use irradiance scaling.
+    assert env['solarCacheReference']() < 0  # Exposure/mixed units cannot use irradiance scaling.
     env['SUN'].POSITION = Vec((1e10, 0, 0))
-    assert env['_solarCacheReference']() == 10
+    assert env['solarCacheReference']() == 10
     ks.call('_solarFinish', env, Vec((1, 0, 0)), False, 'reuse', 11.)
     assert saved['solar_axis_peak'] == 11 and saved['solar_axis'] == [1, 0, 0]
     reading[0] = 0

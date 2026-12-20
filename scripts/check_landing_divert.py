@@ -158,8 +158,7 @@ def check_recorded_terminal_efficiency():
         env.update(LANDING_ECONOMY_BRAKE=1,LANDING_ECONOMY_TERMINAL_RETARGET=enabled,
                    V=lambda *values:Vec(values),
                    _landingFinalTerrainCheck=lambda *_:None,
-                   lmGravity=lambda:ctx['GRAV'],
-                   _landingSolarRollSteering=lambda forward,*_:forward)
+                   lmGravity=lambda:ctx['GRAV'])
         ctx.update(STATE='TARGET_REFINE',POSITION=Vec((0,0,520.88)),height=520.88,
                    H_SPEED=.589,H_VEL=Vec((.589,0,0)),V_SPEED=-18.8,DOWN_SPEED=18.8,
                    MAX_ACC=3.2704,PLAN_ACC=3.2704,BRAKE_GRAV=1.62846,
@@ -208,8 +207,7 @@ def check_terminal_profile_policy():
                    MAX_ACC=3.27,PLAN_ACC=3.27,BRAKE_GRAV=1.62846)
         env['SHIP'].UP=NS(VECTOR=ctx['UP_VEC'])
         calls=[]
-        env.update(_landingSolarRollSteering=lambda forward,*_:forward,
-                   V=lambda *values:Vec(values),lmGravity=lambda:ctx['GRAV'],
+        env.update(V=lambda *values:Vec(values),lmGravity=lambda:ctx['GRAV'],
                    lmDirectionToTarget=lambda *args:call('lmDirectionToTarget',env,*args),
                    lmHoverSteering=lambda *args:call('lmHoverSteering',env,*args),
                    lmEconomyDescentSpeed=lambda *args:(calls.append(args),25)[1])

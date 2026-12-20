@@ -181,7 +181,7 @@ GLOBAL FUNCTION _landingCoastAlarm {
         RETURN.
     }
     // Informational warp-stop only: the resident guidance loop still owns
-    // the live gates. Never solar-aim, warp or block during descent.
+    // the live gates. Never run a solar search, warp or block during descent.
     LOCAL wakeUt IS TIME:SECONDS + transitionEta.
     LOCAL priorUt IS ctx["COAST_ALARM_UT"].
     // One warning per coast. Keep an earlier warning even when the live
@@ -236,7 +236,7 @@ GLOBAL FUNCTION _landingSetSteering {
     PARAMETER ctx.
     PARAMETER steeringVec.
     SET ctx["TARGET_STEERING"] TO steeringVec.
-    SET landingSteeringTarget TO steeringVec.
+    SET landingSteeringTarget TO _landingSolarRollSteering(ctx,steeringVec).
     LOCK STEERING TO landingSteeringTarget.
 }
 
@@ -897,6 +897,11 @@ GLOBAL FUNCTION landExecute {
         "MCC_PULSE_UNTIL", 0,
         "MCC_SETTLE_UNTIL", 0,
         "TARGET_STEERING", SHIP:UP:VECTOR,
+        "SOLAR_STAGE", -1,
+        "SOLAR_AXIS", V(0,0,0),
+        "SOLAR_TOP", V(0,0,0),
+        "SOLAR_MODE", "off",
+        "SOLAR_SAMPLED", FALSE,
         "BRAKE_ALIGN_BLOCKED", FALSE,
         "DIVERT_PENDING", FALSE,
         "ECONOMY_FOOTPRINT_TRIED", FALSE,
@@ -974,6 +979,9 @@ GLOBAL FUNCTION landExecute {
         }
 
         landingDiagnosticTick(ctx).
+        IF ctx["STATE"] = "VERTICAL_DESCENT" OR ctx["STATE"] = "HOVER_REFINE" {
+            _landingSolarSample(ctx).
+        }
         WAIT tickRate.
     }
 

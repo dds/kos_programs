@@ -1,11 +1,8 @@
 // ============================================================
 // solar.ks  —  Solar attitude + power readouts  (0:/lib/solar.ks)
 //
-// Small and standalone on purpose: anything that spends time in
-// space can load it. orientForSolar finds the attitude that
-// maximizes MEASURED panel energy flow (no assumption about the
-// panel layout) and can keep steering locked. Shared power readers come
-// from power.ks; electrical management itself belongs to AmpYear.
+// orientForSolar measures the best panel attitude and can hold it.
+// solar_readout.ks and power.ks also serve phases without solar steering.
 // ============================================================
 
 @CLOBBERBUILTINS ON.
@@ -38,30 +35,6 @@ IF DEFINED PHASES_HAS_SOLAR { SET PHASES_HAS_SOLAR TO TRUE. }
 
 // Command-core hibernation is handled by the stock "Hibernate in
 // Warp" part toggle (set in the VAB), so this lib no longer pokes it.
-
-// Sum of "energy flow" over all solar panels (falls back to
-// "sun exposure"); -1 when no readable panel fields exist.
-GLOBAL FUNCTION shipSolarFlow {
-    LOCAL total IS -1.
-    FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("ModuleDeployableSolarPanel") {
-            LOCAL m IS p:GETMODULE("ModuleDeployableSolarPanel").
-            IF m:HASFIELD("energy flow") {
-                SET total TO MAX(total, 0) + m:GETFIELD("energy flow").
-            } ELSE IF m:HASFIELD("sun exposure") {
-                SET total TO MAX(total, 0) + m:GETFIELD("sun exposure").
-            }
-        }
-    }
-    RETURN total.
-}
-
-GLOBAL FUNCTION shipHasSolarPanels {
-    FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("ModuleDeployableSolarPanel") { RETURN TRUE. }
-    }
-    RETURN FALSE.
-}
 
 // Fix the full attitude for this turn, then follow only the Sun's motion.
 // Reading SHIP:FACING inside the lock moves the goal as the craft turns.
@@ -275,7 +248,7 @@ LOCAL FUNCTION _solarFinish {
     stateSet("solar_axis", LIST(
         ROUND(aShip:X, 4), ROUND(aShip:Y, 4), ROUND(aShip:Z, 4))).
     IF flow > 0 {
-        LOCAL info IS _solarPanelInfo().
+        LOCAL info IS solarPanelInfo().
         stateSet("solar_axis_peak", MAX(flow, referenceFlow)).
         stateSet("solar_axis_distance", SUN:POSITION:MAG).
         stateSet("solar_axis_panels", info["COUNT"]).
@@ -289,35 +262,6 @@ LOCAL FUNCTION _solarFinish {
         + " charge=" + ROUND(shipPowerFraction() * 100, 1) + "pct"
         + " steeringHeld=" + lockSteering
         + " rateDeg=" + ROUND(SHIP:ANGULARVEL:MAG*180/CONSTANT:PI,3)).
-}
-
-LOCAL FUNCTION _solarPanelInfo {
-    LOCAL count_ IS 0.
-    LOCAL scaled IS 1.
-    FOR part IN SHIP:PARTS {
-        IF part:HASMODULE("ModuleDeployableSolarPanel") {
-            SET count_ TO count_ + 1.
-            IF NOT part:GETMODULE("ModuleDeployableSolarPanel"):HASFIELD("energy flow") {
-                SET scaled TO 0.
-            }
-        }
-    }
-    RETURN LEXICON("COUNT", count_, "SCALED", scaled).
-}
-
-// A measured peak belongs to a panel set and measurement type. Energy
-// flow changes with Sun distance; exposure/mixed fallbacks cannot be scaled.
-LOCAL FUNCTION _solarCacheReference {
-    LOCAL info IS _solarPanelInfo().
-    LOCAL peak IS stateGetNum("solar_axis_peak", -1).
-    LOCAL distance_ IS stateGetNum("solar_axis_distance", 0).
-    IF peak <= 0 OR distance_ <= 0 OR SUN:POSITION:MAG <= 0
-            OR stateGetNum("solar_axis_panels", -1) <> info["COUNT"]
-            OR stateGetNum("solar_axis_scaled", -1) <> info["SCALED"] { RETURN -1. }
-    LOCAL distanceRatio IS distance_ / SUN:POSITION:MAG.
-    IF info["SCALED"] > 0 { RETURN peak * distanceRatio ^ 2. }
-    IF ABS(distanceRatio - 1) > 0.02 { RETURN -1. }
-    RETURN peak.
 }
 
 LOCAL FUNCTION _solarSunOccluded {
@@ -446,7 +390,7 @@ LOCAL FUNCTION _solarOrient {
     IF ABORT OR NOT KUNIVERSE:TIMEWARP:ISSETTLED OR TIME:SECONDS >= deadlineUt { RETURN FALSE. }
     mLog("STATS solar search status=begin force=" + forceSearch
         + " budget=" + ROUND(deadlineUt-TIME:SECONDS,2) + " turnTimeout=" + SOLAR_AIM_TIMEOUT).
-    LOCAL referenceFlow IS _solarCacheReference().
+    LOCAL referenceFlow IS solarCacheReference().
 
     LOCAL cached IS stateGet("solar_axis", LIST()).
     IF NOT forceSearch AND referenceFlow > 0 AND cached:ISTYPE("List") AND cached:LENGTH >= 3 {

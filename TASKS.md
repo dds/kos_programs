@@ -6,6 +6,10 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Check `STATS landing-diag solar` on the next airless landing. Compare
+  measured flow, axis error and charge against the surface science session.
+  The new roll geometry has controller tests and needs in-game validation.
+
 - Espoir-Minmus-Lander7 reached Kerbin AEROBRAKE with full EC and 52.57 km
   Pe after manual ESCAPE and a 0.0955 m/s MCC. On the next return verify
   solar charging through the circularization and ESCAPE waits. Check for

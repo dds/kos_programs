@@ -89,15 +89,83 @@ GLOBAL FUNCTION _landingTargetRefineSteering {
     RETURN (ctx["UP_VEC"] + leanVec):NORMALIZED.
 }
 
-GLOBAL FUNCTION _landingSolarRollSteering {
-    PARAMETER forwardVec.
-    PARAMETER upVec.
+// Validate the orbital measurement once per stack, never search in flight.
+LOCAL FUNCTION _landingSolarAxis {
+    LOCAL saved IS stateGet("solar_axis",LIST()).
+    LOCAL none IS V(0,0,0).
+    IF NOT saved:ISTYPE("List") OR saved:LENGTH <> 3 { RETURN none. }
+    FOR component IN saved {
+        IF NOT component:ISTYPE("Scalar") OR NOT (ABS(component) <= 1.001) { RETURN none. }
+    }
+    LOCAL axis IS V(saved[0],saved[1],saved[2]).
+    IF ABS(axis:MAG-1) > 0.01 OR NOT (solarCacheReference() > 0) { RETURN none. }
+    RETURN axis:NORMALIZED.
+}
 
-    IF forwardVec:MAG < 0.01 { RETURN upVec. }
+// LOOKDIRUP fixes the thrust direction. Its starboard and top vectors
+// are the craft's X and Y axes. Only their combination can change with roll.
+GLOBAL FUNCTION _landingSolarRollSteering {
+    PARAMETER ctx.
+    PARAMETER forwardVec.
+    SET ctx["SOLAR_MODE"] TO "off".
+    // Coast corrections already command a specific roll. Leave drift
+    // arrest, stage settling and the initial turn to guidance as well.
+    IF ctx["STATE"] = "COAST_MCC" OR ctx["DISCARD_PENDING"]
+            OR TIME:SECONDS < ctx["STAGE_UNTIL"] { RETURN forwardVec. }
+    IF forwardVec:MAG < 0.01 { RETURN ctx["UP_VEC"]. }
     LOCAL fwd IS forwardVec:NORMALIZED.
-    LOCAL sunVec IS VXCL(fwd, SUN:POSITION - SHIP:POSITION).
-    IF sunVec:MAG < 0.01 { RETURN fwd. }
-    RETURN LOOKDIRUP(fwd, sunVec:NORMALIZED).
+    LOCAL vertical IS ctx["STATE"] = "VERTICAL_DESCENT".
+    IF vertical AND _landingBottomRadar() <= LANDING_FINAL_HOVER_ALT
+            AND ctx["H_SPEED"] > LANDING_FINAL_HOVER_HSPEED { RETURN fwd. }
+    IF VDOT(SHIP:FACING:FOREVECTOR,fwd) < COS(15) { RETURN fwd. }
+    LOCAL currentTop IS VXCL(fwd,SHIP:FACING:TOPVECTOR):NORMALIZED.
+    // Don't initiate a turn on the legs or chase an ill-defined azimuth
+    // when the Sun lies almost along the thrust axis.
+    IF SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED"
+            OR (vertical AND _landingBottomRadar() <= UPRIGHT_ALT) {
+        IF ctx["SOLAR_TOP"]:MAG < 0.5 { SET ctx["SOLAR_TOP"] TO currentTop. }
+        SET ctx["SOLAR_MODE"] TO "hold".
+        RETURN LOOKDIRUP(fwd,ctx["SOLAR_TOP"]).
+    }
+    IF ctx["SOLAR_STAGE"] <> STAGE:NUMBER {
+        SET ctx["SOLAR_AXIS"] TO _landingSolarAxis().
+        SET ctx["SOLAR_STAGE"] TO STAGE:NUMBER.
+    }
+    LOCAL axis IS ctx["SOLAR_AXIS"].
+    IF axis:MAG < 0.5 {
+        IF NOT vertical { RETURN fwd. }
+        SET axis TO V(0,1,0).
+        SET ctx["SOLAR_MODE"] TO "top".
+    } ELSE { SET ctx["SOLAR_MODE"] TO "cached". }
+    LOCAL sunSide IS VXCL(fwd,SUN:POSITION:NORMALIZED).
+    IF sunSide:MAG < 0.1 OR ABS(axis:Z) > 0.995 {
+        SET ctx["SOLAR_MODE"] TO "hold".
+        RETURN LOOKDIRUP(fwd,currentTop).
+    }
+    LOCAL basis IS LOOKDIRUP(fwd,sunSide:NORMALIZED).
+    LOCAL desiredTop IS (basis:TOPVECTOR*axis:Y - basis:STARVECTOR*axis:X):NORMALIZED.
+    // Limit roll demand relative to actual attitude, even on a 180° change.
+    LOCAL current IS LOOKDIRUP(fwd,currentTop).
+    LOCAL rollError IS ARCTAN2(VDOT(desiredTop,current:STARVECTOR),VDOT(desiredTop,currentTop)).
+    LOCAL stepDeg IS MAX(-15,MIN(15,rollError)).
+    RETURN LOOKDIRUP(fwd,currentTop*COS(stepDeg)+current:STARVECTOR*SIN(stepDeg)).
+}
+
+GLOBAL FUNCTION _landingSolarSample {
+    PARAMETER ctx.
+    IF ctx["SOLAR_SAMPLED"] OR SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED"
+            OR _landingBottomRadar() > 20 { RETURN. }
+    SET ctx["SOLAR_SAMPLED"] TO TRUE.
+    LOCAL info IS solarPanelInfo().
+    LOCAL flow IS shipSolarFlow().
+    LOCAL verified IS info["SCALED"] > 0 AND flow > 0.
+    LOCAL axis IS ctx["SOLAR_AXIS"].
+    LOCAL err IS -1.
+    IF axis:MAG > 0.5 { SET err TO VANG(SHIP:FACING*axis,SUN:POSITION). }
+    landingDiagnosticRecord(ctx,"STATS landing-diag solar ut="+TIME:SECONDS
+        +" bottom="+_landingBottomRadar()+" mode="+ctx["SOLAR_MODE"]
+        +" axisErr="+ROUND(err,2)+" panels="+info["COUNT"]+" energyFields="+info["SCALED"]
+        +" flow="+ROUND(flow,4)+" generationVerified="+verified+" ec="+ROUND(shipPowerFraction(),3)).
 }
 
 GLOBAL FUNCTION _landingTargetRefineTick {
@@ -409,30 +477,21 @@ GLOBAL FUNCTION _landingVerticalTick {
     }
 
     LOCAL verticalSteering IS ctx["UP_VEC"].
-    LOCAL solarRoll IS FALSE.
     IF finalHover {
         SET verticalSteering TO lmHoverSteering(
             ctx["H_VEL"], ctx["UP_VEC"]).
     } ELSE IF bottomAlt <= UPRIGHT_ALT {
         SET verticalSteering TO SHIP:UP:VECTOR.
-        SET solarRoll TO TRUE.
     } ELSE IF ctx["HAS_TARGET"] {
         SET verticalSteering TO lmApproachSteering(
             ctx["TARGET_LAT"], ctx["TARGET_LNG"], 0, ctx["H_VEL"],
             ctx["UP_VEC"], ctx["POSITION"]).
-        SET solarRoll TO TRUE.
     } ELSE {
         SET verticalSteering TO lmHoverSteering(
             ctx["H_VEL"], ctx["UP_VEC"]).
-        SET solarRoll TO TRUE.
     }
 
-    IF solarRoll {
-        _landingSetSteering(ctx, _landingSolarRollSteering(
-            verticalSteering, ctx["UP_VEC"])).
-    } ELSE {
-        _landingSetSteering(ctx, verticalSteering).
-    }
+    _landingSetSteering(ctx, verticalSteering).
 
     LOCAL descentSpeed IS lmDescentSpeed(
         bottomAlt, TOUCHDOWN_SPEED, UPRIGHT_ALT, HIGH_DESCENT_SPEED).
@@ -462,7 +521,7 @@ GLOBAL FUNCTION _landingVerticalTick {
         + "/" + ROUND(targetVs,1)
         + " hs=" + ROUND(horizontalSpeed,1)
         + " hover=" + _landingBoolText(finalHover)
-        + " solar=" + _landingBoolText(solarRoll),
+        + " solar=" + ctx["SOLAR_MODE"],
         1, 2, 13, GREEN, FALSE, touchdownEta, targetVs, 0).
 
     IF bottomAlt > LANDING_TOUCHDOWN_ALT {
@@ -477,8 +536,7 @@ GLOBAL FUNCTION _landingSurfaceSettleTick {
     _landingSetThrottle(ctx, 0).
     vesselDeployGear().
     IF _landingBottomRadar() <= UPRIGHT_ALT * 2 {
-        _landingSetSteering(ctx, _landingSolarRollSteering(
-            SHIP:UP:VECTOR, ctx["UP_VEC"])).
+        _landingSetSteering(ctx, SHIP:UP:VECTOR).
     }
 
     _landingHudText(ctx, "SETTLE bottom=" + ROUND(_landingBottomRadar(),0)
@@ -486,6 +544,6 @@ GLOBAL FUNCTION _landingSurfaceSettleTick {
         + "/" + LANDING_TOUCHDOWN_SETTLE_TICKS
         + " vs=" + ROUND(ctx["V_SPEED"],1)
         + " hs=" + ROUND(ctx["H_SPEED"],1)
-        + " solar=true",
+        + " solar=" + ctx["SOLAR_MODE"],
         1, 2, 13, GREEN, FALSE).
 }
