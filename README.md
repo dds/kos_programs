@@ -2119,8 +2119,20 @@ RUNPATH("0:/cmd/landsite.ks",LEXICON("lat",12.3,"lng",45.6)).
 REBOOT.
 ```
 
-The command requires a safe, idle parking orbit and no node/interrupted burn.
-It preserves the mission, saves a fixed target, and selects atmospheric deorbit
+To **replace a saved site**, select the new navigation waypoint and run
+`RUNPATH("0:/cmd/landsite.ks").` again. You can also repeat the numeric
+form. Both work from idle `LAND_DEORBIT` or `ATMO_DEORBIT` before ignition
+when this flight has a confirmed fixed site. Check the printed coordinates
+before rebooting. The light, radio and return settings stay in effect.
+On Mun or Minmus, `RUNPATH("0:/cmd/landlight.ks","status").` shows the
+saved coordinates and radio policy.
+
+The command requires a safe, idle parking orbit with no maneuver node or saved
+burn pending. If an unflown deorbit node is still present, review it first.
+To discard that node, run `RUNPATH("0:/cmd/deorbitretry.ks").` and select
+the replacement site **before** rebooting.
+
+`landsite` preserves the mission, saves a fixed target, and selects atmospheric deorbit
 at Duna/Kerbin or the existing airless deorbit at Ike. Duna additionally requires
 measured powered-touchdown authority, fuel and attached stock chutes. Kerbin
 requires chutes and measured deorbit fuel plus50m/s reserve; strong touchdown
@@ -2129,7 +2141,9 @@ The planner still validates reachability, terrain, light and radio before a burn
 
 For a steep waypoint on **Espoir Mun C1**, run the following at the idle
 `LAND_DEORBIT` prompt with no node. It searches within 1,000 m of the
-confirmed coordinates. In `LANDING_REVIEW` it uses the selected waypoint.
+confirmed coordinates even if the active waypoint changed. To refine a new
+waypoint, run the no-argument form first, then the radius form before
+rebooting. In `LANDING_REVIEW` the radius form uses the selected waypoint.
 
 ```ks
 RUNPATH("0:/cmd/landsite.ks",1000).

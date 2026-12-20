@@ -58,6 +58,10 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Flight validation
 
+- [ ] On the held Mun flight, replace the fixed site from `LAND_DEORBIT`.
+  Compare `landlight` status before reboot with the new deorbit coordinates
+  and check that the saved radio and return settings survive.
+
 - [ ] Compare second-burn lateral targeting with Mun C1.1 (149.7 m at
   brake completion, 27.8 s and 59.9 m/s in approach, 14.3 m at touchdown).
   Check vertical stopping margin, transfer release, flare and solar roll.

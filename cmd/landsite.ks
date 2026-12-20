@@ -1,4 +1,4 @@
-// Choose a surveyed site or refine a held target. No node or burn is created here.
+// Choose or replace a surveyed site before deorbit. No node or burn is created here.
 // RUNPATH("0:/cmd/landsite.ks").  // selected waypoint
 // RUNPATH("0:/cmd/landsite.ks",LEXICON("lat",12.3,"lng",45.6)).
 // RUNPATH("0:/cmd/landsite.ks",1000).  // search within metres of the
@@ -79,24 +79,35 @@ LOCAL FUNCTION _cmdLandsite {
     IF vehicle = "" OR mid = "" { PRINT "No selected mission; nothing changed.". RETURN. }
     IF NOT bootApplyMissionConfig(vehicle,mid,HOMECONNECTION:ISCONNECTED) { RETURN. }
     LOCAL startPhase IS stateGet("phase","").
-    LOCAL saved IS nearby AND startPhase = "LAND_DEORBIT".
-    IF (startPhase <> "LANDING_REVIEW" AND NOT saved) OR NOT landingReviewOrbitSafe() OR HASNODE {
-        PRINT "Choose the site from safe idle LANDING_REVIEW with no existing/interrupted maneuver.". RETURN.
+    LOCAL next IS "LAND_DEORBIT".
+    IF SHIP:BODY:ATM:EXISTS { SET next TO "ATMO_DEORBIT". }
+    LOCAL replacing IS startPhase = next.
+    IF NOT replacing AND startPhase <> "LANDING_REVIEW" {
+        PRINT "Choose a site from LANDING_REVIEW or replace it before deorbit ignition.". RETURN.
+    }
+    IF NOT landingReviewOrbitSafe() {
+        PRINT "Requires safe idle parking orbit, Abort clear and no interrupted burn. Target unchanged.". RETURN.
+    }
+    IF HASNODE {
+        PRINT "Existing node preserved. Review it before changing the landing site.". RETURN.
     }
     LOCAL context IS landingOrbitContext().
-    IF nearby {
-        IF SHIP:BODY:ATM:EXISTS OR LANDING_SITE_SCAN_ENABLE > 0 OR LANDING_REQUIRE_SITE > 0
-                OR stateGet("burn_pending","false") = "true" OR stateGet("burn_started","false") = "true" {
-            PRINT "Nearby search requires an idle airless landing with no separate site scan or pending burn.". RETURN.
-        }
+    IF replacing AND (stateGet("landing_site_context","") <> context OR TARGET_LOCK <= 0 OR LANDING_FLEXIBLE_SITE > 0) {
+        PRINT "No confirmed fixed site for this flight. Select a waypoint from LANDING_REVIEW.". RETURN.
+    }
+    IF stateGet("burn_pending","false") = "true" OR stateGet("burn_started","false") = "true" {
+        PRINT "Saved burn still present. Check cmd/burnreport before changing the landing site.". RETURN.
+    }
+    IF nearby AND (SHIP:BODY:ATM:EXISTS OR LANDING_SITE_SCAN_ENABLE > 0 OR LANDING_REQUIRE_SITE > 0) {
+        PRINT "Nearby search requires an airless landing with no separate site scan.". RETURN.
     }
     LOCAL lat IS 999.
     LOCAL lng IS 999.
-    IF saved {
-        IF stateGet("landing_site_context","") <> context OR TARGET_LOCK <= 0 OR LANDING_FLEXIBLE_SITE > 0 {
-            PRINT "No confirmed fixed site for this flight. Select a waypoint from LANDING_REVIEW.". RETURN.
-        }
+    // Only the radius form refines the saved site. A fresh waypoint or
+    // explicit pair must never silently fall back to the previous lock.
+    IF nearby AND replacing {
         SET lat TO TARGET_LAT. SET lng TO TARGET_LNG.
+        PRINT "Refining saved coordinates. To replace them, run landsite without a radius.".
     } ELSE IF coords:HASKEY("lat") AND coords:HASKEY("lng") {
         SET lat TO coords["lat"]. SET lng TO coords["lng"].
     } ELSE IF coords:LENGTH = 0 {
@@ -115,9 +126,7 @@ LOCAL FUNCTION _cmdLandsite {
     IF ABS(lat) > maxLat {
         PRINT "Target latitude is outside this orbit's reach. Adjust the plane or select another site.". RETURN.
     }
-    LOCAL next IS "LAND_DEORBIT".
     IF SHIP:BODY:ATM:EXISTS {
-        SET next TO "ATMO_DEORBIT".
         LOCAL ready IS entryLandingPreflight().
         IF NOT ready["OK"] { PRINT "Landing hardware/fuel check failed: " + ready["REASON"]. RETURN. }
     }
@@ -129,7 +138,8 @@ LOCAL FUNCTION _cmdLandsite {
     }
     IF NOT landingReviewOrbitSafe() OR HASNODE OR landingOrbitContext() <> context
             OR stateGet("phase","") <> startPhase
-            OR (nearby AND (stateGet("burn_pending","false") = "true" OR stateGet("burn_started","false") = "true")) {
+            OR (replacing AND stateGet("landing_site_context","") <> context)
+            OR stateGet("burn_pending","false") = "true" OR stateGet("burn_started","false") = "true" {
         PRINT "Vehicle state changed. Target unchanged.". RETURN.
     }
     IF nearby {
@@ -144,7 +154,8 @@ LOCAL FUNCTION _cmdLandsite {
     missionOverrideUpdate(LEXICON("TARGET_LAT",lat,"TARGET_LNG",lng,"TARGET_LOCK",1,
         "TARGET_WAYPOINT","","LANDING_USE_WAYPOINTS",0,"LANDING_AUTO_TARGET",0,
         "LANDING_FLEXIBLE_SITE",0,"LANDING_ECONOMY_TERMINAL_RETARGET",0)).
-    stateSet("landing_site_context",landingOrbitContext()).
+    IF replacing AND next = "ATMO_DEORBIT" { stateRemove("atmo_deorbit_plan"). }
+    stateSet("landing_site_context",context).
     stateSet("phase",next).
     PRINT "Landing site saved: " + lat + "," + lng + "; next=" + next + ". No burn started.".
     PRINT "REBOOT. to plan the targeted deorbit; light/radio/fuel checks remain in force.".

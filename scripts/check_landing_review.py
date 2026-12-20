@@ -85,6 +85,57 @@ def check_hold_and_site_command():
     print('PASS: parking review never advances or creates a node; explicit waypoint/numeric site preserves identity, and unsafe orbit/control/context/hardware/coordinates cannot write landing intent')
 
 
+def check_repeat_selection():
+    for air in (False,True):
+        for case in ('waypoint','coords','missing','stale','unlocked','flexible','node','pending',
+                     'started','deorbit','unreachable','wrong-body-phase','abort','thrust','changed','hardware'):
+            env,ship,state,events,overrides,world=fixture(air)
+            if not air:
+                ship.BODY.NAME='Mun'
+                state['mission_id']='mun_lander_return'
+            overrides.update(RETURN_PE=44000,LANDING_LIGHT_MODE='SUNLIT',
+                             LANDING_RADIO_MODE='OFFLINE',LANDING_REQUIRE_KERBIN=0)
+            env.update(opts=native(dict(lat=16.439944,lng=-50.152854)),
+                       stateRemove=lambda key:state.pop(key,None))
+            entry.call(COMMAND,'_cmdLandsite',env)
+            assert overrides['TARGET_LAT']==16.439944
+            if air:state['atmo_deorbit_plan']={'lat':16.439944}
+            env.update(overrides)
+            env['opts']=Map()
+            world['waypoint']=NS(GEOPOSITION=NS(LAT=native(0),LNG=native(24)))
+            if case=='coords':env['opts']=native(dict(lat=-7,lng=0))
+            if case=='missing':world['waypoint']=0
+            if case=='stale':state['landing_site_context']='other flight'
+            if case=='unlocked':env['TARGET_LOCK']=0
+            if case=='flexible':env['LANDING_FLEXIBLE_SITE']=1
+            if case=='node':env['HASNODE']=True
+            if case=='pending':state['burn_pending']='true'
+            if case=='started':state['burn_started']='true'
+            if case=='deorbit':state['deorbit_burn_started']='true'
+            if case=='unreachable':
+                ship.ORBIT.INCLINATION=0
+                world['waypoint'].GEOPOSITION.LAT=native(30)
+            if case=='wrong-body-phase':state['phase']='LAND_DEORBIT' if air else 'ATMO_DEORBIT'
+            if case=='abort':env['ABORT']=True
+            if case=='thrust':ship.THRUST=1
+            if case=='changed':
+                def changed():
+                    state['landing_site_context']='changed'
+                    return world['waypoint']
+                env['selectedWaypoint']=changed
+            if case=='hardware':env['STAGE'].DELTAV.VACUUM=0
+            before=state.copy()
+            expected=overrides.copy()
+            entry.call(COMMAND,'_cmdLandsite',env)
+            if case=='changed':before['landing_site_context']='changed'
+            if case in ('waypoint','coords') or (case=='hardware' and not air):
+                lat,lng=(-7,0) if case=='coords' else (0,24)
+                expected.update(TARGET_LAT=lat,TARGET_LNG=lng)
+                before.pop('atmo_deorbit_plan',None)
+            assert overrides==expected and state==before and not events,(air,case,state,overrides)
+    print('PASS: repeat landsite changes only the selected coordinates, preserves radio and return policy, and refuses stale or unsafe replacements')
+
+
 def check_nearby_site():
     # Boot 015 center grade. Surrounding terrain is synthetic.
     for case in ('steep','safe','review','none','invalid','abort','switch','node','warp','pending',
@@ -222,6 +273,7 @@ def check_old_deorbit_routes_to_review():
 
 if __name__=='__main__':
     check_hold_and_site_command()
+    check_repeat_selection()
     check_nearby_site()
     check_landing_reserve()
     check_legacy_ops_upgrade()
