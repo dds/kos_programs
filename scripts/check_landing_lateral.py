@@ -115,7 +115,99 @@ def check_minmus_flats():
     print('PASS: rotating Minmus single-stage/sea-level Flats case corrects1.2km to%.1fm without inventing transfer fuel or skipping guidance at zero terrain elevation' % miss)
 
 
+
+def check_flare():
+    from check_espoir_fleet import profile
+    env=environment()
+    env.update(profile('mun_lander_return'))
+    # C1.1 boot 019. The 54 m TR cross error is a proxy for the missing
+    # geometric cross component. Test both signs and a larger displacement.
+    pos=Vec((205463.,0,0));vel=Vec((-118.3,0,11.9))
+    up=pos.NORMALIZED
+    acc=8/2.03646
+    body=env['SHIP'].BODY
+    g=body.MU/pos.MAG**2-11.9**2/pos.MAG
+    live,ctx=fixture(gravity=g,twr=acc/g,horizontal=11.9,down=118.3,height=4666.)
+    live.update(profile('mun_lander_return'))
+    ctx.update(POSITION=pos,UP_VEC=up,H_VEL=Vec((0,0,11.9)),STATE='BRAKING_BURN',
+               TAGGED_RELEASED=True,DIVERT_SEARCH=dict(EXHAUSTED=False),TARGET_ELEVATION=797.,BRAKE_GRAV=body.MU/body.RADIUS**2)
+    def site(y):return Vec((200797.,y,464.)).NORMALIZED*200797.
+    target=site(54)
+    live['LATLNG']=lambda *_:NS(ALTITUDEPOSITION=lambda _:target)
+    live['SHIP'].FACING.FOREVECTOR=up
+    info=live['_landingBrakeSteeringInfo'](ctx)
+    expected=env['_landingPredictionCommand'](pos,vel,acc,acc,797,target,True)
+    baseline=env['_landingPredictionCommand'](pos,vel,acc,acc,797,target,False)
+    actual=ctx['steering']*(info['THROTTLE']*acc)
+    assert info['LATERAL'] and (actual-expected).MAG<1e-8 and expected[1]>0
+    assert abs(expected[0]-baseline[0])<1e-10 and expected[2]>baseline[2]
+    live['SHIP'].FACING.FOREVECTOR=-ctx['steering']
+    assert live['_landingBrakeSteeringInfo'](ctx)['THROTTLE']==0
+    for key,val in [('TAGGED_RELEASED',False),('HAS_TARGET',False),('DIVERT_PENDING',True)]:
+        ctx[key]=val
+        assert not live['_landingBrakeSteeringInfo'](ctx)['LATERAL']
+        ctx[key]=not val
+    for speed in (0,2,11.9,18):
+        for available in (1.5,1.7,2.5,4,15):
+            for side in (-5000,-54,0,54,5000):
+                h=Vec((0,0,speed))
+                base=env['lmBrakeThrust'](h,-118.3,-30,up,available,g)
+                guided=env['lmFlareThrust'](base,h,site(side)-pos,up,available,g,4666,118.3)
+                assert abs(guided[0]-base[0])<1e-10
+                if available<=g:
+                    assert (guided-base).MAG==0
+                    continue
+                assert guided.MAG<=available+1e-9 and guided[1]*side>=0
+                assert math.hypot(*guided[1:])<=guided[0]*math.tan(math.radians(10))+1e-9
+                if speed==0 and side:assert guided[1]*side>0
+    for height,down,base in ((90,120,up*3),(500,0,up*2),(500,50,up*acc),(500,50,up*g)):
+        result=env['lmFlareThrust'](base,up*0,target-pos,up,acc,g,height,down)
+        assert (result-base).MAG<1e-10
+    print('PASS: second-burn flight and prediction agree, preserving upward acceleration, thrust saturation and alignment cutoff')
+
+
+def check_c11_replay():
+    from check_espoir_fleet import profile
+    env=environment()
+    env.update(profile('mun_lander_return'))
+    omega=env['landingRotationVector']()
+    def replay(side,guided,lag):
+        target=Vec((200797.,side,464.)).NORMALIZED*200797.
+        pos=Vec((205463.,0,0));vel=Vec((-118.3,0,11.9))
+        mass=2.03646
+        facing=pos.NORMALIZED
+        dt=.2
+        for i in range(450):
+            up=pos.NORMALIZED
+            height=pos.MAG-200797
+            vs=float(vel@up)
+            hs=(vel-up*vs).MAG
+            assert height>100 and vs<0
+            if height<=1000 and hs<=1 and abs(vs+env['lmDescentSpeed'](height,2,3,30))<=5:
+                return (up-target.NORMALIZED).MAG*200000, i*dt, 2843.93*math.log(2.03646/mass)
+            command=env['_landingPredictionCommand'](pos,vel,8/mass,8/mass,797,target,guided)
+            if command.MAG>0:
+                gain=dt/(lag+dt)
+                facing=(facing*(1-gain)+command.NORMALIZED*gain).NORMALIZED
+                if facing@command.NORMALIZED<math.cos(math.radians(15)):command=command*0
+                else:command=facing*command.MAG
+            a=command+env['_landingPredictionGravity'](pos,vel,omega)
+            pos=pos+vel*dt+a*(dt**2/2)
+            vel=vel+a*dt
+            mass-=mass*command.MAG*dt/2843.93
+        raise AssertionError('no safe capture')
+    old=replay(54,False,0)
+    new=replay(54,True,0)
+    assert 130<old[0]<170 and new[0]<10 and new[1]<=old[1]+2 and new[2]<old[2]+3,(old,new)
+    for side in (-100,54,100):
+        delayed=replay(side,True,.5)
+        assert delayed[0]<20 and delayed[2]<old[2]+5,delayed
+    print('PASS: C1.1 approximate rotating Mun flare %.1fm -> %.1fm, %.1f -> %.1fm/s impulse, delayed steering <20m' %
+        (old[0],new[0],old[2],new[2]))
+
 if __name__=='__main__':
+    check_flare()
+    check_c11_replay()
     check_thrust_bounds()
     check_live_predictor_and_attitude()
     for cross in (0,1200,2000,-2000):run_case(cross)

@@ -398,6 +398,9 @@ def surface_fixture(saved=None):
 def surface_run(env):
     # Adapt native implicit number-to-string coercion only, as in entry tests.
     source=SURFACE.replace('stateGetNum("launch_time",0)','flightStamp()')
+    env['KUNIVERSE']=NS(TIMEWARP=NS(ISSETTLED=True))
+    env['_scienceSurfaceReady']=lambda body,status:run(source,'_scienceSurfaceReady',
+        dict(env,groundBody=body,groundStatus=status))
     return run(source,'phaseSurfaceScience',env)
 
 
@@ -467,6 +470,32 @@ def check_surface_session_and_reboot():
     print('PASS: settled surface session owns its review alarm before sampling, runs at1x without solar turns, keeps deadline across reboot, handles no KAC/link/power and stops safely on Abort or loss of touchdown')
 
 
+def check_unwarp_bounce():
+    for case in ('bounce','deadline','thrust','abort','moving'):
+        env,saved,events=surface_fixture()
+        ship=env['SHIP']
+        def wait(delay):
+            env['TIME'].SECONDS+=delay
+            t=env['TIME'].SECONDS
+            if t>=109:
+                ship.STATUS='FLYING' if t<112 else 'LANDED'
+                if case=='thrust':ship.THRUST=1
+                if case=='abort' and t>110:env['ABORT']=True
+                if case=='moving':ship.GROUNDSPEED=1
+                if case=='deadline':env['TIME'].SECONDS=max(110,t)
+        def pulse(*args):
+            assert ship.STATUS=='LANDED'
+            assert env['TIME'].SECONDS<109 or env['TIME'].SECONDS>=113
+        env.update(fixture_wait=wait,SCIENCE_SURFACE_STORE=1,scienceFlightPulse=pulse,
+                   sampleSurfaceStored=lambda _:events.append('stored') or True)
+        surface_run(env)
+        ok=case in ('bounce','deadline')
+        assert ('advance' in events)==('stored' in events)==ok,(case,events)
+        assert saved['surface_science_deadline']==110 and env['TIME'].SECONDS<125
+        assert events.count(('alarm',110))==events.count(('delete','surface-alarm'))==1
+    print('PASS: airborne at review wake pauses science until stable contact, no timer reset or powered departure')
+
+
 def check_surface_guards():
     for fault in ('abort','body','airborne','vs','hs','thrust','raw','pilot','dwell','ec','cutoff','deadline'):
         env,saved,events=surface_fixture()
@@ -521,5 +550,6 @@ if __name__ == '__main__':
     check_lander_provider_and_radio_policy()
     check_surface_power_provider()
     check_surface_session_and_reboot()
+    check_unwarp_bounce()
     check_surface_guards()
     check_mapping_ellipses()

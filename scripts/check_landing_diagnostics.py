@@ -120,7 +120,7 @@ def check_retained_lateral_history():
     ctx.update(STATE='BRAKING_BURN',TARGET_THROTTLE=1)
     env['SHIP'].THRUST=2
     env['SHIP'].CONTROL.MAINTHROTTLE=1
-    steering=dict(LATERAL=True,LATERAL_YAW=10,LATERAL_MISS=1200,
+    steering=dict(LATERAL=True,LATERAL_YAW=10,LATERAL_MISS=1200,LATERAL_RANGE=1234,
                   CROSS_ERR=1190,ALIGNED=True,THROTTLE=1)
     for now in range(180):
         env['TIME'].SECONDS=now
@@ -135,7 +135,7 @@ def check_retained_lateral_history():
     assert capture['BRAKE_ROWS'][-1]!=before[-1] and 'stage=2' in capture['BRAKE_ROWS'][-1]
     for index in range(200):env['landingDiagnosticRecord'](ctx,Text('late terminal control '+str(index)),True)
     assert not ops and len(capture['BRAKE_ROWS'])<=12
-    assert 'geometricCross=1200' in capture['BRAKE_ROWS'][0]
+    assert 'geometricCross=1200' in capture['BRAKE_ROWS'][0] and 'range=1234' in capture['BRAKE_ROWS'][0]
     ctx.update(STATE='TOUCHDOWN',TARGET_THROTTLE=0)
     env['SHIP'].THRUST=0;env['SHIP'].CONTROL.MAINTHROTTLE=0
     assert env['landingDiagnosticTick'](ctx,True)

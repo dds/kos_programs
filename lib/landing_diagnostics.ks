@@ -188,6 +188,7 @@ GLOBAL FUNCTION landingDiagnosticBrake {
         + " stage=" + STAGE:NUMBER + " height=" + ROUND(_landingBurnHeight(ctx),0)
         + " hs=" + ROUND(ctx["H_SPEED"],1) + " vs=" + ROUND(ctx["V_SPEED"],1)
         + " active=" + steering["LATERAL"] + " yaw=" + ROUND(steering["LATERAL_YAW"],2)
+        + " range=" + ROUND(steering["LATERAL_RANGE"],1)
         + " geometricCross=" + ROUND(steering["LATERAL_MISS"],0)
         + " trCross=" + ROUND(steering["CROSS_ERR"],0)
         + " aligned=" + steering["ALIGNED"] + " throttle=" + ROUND(steering["THROTTLE"],2).

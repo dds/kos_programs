@@ -42,7 +42,7 @@ def fixture(gravity=1.63, twr=8, horizontal=400, down=80, height=5000):
                _landingTrajError=lambda c: dict(FOUND=False, DIST=999999,
                                                CROSS_SIGNED=0, CROSS=0),
                _landingLogBrakeComplete=lambda *args: None)
-    for name in ('lmBrakeNetAcc', 'lmBrakeEnvelope', 'lmBrakeThrust',
+    for name in ('lmBrakeNetAcc', 'lmBrakeEnvelope', 'lmBrakeThrust','lmFlareThrust',
                  'lmBrakeFullNetAcc','lmBrakeDescentTarget','lmEconomyBrakeThrust','lmBrakeLateralThrust',
                  'lmHorizontalBrakeGateArmed', 'lmReleaseDriftLead',
                  'lmApproachTransitTime', 'lmFixedApproachPlan', 'lmDirectionToTarget',

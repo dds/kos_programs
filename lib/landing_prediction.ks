@@ -19,6 +19,7 @@ LOCAL FUNCTION _landingPredictionCommand {
     PARAMETER planAcc.
     PARAMETER elevation.
     PARAMETER targetPosition IS V(0,0,0).
+    PARAMETER released IS FALSE.
     LOCAL upVec IS pos:NORMALIZED.
     LOCAL verticalSpeed IS VDOT(vel,upVec).
     LOCAL hVel IS VXCL(upVec,vel).
@@ -48,6 +49,10 @@ LOCAL FUNCTION _landingPredictionCommand {
         IF height > envelope["V"] AND height > TERMINAL_ALT { RETURN pos*0. }
         LOCAL desiredVs IS -lmDescentSpeed(height,TOUCHDOWN_SPEED,UPRIGHT_ALT,HIGH_DESCENT_SPEED).
         SET command TO lmBrakeThrust(hVel,verticalSpeed,desiredVs,upVec,maxAcc,effectiveG).
+        IF released AND targetPosition:MAG > 0 AND LANDING_POWERED_LEAD > 0
+                AND LANDING_ECONOMY_BRAKE > 0 AND LANDING_FLEXIBLE_SITE <= 0 AND planAcc*COS(15) > surfaceG {
+            SET command TO lmFlareThrust(command,hVel,targetPosition-pos,upVec,maxAcc,effectiveG,height,-verticalSpeed).
+        }
     }
     // Flight clamps throttle to one even when gravity support alone exceeds
     // available thrust. A forecast may never turn that request into a hover.
@@ -88,6 +93,7 @@ GLOBAL FUNCTION landingPredictBrake {
     LOCAL elapsed IS 0.
     LOCAL impulse IS 0.
     LOCAL pauseLeft IS 0.
+    LOCAL released IS FALSE.
     LOCAL iteration IS 0.
     LOCAL taggedSite IS LANDING_RELEASE_AFTER_BRAKE > 0 AND LANDING_FLEXIBLE_SITE <= 0
         AND targetPosition:MAG > 0 AND stack["STAGES"]:LENGTH > 1.
@@ -135,6 +141,7 @@ GLOBAL FUNCTION landingPredictBrake {
             IF NOT (retainedMass > 0 AND height > gate["V"]) {
                 SET failure["REASON"] TO "tagged-release-clearance". RETURN failure.
             }
+            SET released TO TRUE.
             SET massNow TO retainedMass. SET stageIndex TO 1.
             SET item TO nextItem. SET fuelLeft TO item["FUEL"].
             SET pauseLeft TO 2*MAX(0.05,LANDING_STAGE_SETTLE).
@@ -162,7 +169,7 @@ GLOBAL FUNCTION landingPredictBrake {
         }
         LOCAL datum IS elevation.
         IF checkPath { SET datum TO modelAsl-height. }
-        LOCAL command IS _landingPredictionCommand(pos,vel,maxAcc,planAcc,datum,targetPosition).
+        LOCAL command IS _landingPredictionCommand(pos,vel,maxAcc,planAcc,datum,targetPosition,released).
         LOCAL flow IS command:MAG*massNow/item["EXHAUST"].
         IF pauseLeft > 0 { SET command TO pos*0. SET flow TO 0. SET step TO MIN(step,pauseLeft). }
         IF flow > 0 { SET step TO MIN(step,fuelLeft/flow). }
@@ -175,7 +182,7 @@ GLOBAL FUNCTION landingPredictBrake {
         IF stageIndex = 0 AND stack["RESERVE_ACC"] > 0 {
             SET midpointPlan TO MIN(midpointAcc,stack["RESERVE_ACC"]).
         }
-        LOCAL midpointCommand IS _landingPredictionCommand(midpointPos,midpointVel,midpointAcc,midpointPlan,datum,targetPosition).
+        LOCAL midpointCommand IS _landingPredictionCommand(midpointPos,midpointVel,midpointAcc,midpointPlan,datum,targetPosition,released).
         // The live controller holds a command between ticks. At a discrete
         // brake/coast boundary, midpoint reevaluation must not erase the
         // initial powered step (or integrate a position kick with no impulse).

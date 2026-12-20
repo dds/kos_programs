@@ -9,6 +9,42 @@ GLOBAL SCIENCE_SURFACE_DWELL IS 600.
 GLOBAL SCIENCE_SURFACE_MIN_EC IS 0.05.
 GLOBAL SCIENCE_SURFACE_STORE IS 0.
 
+// Physics can briefly report FLYING when a landed craft comes off rails.
+// Pause instruments and require continuous contact before resuming, even
+// when the existing science deadline expired during the bounce.
+LOCAL FUNCTION _scienceSurfaceReady {
+    PARAMETER groundBody.
+    PARAMETER groundStatus.
+    LOCAL started IS TIME:SECONDS.
+    LOCAL stableSince IS -1.
+    LOCAL settling IS FALSE.
+    UNTIL ABORT OR SHIP:BODY <> groundBody OR TIME:SECONDS-started >= 15 {
+        IF NOT (SHIP:THRUST <= 0.001 AND SHIP:CONTROL:MAINTHROTTLE <= 0
+                AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0) { RETURN FALSE. }
+        IF SHIP:STATUS = groundStatus AND ABS(SHIP:VERTICALSPEED) <= 0.5 AND SHIP:GROUNDSPEED <= 0.5
+                AND KUNIVERSE:TIMEWARP:ISSETTLED {
+            IF NOT settling { RETURN TRUE. }
+            IF stableSince < 0 { SET stableSince TO TIME:SECONDS. }
+            IF TIME:SECONDS-stableSince >= 1 {
+                mLog("STATS surface-science settled elapsed="+(TIME:SECONDS-started)).
+                RETURN TRUE.
+            }
+        } ELSE {
+            IF groundStatus <> "LANDED" OR NOT (SHIP:STATUS = "LANDED" OR SHIP:STATUS = "FLYING"
+                    OR SHIP:STATUS = "SUB_ORBITAL") { RETURN FALSE. }
+            IF NOT settling {
+                mLog("STATS surface-science settling status="+SHIP:STATUS+" vs="+SHIP:VERTICALSPEED
+                    +" hs="+SHIP:GROUNDSPEED+" warp="+WARP).
+                SET settling TO TRUE.
+            }
+            SET stableSince TO -1.
+        }
+        SET WARP TO 0.
+        WAIT 0.2.
+    }
+    RETURN FALSE.
+}
+
 GLOBAL FUNCTION phaseSurfaceScience {
     SET WARP TO 0.
     WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED OR ABORT.
@@ -54,7 +90,10 @@ GLOBAL FUNCTION phaseSurfaceScience {
         + " deadline=" + deadline + " alarm=" + alarm + " resident=True storeOnly=" + storeOnly
         + " minTxEC=" + SCIENCE_SURFACE_MIN_EC).
     LOCAL txPaused IS FALSE.
-    UNTIL ABORT OR TIME:SECONDS >= deadline OR SHIP:BODY <> groundBody OR SHIP:STATUS <> groundStatus {
+    LOCAL ready IS TRUE.
+    UNTIL ABORT OR TIME:SECONDS >= deadline {
+        SET ready TO _scienceSurfaceReady(groundBody,groundStatus).
+        IF NOT ready OR TIME:SECONDS >= deadline { BREAK. }
         // Remain at1x so native data gathering and transmission can progress.
         // Never turn the landed probe to search for solar power.
         IF NOT storeOnly {
@@ -71,7 +110,7 @@ GLOBAL FUNCTION phaseSurfaceScience {
     SET WARP TO 0.
     IF alarm <> "" { DELETEALARM(alarm). }
     IF ABORT { RETURN. }
-    IF SHIP:BODY <> groundBody OR SHIP:STATUS <> groundStatus {
+    IF NOT ready OR NOT _scienceSurfaceReady(groundBody,groundStatus) {
         mLogError("Surface science interrupted: craft left its settled surface state.").
         yieldToPrompt(). RETURN.
     }
@@ -83,6 +122,10 @@ GLOBAL FUNCTION phaseSurfaceScience {
                 mLogError("Surface samples unverified. Check the capsule ScienceBox and reboot to retry collection.").
                 yieldToPrompt(). RETURN.
             }
+        }
+        IF NOT _scienceSurfaceReady(groundBody,groundStatus) {
+            mLogError("Surface contact lost during sample verification.").
+            yieldToPrompt(). RETURN.
         }
         PRINT "Capsule storage verified for each distinct science title.".
     } ELSE {

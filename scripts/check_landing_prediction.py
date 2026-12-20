@@ -135,6 +135,7 @@ def independent_inertial_capture(env,stack,pos,ground_vel,dt=.25,target=None,ele
         return vec*math.cos(angle)+cross(axis,vec)*math.sin(angle)+axis*float(axis@vec)*(1-math.cos(angle))
     inertial_pos=pos.copy();inertial_vel=ground_vel+cross(omega,pos)
     mass=stack['MASS'];index=0;item=stack['STAGES'][0];fuel=item['FUEL'];pause=0.;elapsed=0.
+    released=False
     while elapsed<600:
         pos=rotate(inertial_pos,-rate*elapsed)
         vel=rotate(inertial_vel-cross(omega,inertial_pos),-rate*elapsed)
@@ -144,6 +145,7 @@ def independent_inertial_capture(env,stack,pos,ground_vel,dt=.25,target=None,ele
         if env['LANDING_RELEASE_AFTER_BRAKE'] and index==0 and len(stack['STAGES'])>1 and hs<=env['APPROACH_HSPEED']:
             # Independent discrete mass accounting. No production staging
             # helper is used: throw away dry mass AND unused transfer fuel.
+            released=True
             mass-=item['DROP']+fuel;index=1
             item=stack['STAGES'][index];fuel=item['FUEL'];pause=2*max(.05,env['LANDING_STAGE_SETTLE'])
         if height<=1000 and hs<=1 and abs(vs+desired)<=5:
@@ -152,7 +154,7 @@ def independent_inertial_capture(env,stack,pos,ground_vel,dt=.25,target=None,ele
         acc=item['THRUST']/mass
         planned=min(acc,stack['RESERVE_ACC']) if index==0 and stack['RESERVE_ACC'] else acc
         force=env['_landingPredictionCommand'](pos,vel,acc,planned,elevation,
-            Vec((0,0,0)) if target is None else target)*mass
+            Vec((0,0,0)) if target is None else target,released)*mass
         if pause>0:force=force*0
         flow=force.MAG/item['EXHAUST']
         step=min(dt,fuel/flow) if flow else dt
@@ -272,11 +274,18 @@ def check_c1_terrain_budget():
     def miss(model,site):
         return world.RADIUS*math.acos(float(model['POSITION'].NORMALIZED@site.NORMALIZED))
     original,vertical=gate_site(0)
+    # Reproduce the old ignition miss without second-burn steering, then
+    # isolate the contribution of steering at the revised gate.
+    steer=env['lmFlareThrust']
+    env['lmFlareThrust']=lambda base,*_:base
     old=simulate(original,.035)
     site,revised=gate_site(cfg['LANDING_BRAKE_UNDERSHOOT_BIAS'])
+    first_only=simulate(site,.035)
+    env['lmFlareThrust']=steer
     result=simulate(site,.035)
     assert vertical==revised and miss(old,original)>env['APPROACH_RADIUS']==750
-    assert miss(result,site)<200 and result['IMPULSE']<old['IMPULSE']+2
+    assert miss(first_only,site)<200 and first_only['IMPULSE']<old['IMPULSE']+2
+    assert miss(result,site)<min(20,miss(first_only,site)) and result['IMPULSE']<old['IMPULSE']+2
     print('PASS: C1 flat-terrain replay reduces capture miss %.0fm to %.0fm with matching ignition gates and unchanged vertical protection' %
           (miss(old,original),miss(result,site)))
     assert result['VALID'] and result['STAGES_USED']==2 and result['LIMIT_SEC']==40

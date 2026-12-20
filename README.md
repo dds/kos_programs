@@ -312,7 +312,14 @@ On a fixed site with a tagged two-stage stack, the planner estimates drift
 between separation and the flare. The transfer engine can turn horizontal
 braking by up to 15° to leave velocity aimed toward the site. After release
 the lander aligns before reaching the higher of the vertical safety gate
-and `TERMINAL_ALT` (1,000 m). The actual attitude guard still controls thrust.
+and `TERMINAL_ALT` (1,000 m). During the second burn the lander keeps
+correcting along-track and sideways error using the thrust left after
+vertical braking. The low-speed correction is capped at 10° from upright
+and tapers toward zero speed as vertical arrest approaches. Close-range
+momentum arrest takes priority. The actual attitude guard still controls
+thrust. Check `range` and `geometricCross` in the landing-lateral rows.
+Yaw measures the horizontal command relative to horizontal retrograde.
+A large yaw during the flare can accompany a small tilt from upright.
 
 The powered planner and `cmd/deorbitcompare` scan the coast in time order.
 An intervening ridge can trigger braking well before the flats come into
@@ -817,8 +824,8 @@ Subtracting gravity directly from horizontal braking had inflated the
 reported stopping distance to74 km. The supplied510m/s, -30.8m/s,
 223.9m/s-transfer-credit case instead has a calculated gate of about41 km;
 this is a stopping bound, not a promised ignition distance or altitude.
-At lower horizontal speeds the controller and gate retain the original flare
-calculation. In the later RO9 economy report, `stageCredit=0 vectorGate=false`
+At lower horizontal speeds the vertical controller and stopping gate retain
+the original flare calculation. In the later RO9 economy report, `stageCredit=0 vectorGate=false`
 identified a missed profile setting. The rounded513.2/-18.2m/s,
 39.78/2.45m/s2 snapshot reproduces a9.45km vertical gate with the older math;
 the matching vector bound is4.50km at that same state even with zero credit.
@@ -2087,7 +2094,11 @@ landing engine and legs together, with Ike surface TWR preferably around2 or mor
 Capture's650m/s reserve is a planning floor, not a measured landing guarantee.
 
 After settled touchdown, `SURFACE_SCIENCE` brakes and holds attitude idle while
-the science sampler gathers readings for 600 seconds at 1×. The radio gets
+the science sampler gathers readings for 600 seconds at 1×. A brief loss of
+landed contact pauses sampling for up to 15 seconds. After a bounce it
+requires a full second of stable contact, keeping the original deadline.
+For a shielded return started before the dwell ends, surface return setup
+collects and verifies the readings before committing the ascent. The radio gets
 at most one request per instrument per visit, at least 30 seconds apart.
 Rebooting preserves those limits. Check retained data manually if a request
 fails. A KAC review alarm and persistent deadline survive a reboot. No KAC or

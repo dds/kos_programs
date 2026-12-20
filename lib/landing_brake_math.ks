@@ -131,3 +131,40 @@ GLOBAL FUNCTION lmBrakeLateralThrust {
     RETURN VDOT(thrustVec,upVec)*upVec
         + horizontalThrust:MAG*aimed:NORMALIZED.
 }
+
+// After transfer release the lander can still steer during vertical arrest.
+// Recompute the horizontal cubic that arrives at the waypoint at zero speed.
+// Its initial acceleration is 6*offset/t^2 - 4*velocity/t. Taper the desired
+// speed to zero as vertical capture approaches, even for unreachable sites.
+GLOBAL FUNCTION lmFlareThrust {
+    PARAMETER baseThrust.
+    PARAMETER horizontalVel.
+    PARAMETER targetOffset.
+    PARAMETER upVec.
+    PARAMETER maxAcc.
+    PARAMETER gravAcc.
+    PARAMETER height.
+    PARAMETER downSpeed.
+    LOCAL upward IS VDOT(baseThrust,upVec).
+    LOCAL net IS lmBrakeNetAcc(maxAcc,gravAcc).
+    LOCAL clearance IS MAX(BRAKE_MARGIN,LANDING_BRAKE_CLEARANCE).
+    IF net <= 0 OR upward <= gravAcc OR height <= clearance OR downSpeed <= 0 {
+        RETURN baseThrust.
+    }
+    LOCAL cap IS MIN(lmApproachAcceleration(maxAcc,gravAcc),
+        MIN(upward*TAN(MIN(10,MAX_TILT)),SQRT(MAX(0,maxAcc^2-upward^2)))).
+    IF cap <= 0.001 { RETURN baseThrust. }
+    LOCAL endSpeed IS lmDescentSpeed(MIN(height,TERMINAL_ALT/2),
+        TOUCHDOWN_SPEED,UPRIGHT_ALT,HIGH_DESCENT_SPEED)+5.
+    LOCAL remaining IS MIN((downSpeed-endSpeed)/net,
+        2*(height-clearance)/(downSpeed+endSpeed)).
+    IF remaining <= 0 { RETURN baseThrust. }
+    LOCAL response IS MAX(1,remaining/4).
+    LOCAL offset IS VXCL(upVec,targetOffset).
+    LOCAL desired IS offset*(1.5/MAX(1,remaining)).
+    LOCAL speedCap IS MIN(APPROACH_HSPEED*0.9,cap*remaining/2).
+    IF desired:MAG > speedCap { SET desired TO desired:NORMALIZED*speedCap. }
+    LOCAL lateral IS (desired-horizontalVel)/response.
+    IF lateral:MAG > cap { SET lateral TO lateral:NORMALIZED*cap. }
+    RETURN upVec*upward+lateral.
+}

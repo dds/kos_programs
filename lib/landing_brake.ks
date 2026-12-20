@@ -63,12 +63,14 @@ GLOBAL FUNCTION _landingBrakeSteeringInfo {
     IF ctx["H_SPEED"] > APPROACH_HSPEED { SET targetVs TO 0. }
     LOCAL fullVector IS LANDING_ECONOMY_BRAKE > 0
         AND (ctx["H_SPEED"] > APPROACH_HSPEED OR preview OR _landingApproachNeedsBrake(ctx)).
-    LOCAL lateralGuidance IS fullVector AND ctx["H_SPEED"] > APPROACH_HSPEED
-        AND LANDING_POWERED_LEAD > 0
+    LOCAL fixedSite IS LANDING_ECONOMY_BRAKE > 0 AND LANDING_POWERED_LEAD > 0
         AND LANDING_FLEXIBLE_SITE <= 0 AND ctx["HAS_TARGET"]
         AND NOT ctx["DIVERT_PENDING"] AND ctx["PLAN_ACC"]*COS(15) > ctx["BRAKE_GRAV"].
+    LOCAL flare IS fixedSite AND NOT fullVector AND LANDING_RELEASE_AFTER_BRAKE > 0 AND ctx["TAGGED_RELEASED"].
+    LOCAL lateralGuidance IS fixedSite AND ((fullVector AND ctx["H_SPEED"] > APPROACH_HSPEED) OR flare).
     LOCAL thrustVec IS ctx["UP_VEC"] * 0.
     LOCAL lateralYaw IS 0.
+    LOCAL lateralRange IS -1.
     LOCAL lateralMiss IS 0.
     IF fullVector {
         LOCAL descentAcc IS ctx["PLAN_ACC"].
@@ -78,19 +80,6 @@ GLOBAL FUNCTION _landingBrakeSteeringInfo {
             MAX(0, LANDING_BRAKE_REACTION_TIME), ctx["GRAV"]).
         SET thrustVec TO lmEconomyBrakeThrust(ctx["H_VEL"], ctx["V_SPEED"],
             targetVs, ctx["UP_VEC"], ctx["MAX_ACC"], ctx["GRAV"]).
-        IF lateralGuidance {
-            // Use the accepted site's cached elevation; POSITION would
-            // query terrain again on every powered guidance tick.
-            LOCAL targetOffset IS LATLNG(ctx["TARGET_LAT"],ctx["TARGET_LNG"]):ALTITUDEPOSITION(ctx["TARGET_ELEVATION"])
-                -ctx["POSITION"].
-            SET thrustVec TO lmBrakeLateralThrust(thrustVec,ctx["H_VEL"],targetOffset,
-                ctx["UP_VEC"],ctx["PLAN_ACC"],ctx["GRAV"]).
-            SET lateralMiss TO VXCL(ctx["H_VEL"],VXCL(ctx["UP_VEC"],targetOffset)):MAG.
-            LOCAL horizontalThrust IS VXCL(ctx["UP_VEC"],thrustVec).
-            IF horizontalThrust:MAG > 0.001 {
-                SET lateralYaw TO VANG(-ctx["H_VEL"],horizontalThrust).
-            }
-        }
     } ELSE {
         IF ctx["DIVERT_PENDING"] {
             SET targetVs TO -MIN(HIGH_DESCENT_SPEED, MAX(0, LANDING_DIVERT_SEARCH_DESCENT)).
@@ -98,6 +87,28 @@ GLOBAL FUNCTION _landingBrakeSteeringInfo {
         }
         SET thrustVec TO lmBrakeThrust(ctx["H_VEL"], ctx["V_SPEED"],
             targetVs, ctx["UP_VEC"], ctx["MAX_ACC"], ctx["GRAV"]).
+    }
+    IF lateralGuidance {
+        // The accepted elevation avoids a terrain query on each powered tick.
+        LOCAL targetOffset IS LATLNG(ctx["TARGET_LAT"],ctx["TARGET_LNG"]):ALTITUDEPOSITION(ctx["TARGET_ELEVATION"])
+            -ctx["POSITION"].
+        SET lateralRange TO VXCL(ctx["UP_VEC"],targetOffset):MAG.
+        IF flare {
+            LOCAL baseline IS thrustVec.
+            SET thrustVec TO lmFlareThrust(thrustVec,ctx["H_VEL"],targetOffset,ctx["UP_VEC"],
+                ctx["MAX_ACC"],ctx["GRAV"],height,ctx["DOWN_SPEED"]).
+            SET lateralGuidance TO (thrustVec-baseline):MAG > 0.0001.
+        } ELSE {
+            SET thrustVec TO lmBrakeLateralThrust(thrustVec,ctx["H_VEL"],targetOffset,
+                ctx["UP_VEC"],ctx["PLAN_ACC"],ctx["GRAV"]).
+        }
+        LOCAL horizontalThrust IS VXCL(ctx["UP_VEC"],thrustVec).
+        IF ctx["H_SPEED"] > 0.01 {
+            SET lateralMiss TO VXCL(ctx["H_VEL"],VXCL(ctx["UP_VEC"],targetOffset)):MAG.
+            IF horizontalThrust:MAG > 0.001 {
+                SET lateralYaw TO VANG(-ctx["H_VEL"],horizontalThrust).
+            }
+        }
     }
     LOCAL steeringTarget IS ctx["UP_VEC"].
     IF thrustVec:MAG > 0.001 { SET steeringTarget TO thrustVec:NORMALIZED. }
@@ -138,6 +149,7 @@ GLOBAL FUNCTION _landingBrakeSteeringInfo {
         "LATERAL", lateralGuidance,
         "LATERAL_YAW", lateralYaw,
         "LATERAL_MISS", lateralMiss,
+        "LATERAL_RANGE", lateralRange,
         "TARGET_VS", targetVs,
         "THROTTLE", throttleCommand
     ).

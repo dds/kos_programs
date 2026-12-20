@@ -24,7 +24,13 @@ record remaining uncertainty before closing a task.
   deorbit. Boot 019 landed 14.3 m from the waypoint with 1596.8 m/s.
   Boot 020 ended before dwell completion. The save showed four boxed
   subjects but no manifest. Early SURFACE_RETURN_SETUP now collects and
-  verifies on the ground. Confirm ascent and shielded return in KSP.
+  verifies on the ground. Boot 028 lost contact 0.6 s before review.
+  Boot 029 verified four records. Boot 030 reached SURFACE_REVIEW.
+  Test automatic settling on the next unwarp and confirm shielded return.
+  Check the post-release correction against the original 149.7 m brake
+  miss, 27.8 s approach and 59.9 m/s approach impulse. Inspect landing-lateral
+  range, alignment and throttle. Simulation assumes ideal or delayed steering
+  and estimates cross-track from TR because the original vector was absent.
 
 - Verify C1's linked PRELAUNCH reboot after the accidental debris selection.
   Ordinary returns ignore vessel targets. Check that a rescue requires R
