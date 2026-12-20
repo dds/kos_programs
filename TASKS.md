@@ -6,14 +6,13 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
-- Espoir-Mun-Lander-C1 `mun_lander_return` boot 020 accepted the nearby
-  site at 33.480885, 30.285877. The initial preview fell 81.7 km short
-  and the direct fit still predicted a 10 km miss. Verify the new
-  `powered-time` trial and capture error within 750 m on the next boot.
-  Compare range previews, full forecast count and elapsed
-  time, then compare predicted and flown brake capture. Check transfer
-  separation at the Mun, touchdown fuel against the 1,100 m/s relaunch
-  minimum and distinct titles in the ScienceBox. On return verify each
+- Espoir-Mun-Lander-C1 `mun_lander_return` boot 021 solved in 38/64
+  trials after the time shift. Boot 023 ignited at the predicted UT,
+  separated stage 2, captured 84 m from target and landed 14 m away with
+  1,501 m/s. Return boots 030–031 held after a fifth record (low-orbit
+  Goo) joined four verified surface titles. The sample library now
+  protects additions automatically. Verify the linked reboot reaches
+  ESCAPE with KSC preference and five stored records. On return verify each
   52–53 km pass, apoapsis repair, engine heating, separation clearance at
   42 km and capsule stability through parachute deployment. No breakup or
   thermal prediction is available from the source fixtures.

@@ -20,16 +20,27 @@ LOCAL FUNCTION _sampleCount {
     SET inventory[title_] TO inventory[title_]+1.
 }
 
-GLOBAL FUNCTION sampleStored {
-    LOCAL box IS sampleBox().
-    LOCAL expected IS stateGet("sample_manifest",LEXICON()).
-    IF box = 0 OR expected:LENGTH = 0 { RETURN FALSE. }
+LOCAL FUNCTION _sampleBoxCounts {
+    PARAMETER box.
     LOCAL actual IS LEXICON().
     FOR datum IN box:DATA { _sampleCount(actual,datum:TITLE). }
+    RETURN actual.
+}
+
+LOCAL FUNCTION _sampleContains {
+    PARAMETER actual.
+    PARAMETER expected.
+    IF expected:LENGTH = 0 { RETURN FALSE. }
     FOR key IN expected:KEYS {
         IF NOT actual:HASKEY(key) OR actual[key] < expected[key] { RETURN FALSE. }
     }
     RETURN TRUE.
+}
+
+GLOBAL FUNCTION sampleStored {
+    LOCAL box IS sampleBox().
+    IF box = 0 { RETURN FALSE. }
+    RETURN _sampleContains(_sampleBoxCounts(box),stateGet("sample_manifest",LEXICON())).
 }
 
 LOCAL FUNCTION _sampleInventory {
@@ -38,8 +49,7 @@ LOCAL FUNCTION _sampleInventory {
     PARAMETER surface.
     LOCAL box IS sampleBox().
     IF box = 0 OR ABORT { RETURN FALSE. }
-    LOCAL inventory IS LEXICON().
-    FOR datum IN box:DATA { _sampleCount(inventory,datum:TITLE). }
+    LOCAL inventory IS _sampleBoxCounts(box).
     LOCAL observed IS stateGet("science_flight_samples",LEXICON()).
     LOCAL pending IS stateGet("science_flight_pending",LEXICON()).
     LOCAL lowOk IS TRUE.
@@ -87,12 +97,19 @@ LOCAL FUNCTION _sampleInventory {
         mLog("STATS sample collection records="+box:DATA:LENGTH+" verified="+sampleStored()).
     }
     IF surface {
-        // Unavailable instruments (e.g. barometers in vacuum) can remain
-        // pending forever. Verify every actual title, including after a retry.
-        FOR title_ IN inventory:KEYS {
-            IF NOT stateGet("sample_manifest",LEXICON()):HASKEY(title_) { RETURN FALSE. }
+        // A later Collect All can add orbital science to a verified surface
+        // load. Never replace missing records or credit data still on an
+        // experiment. Re-read after collection before protecting additions.
+        LOCAL stored IS _sampleBoxCounts(box).
+        LOCAL prior IS stateGet("sample_manifest",LEXICON()).
+        IF ABORT OR NOT _sampleContains(stored,prior) OR NOT _sampleContains(stored,inventory) {
+            RETURN FALSE.
         }
-        RETURN sampleStored().
+        IF NOT _sampleContains(prior,stored) {
+            stateSet("sample_manifest",stored).
+            mLog("STATS sample manifest extended titles="+stored:LENGTH+" records="+box:DATA:LENGTH).
+        }
+        RETURN TRUE.
     }
     RETURN NOT loose AND pending:LENGTH = 0 AND reserved > 0 AND lowOk AND sampleStored().
 }

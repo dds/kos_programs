@@ -1758,8 +1758,15 @@ REBOOT.
 Use this handoff to preserve the sample-return policy. The standalone
 `home.ks` command configures a whole-stack return. Relaunch requires
 1,100 m/s in the active stage and verified capsule hardware and science.
+At both return setup checks, additional readings already in the retained
+ScienceBox join the manifest automatically once every earlier record is
+verified. A new title still on an experiment must be collected first.
+If held, check the reported reason and reboot at 1× with idle controls.
 The return uses a 10 km parking orbit, escape and MCC targeting a 52.5 km
-Kerbin Pe. Auto-warp is off. On each pass, the controller can spend excess
+Kerbin Pe. The Mun sample profile favors KSC longitude during escape and
+tries a site correction if Trajectories predicts impact before entry.
+Multiple passes can move the landing far from KSC. Auto-warp is off.
+On each pass, the controller can spend excess
 fuel lowering Ap within the 52–53 km corridor. It reserves 10 m/s for Pe
 repairs and checks for drift over 250 m after a skip.
 

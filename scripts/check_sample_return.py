@@ -72,8 +72,33 @@ def check_collection():
     assert not env['sampleStored']()
     collect()
     assert env['sampleSurfaceStored'](False)
+    # C1: four surface titles, then an orbital reading deposited manually.
+    # The original manifest must be intact before the library can grow it.
+    titles = ('materials', 'goo', 'temperature', 'pressure')
+    saved['sample_manifest'] = Record({title: 1 for title in titles})
+    box.DATA[:] = [NS(TITLE=Text(title)) for title in (*titles, 'orbital goo')]
+    box.COLLECTALL = lambda: (_ for _ in ()).throw(AssertionError('unexpected collection'))
+    original = box.DATA.pop(0)
+    assert not env['sampleSurfaceStored'](False)
+    assert set(saved['sample_manifest']) == set(titles)
+    box.DATA.append(original)
+    assert env['sampleSurfaceStored'](False)
+    extended = saved['sample_manifest']
+    assert extended['orbital goo'] == 1 and len(extended) == 5
+    assert env['sampleSurfaceStored'](False) and saved['sample_manifest'] is extended
+    box.DATA.append(NS(TITLE=Text('orbital goo')))
+    assert env['sampleSurfaceStored'](False) and saved['sample_manifest']['orbital goo'] == 2
+    box.DATA.pop()
+    assert not env['sampleStored']() and not env['sampleSurfaceStored'](False)
+    box.DATA.append(NS(TITLE=Text('orbital goo')))
+    assert env['sampleStored']()
     container.DECOUPLEDIN = 3
     assert not env['sampleStored']()
+    assert not env['sampleSurfaceStored'](False)
+    container.DECOUPLEDIN = -1
+    saved.pop('sample_manifest')
+    assert not env['sampleSurfaceStored'](False) and 'sample_manifest' not in saved
+    print('PASS: C1 accepts additional boxed records only with the original manifest complete and protects the new counts')
     print('PASS: low-space deploy, no transmission, duplicate records, stalled collection and detached storage')
 
 

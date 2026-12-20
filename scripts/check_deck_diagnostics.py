@@ -109,6 +109,7 @@ def saved_craft(name='Espoir-Minmus-Lander2', damaged=False):
                   landing_state='COAST', last_burn_report='cutoff', last_burn_handoff='accepted', irrelevant='omit this')
     entries = [{'$type': 'kOS.Safe.Encapsulation.StringValue', 'value': x}
                for pair in fields.items() for x in pair]
+    entries.extend([{'value': 'sample_manifest'}, {'entries': [{'value': 'surface goo'}, {'value': 1}]}])
     state = core_file(json.dumps({'$type': 'kOS.Safe.Encapsulation.Lexicon', 'entries': entries}))
     overrides = core_file('SET LANDING_LIGHT_MODE TO "SUNLIT".\nSET LANDING_STAGE_LIMIT TO 0.\nRUNPATH("never execute").\n')
     if damaged:
@@ -130,6 +131,14 @@ name = probeCore
 uid = 42
 istg = -1
 parent = 0
+MODULE
+{{
+name = ModuleScienceContainer
+ScienceData
+{{
+subjectID = mysteryGoo@MunInSpaceLow
+}}
+}}
 MODULE
 {{
 name = kOSProcessor
@@ -205,8 +214,10 @@ def check_saved_vessel_capture():
         vessel=report['vessels'][0]
         assert vessel['ut']=='5826741' and vessel['orbit']==dict(SMA='75142',INC='90.25')
         assert vessel['parts'][1]['tags']==[dict(nameTag='lander_decoupler')]
+        assert vessel['parts'][0]['science']==['mysteryGoo@MunInSpaceLow']
         assert vessel['cores'][0]['state']==dict(vehicle='Espoir',mission_id='minmus_lander',phase='LAND_DEORBIT',
-            landing_state='COAST',last_burn_report='cutoff',last_burn_handoff='accepted')
+            landing_state='COAST',last_burn_report='cutoff',last_burn_handoff='accepted',
+            sample_manifest_count=1,sample_titles='surface goo')
         assert vessel['cores'][0]['overrides']==dict(LANDING_LIGHT_MODE='"SUNLIT"',LANDING_STAGE_LIMIT='0')
         assert not vessel['cores'][0]['errors']
         assert 'Saved snapshots only' in report['warnings'][0]

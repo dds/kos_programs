@@ -34,6 +34,21 @@ def check_route():
     assert ascent['SEQUENCE'] == ['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']
     assert ascent['LAUNCH_STAGE_LIMIT'] == ascent['BURN_STAGE_LIMIT'] == 1
     assert ascent['PARKING_ALT'] == 10000 and ascent['MISSION_CACHE_HANDOFF_PHASES'] == ['ESCAPE']
+    assert ascent['RETURN_SITE_EXPLICIT'] and ascent['RETURN_KSC_TARGET'] == 1
+    # Existing surface_return profiles were generated before the new default.
+    class Context(str):
+        STARTSWITH = str.startswith
+    for explicit,phase,origin,expected in (
+            (False,'RETURN_SETUP','Mun:mun_lander_return:6131312.7',1),
+            (True,'RETURN_SETUP','Mun:mun_lander_return:6131312.7',0),
+            (False,'LAUNCH','Mun:mun_lander_return:6131312.7',0),
+            (False,'RETURN_SETUP','Minmus:minmus_lander:6131312.7',0)):
+        saved = dict(phase=phase,landing_orbit_ready=Context(origin))
+        env = dict(cn='Espoir',mid='surface_return',stateGet=saved.get,
+                   RETURN_SEQUENCE=fleet.Items(ascent['RETURN_SEQUENCE']),
+                   RETURN_KSC_TARGET=0,RETURN_SITE_EXPLICIT=explicit)
+        fleet.execute(function_body(fleet.BOOT,'bootMissionProfileIntent'),env)
+        assert env['RETURN_KSC_TARGET'] == expected
     returned = leg('phaseReturnSetup',dict(ascent,targetPe=ascent['RETURN_PE']))
     assert returned['SEQUENCE'] == ['ESCAPE','COAST','MCC','SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
     assert returned['BURN_STAGE_LIMIT'] == returned['AEROBRAKE_ARM_CHUTES'] == 1
@@ -41,6 +56,8 @@ def check_route():
     assert returned['AEROBRAKE_CORRECTION_PE_MIN'] == returned['MCC_AEROBRAKE_SAFE_PE_MIN'] == 52000
     assert returned['AEROBRAKE_CORRECTION_PE_MAX'] == returned['MCC_AEROBRAKE_SAFE_PE_MAX'] == 53000
     assert returned['AEROBRAKE_PE_TARGETING'] == returned['AEROBRAKE_AP_BURN'] == 1
+    assert returned['TARGET_LOCK'] == returned['ESCAPE_KSC_TARGET'] == returned['AEROBRAKE_TARGETING'] == 1
+    assert (returned['TARGET_LAT'],returned['TARGET_LNG']) == (-.0972,-74.5577)
     assert returned['AEROBRAKE_AP_RESERVE_DV'] == 10 and not returned['COAST_AUTO_WARP']
     assert returned['DESCENT_RELEASE_ALT'] == 42000 and returned['DESCENT_DECOUPLER_TAG'] == 'none'
     deps, phases, bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())

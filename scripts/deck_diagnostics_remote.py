@@ -94,7 +94,7 @@ def _mission_state(text):
     if not isinstance(state, dict):
         raise ValueError('state is not a JSON object')
     # kOS serializes a Lexicon as alternating wrapped keys and values.
-    # Only scalar mission fields are useful here. Never instantiate $type.
+    # Read scalars and the sample ledger only. Never instantiate $type.
     if '$type' in state or 'entries' in state:
         entries = state.get('entries')
         if (state.get('$type') != 'kOS.Safe.Encapsulation.Lexicon'
@@ -104,10 +104,20 @@ def _mission_state(text):
         for key, value in zip(entries[::2], entries[1::2]):
             if not isinstance(key, dict) or not isinstance(key.get('value'), str) or not isinstance(value, dict):
                 raise ValueError('invalid kOS state entry')
-            state[key['value']] = value.get('value')
+            field = key['value']
+            if field in ('sample_manifest', 'science_flight_pending') and 'entries' in value:
+                pairs = value['entries']
+                if isinstance(pairs, list) and len(pairs) % 2 == 0:
+                    state[field + '_count'] = len(pairs)//2
+                    if field == 'sample_manifest':
+                        state['sample_titles'] = ' | '.join(str(k.get('value'))[:160]
+                            for k in pairs[:64:2] if isinstance(k, dict))
+            else:
+                state[field] = value.get('value')
     return {key: val for key, val in state.items() if isinstance(val, (str, int, float))
             and (key in ('vehicle', 'vessel_name', 'mission_id', 'mission_name', 'phase', 'target', 'lib_band', 'launch_time',
-                         'last_burn_report', 'last_burn_handoff')
+                         'last_burn_report', 'last_burn_handoff', 'sample_capsule_attempt',
+                         'sample_manifest_count', 'sample_titles', 'science_flight_pending_count')
                  or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_')))}
 
 
@@ -127,6 +137,11 @@ def _vessel_summary(node):
         item.update(tags=[], modules=[], resources=[])
         for module in child['children']:
             fields = module['values']
+            if module['kind'] == 'MODULE':
+                data = [n['values'].get('subjectID', '?')[:160] for n in module['children']
+                        if n['kind'].lower() == 'sciencedata']
+                if data:
+                    item.setdefault('science', []).extend(data[:32])
             if module['kind'] == 'RESOURCE':
                 item['resources'].append({key: fields[key] for key in ('name', 'amount', 'maxAmount', 'flowState') if key in fields})
             if module['kind'] != 'MODULE':

@@ -13,6 +13,7 @@ GLOBAL RETURN_PE_TOLERANCE IS -1.
 GLOBAL RETURN_PE_MIN IS -1.
 GLOBAL RETURN_REENTRY_DIR IS "RETROGRADE".
 GLOBAL RETURN_KSC_TARGET IS 0.
+GLOBAL RETURN_SITE_EXPLICIT IS FALSE.
 GLOBAL RETURN_KSC_TRIM_DV_CAP IS 80.
 GLOBAL RETURN_ARM_CHUTES IS 0.
 // Negative leaves existing maneuver staging policy unchanged. Recovery
@@ -101,12 +102,21 @@ LOCAL FUNCTION _writeSurfaceReturnOrbit {
 LOCAL FUNCTION _returnCapsuleReady {
     IF NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") { RETURN TRUE. }
     LOCAL dc IS sampleSeparator("return_decoupler").
-    IF dc = 0 OR NOT sampleIdle() OR NOT sampleCapsuleEquipped()
-            OR NOT sampleSurfaceStored(FALSE) OR stateGet("sample_capsule_attempt",FALSE)
-            OR NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_DESCENT")
-            OR NOT (RETURN_DESCENT_RELEASE_ALT > 35000 AND RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN)
-            OR NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
-        mLogError("Sample return held. Verify idle controls, stored science, chute, shield and protected return_decoupler.").
+    LOCAL reason IS "".
+    IF dc = 0 { SET reason TO "return_decoupler unavailable". }
+    ELSE IF NOT sampleIdle() { SET reason TO "check 1x, Abort, throttle, node and saved burn". }
+    ELSE IF NOT sampleCapsuleEquipped() { SET reason TO "check retained chute and shield ablator". }
+    ELSE IF stateGet("sample_capsule_attempt",FALSE) { SET reason TO "previous release attempt". }
+    ELSE IF NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_DESCENT") { SET reason TO "missing SAMPLE_DESCENT". }
+    ELSE IF NOT (RETURN_DESCENT_RELEASE_ALT > 35000 AND RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN) {
+        SET reason TO "release altitude outside limits".
+    } ELSE IF NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
+        SET reason TO "return_decoupler not protected by stage limit".
+    } ELSE IF NOT sampleSurfaceStored(FALSE) {
+        SET reason TO "missing or unverified ScienceBox records".
+    }
+    IF reason <> "" {
+        mLogError("Sample return held. " + reason + ".").
         RETURN FALSE.
     }
     RETURN TRUE.
@@ -196,6 +206,9 @@ GLOBAL FUNCTION phaseSurfaceReturnSetup {
     LOG "SET RETURN_PE_MIN TO " + configLiteral(RETURN_PE_MIN) + "." TO profilePath.
     LOG "SET RETURN_REENTRY_DIR TO " + configLiteral(RETURN_REENTRY_DIR) + "." TO profilePath.
     LOG "SET RETURN_KSC_TARGET TO " + configLiteral(RETURN_KSC_TARGET) + "." TO profilePath.
+    IF RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") {
+        LOG "SET RETURN_SITE_EXPLICIT TO TRUE." TO profilePath.
+    }
     LOG "SET RETURN_KSC_TRIM_DV_CAP TO " + configLiteral(RETURN_KSC_TRIM_DV_CAP) + "." TO profilePath.
     LOG "SET RETURN_ARM_CHUTES TO " + configLiteral(RETURN_ARM_CHUTES) + "." TO profilePath.
     IF RETURN_DESCENT_FAIRING_TAG <> "" { LOG "SET RETURN_DESCENT_FAIRING_TAG TO " + configLiteral(RETURN_DESCENT_FAIRING_TAG) + "." TO profilePath. }

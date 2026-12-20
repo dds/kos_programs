@@ -305,6 +305,13 @@ GLOBAL FUNCTION bootMissionProfileId {
 GLOBAL FUNCTION bootMissionProfileIntent {
     PARAMETER cn.
     PARAMETER mid.
+    // Older Mun sample ascents copied the old off default into their local
+    // profile. Upgrade at departure only, before operator overrides run.
+    IF cn = "Espoir" AND mid = "surface_return" AND stateGet("phase","") = "RETURN_SETUP"
+            AND stateGet("landing_orbit_ready",""):STARTSWITH("Mun:mun_lander_return:")
+            AND RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") AND NOT RETURN_SITE_EXPLICIT {
+        SET RETURN_KSC_TARGET TO 1.
+    }
     IF cn = "Espoir" AND (mid = "duna_science_impact" OR mid = "duna_impactor") {
         // Preserve science/assist checkpoint identity and the old opt-in.
         // Runtime overrides are applied afterward and can disable sampling.
