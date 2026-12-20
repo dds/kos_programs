@@ -152,6 +152,20 @@ GLOBAL FUNCTION targetedDeorbitAt {
 
     // The selected site's grade is independent of the burn time and orbit.
     IF NOT _targetDeorbitSlopeAccepted(targetLat,targetLng) { RETURN FALSE. }
+    // Every direct-view forecast on the locked Mun must agree with the
+    // live site angle within 0.5 deg. No pass can make up a larger deficit.
+    IF LANDING_FLEXIBLE_SITE <= 0 AND landingRequireKerbin() > 0 AND landingKerbinViewFixed() {
+        LOCAL liveAngle IS landingKerbinElevationNow(targetLat,targetLng).
+        IF liveAngle+0.5 < LANDING_KERBIN_MIN_ELEV {
+            LOCAL lightNow IS landingLightAt(targetLat,targetLng,TIME:SECONDS).
+            mLogError("STATS deorbit result=hold reason=fixed-kerbin-below-margin kerbin="
+                + ROUND(liveAngle,2) + " minKerbin=" + LANDING_KERBIN_MIN_ELEV
+                + " sunNow=" + ROUND(lightNow["SUN"],2) + " mode=" + LANDING_LIGHT_MODE
+                + " targetLat=" + targetLat + " targetLng=" + targetLng + " trials=0").
+            mLogError("Waiting cannot raise Kerbin at this Mun waypoint. Choose another site or review cmd/landlight policy.").
+            RETURN FALSE.
+        }
+    }
     LOCAL targetGeo IS LATLNG(targetLat, targetLng).
     LOCAL tolerance IS TARGET_TOLERANCE.
     IF overrideTolerance > 0 { SET tolerance TO overrideTolerance. }

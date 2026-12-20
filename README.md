@@ -112,6 +112,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/setlanding.ks", "assist").` | Landing overrides from archive: `deorbit` / `assist` |
 | `RUNPATH("0:/cmd/landlight.ks").` | Preview a lit ground-track site from Mun/Minmus parking orbit; `"status"` checks the saved target with live positions; `"apply", "AFTERNOON", 1` selects afternoon while preserving the return mission; final argument `0` waives direct Kerbin view |
 | `RUNPATH("0:/cmd/landlight.ks","policy","ANY",1).` | Allow a dark landing at the existing fixed site while retaining direct Kerbin visibility. Saves only policy overrides; preserves target/node/phase. Run idle in unflown LAND_DEORBIT, then reboot |
+| `RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",1,4).` | Keep daylight and direct Kerbin view with a 4° minimum for this flight. Use from idle, unflown LAND_DEORBIT, then reboot |
 | `RUNPATH("0:/cmd/setorbit.ks", ...).` | Set orbit targets for the next phases |
 | `RUNPATH("0:/cmd/orbit.ks","low").` | Select a 15 km polar orbit and stop for observation. Reboot after confirmation |
 | `RUNPATH("0:/cmd/orbit.ks",LEXICON("after","scan")).` | Select 70 × 90 km polar mapping with the probe intact. Reboot after confirmation |
@@ -3584,6 +3585,25 @@ the sunlight requirement; omit the last argument to retain the current radio
 policy. No search, maneuver or reboot runs inside the policy command. All
 light/node checks run again when the mission resumes. Both compiled and source
 cached mission profiles use the normal mission resolver.
+
+At a fixed Mun site, waiting changes sunlight but leaves Kerbin at nearly
+the same elevation. A `fixed-kerbin-below-margin` hold identifies sites
+that cannot meet the current minimum even allowing the 0.5° prediction
+cross-check. Use `RUNPATH("0:/cmd/landlight.ks","status").` to compare
+the live angle with the saved minimum. Choose another site for more margin.
+If you accept the risk of terrain blocking a low radio link, the optional
+fourth argument to `policy` sets the direct-view minimum in degrees for
+this flight. For example, to require daylight and at least 4° of Kerbin
+elevation at the same waypoint, run
+
+```kos
+RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",1,4).
+REBOOT.
+```
+
+Omitting the angle keeps the current minimum. Use `15` to restore the
+Espoir Mun lander profile's original margin. The command accepts positive
+angles through 90° only with the direct-view flag set to 1.
 
 For a vessel **already parked at the Mun/Minmus in LAND_DEORBIT**, stop at the
 manual prompt before ignition. With an archive link and the updated code synced:

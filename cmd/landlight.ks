@@ -5,14 +5,21 @@
 // RUNPATH("0:/cmd/landlight.ks", "preview", "AFTERNOON", 1).
 // RUNPATH("0:/cmd/landlight.ks", "status"). // saved policy/site, live geometry
 // RUNPATH("0:/cmd/landlight.ks", "policy", "ANY", 1). // keep the fixed site/node
-// Final argument: 1 requires direct Kerbin view; 0 permits offline landing.
+// RUNPATH("0:/cmd/landlight.ks", "policy", "SUNLIT", 1, 4). // direct, 4 deg minimum
+// Radio flag: 1 requires direct Kerbin view; 0 permits offline landing.
 // Omit it to inherit the shared body/relay policy.
 // Apply replaces the unflown deorbit node/target, preserving mission intent.
 // ============================================================
 @LAZYGLOBAL OFF.
-PARAMETER action IS "preview", mode IS "", requireKerbin IS -1.
+PARAMETER action IS "preview", mode IS "", requireKerbin IS -1, minKerbinDeg IS -1.
 
 LOCAL FUNCTION _cmdLandlight {
+    IF minKerbinDeg <> -1 {
+        IF NOT minKerbinDeg:ISTYPE("Scalar") OR action <> "policy" OR requireKerbin <> 1
+                OR NOT (minKerbinDeg > 0 AND minKerbinDeg <= 90) {
+            PRINT "An explicit Kerbin minimum requires policy, direct view (1) and a positive angle up to 90 degrees.". RETURN.
+        }
+    }
     IF action <> "preview" AND action <> "apply" AND action <> "status" AND action <> "policy" {
         PRINT "Use status/preview/apply/policy, mode ANY/SUNLIT/MORNING/AFTERNOON, Kerbin view 0/1.". RETURN.
     }
@@ -49,6 +56,9 @@ LOCAL FUNCTION _cmdLandlight {
         LOCAL predicted IS landingLightAt(geo:LAT, geo:LNG, TIME:SECONDS + 1800).
         PRINT "Saved target=" + ROUND(geo:LAT,4) + "," + ROUND(geo:LNG,4).
         PRINT "Kerbin elevation at target NOW (live positions)=" + ROUND(liveKerbin,2) + " deg.".
+        IF landingRequireKerbin() > 0 AND liveKerbin < LANDING_KERBIN_MIN_ELEV {
+            PRINT "Direct Kerbin elevation is below the configured minimum.".
+        }
         PRINT "Target T+1800s: Kerbin=" + ROUND(predicted["KERBIN"],2)
             + " Sun=" + ROUND(predicted["SUN"],2) + " deg; reason=" + predicted["REASON"].
         PRINT "Current vessel home connection=" + HOMECONNECTION:ISCONNECTED + " (not a surface-site forecast).".
@@ -84,6 +94,10 @@ LOCAL FUNCTION _cmdLandlight {
             RETURN.
         }
         LOCAL values IS LEXICON("LANDING_LIGHT_MODE",mode).
+        IF minKerbinDeg > 0 {
+            SET values["LANDING_KERBIN_MIN_ELEV"] TO minKerbinDeg.
+            PRINT "Direct Kerbin minimum for this flight = " + minKerbinDeg + " deg. Terrain can still block the link.".
+        }
         IF requireKerbin >= 0 {
             SET values["LANDING_REQUIRE_KERBIN"] TO requireKerbin.
             SET values["LANDING_RADIO_MODE"] TO "OFFLINE".

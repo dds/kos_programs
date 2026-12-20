@@ -83,6 +83,13 @@ GLOBAL FUNCTION landingKerbinElevationNow {
     RETURN _landingElevation(surfaceNormal:NORMALIZED, BODY("Kerbin"):POSITION - sitePos).
 }
 
+GLOBAL FUNCTION landingKerbinViewFixed {
+    IF SHIP:BODY:NAME <> "Mun" { RETURN FALSE. }
+    LOCAL moonOrbit IS SHIP:BODY:ORBIT.
+    RETURN moonOrbit:ECCENTRICITY < 0.0001
+        AND ABS(SHIP:BODY:ROTATIONPERIOD - moonOrbit:PERIOD) < moonOrbit:PERIOD * 0.0001.
+}
+
 // A positive horizon angle at a moon does not rule out its parent blocking
 // the homeward ray (notably Ike behind Duna). Kerbin itself is the endpoint.
 LOCAL FUNCTION _landingKerbinClear {
@@ -167,15 +174,10 @@ GLOBAL FUNCTION landingLightAt {
     // Independent live-position check for the stock Mun's circular tidal
     // lock: the same site must not acquire a different Kerbin view while
     // waiting in orbit. Hold if the runtime prediction convention disagrees.
-    IF requireKerbin > 0 AND SHIP:BODY:NAME = "Mun" {
-        LOCAL moonOrbit IS SHIP:BODY:ORBIT.
-        IF moonOrbit:ECCENTRICITY < 0.0001
-                AND ABS(SHIP:BODY:ROTATIONPERIOD - moonOrbit:PERIOD) < moonOrbit:PERIOD * 0.0001 {
-            IF ABS(out["KERBIN"] - landingKerbinElevationNow(lat, lng)) > 0.5 {
-                SET out["REASON"] TO "kerbin-frame-mismatch".
-                RETURN out.
-            }
-        }
+    IF requireKerbin > 0 AND landingKerbinViewFixed()
+            AND ABS(out["KERBIN"] - landingKerbinElevationNow(lat, lng)) > 0.5 {
+        SET out["REASON"] TO "kerbin-frame-mismatch".
+        RETURN out.
     }
     SET out["REASON"] TO "sun-below-margin".
     IF LANDING_LIGHT_MODE <> "ANY" {

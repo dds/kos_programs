@@ -37,7 +37,7 @@ def environment(oracle, cap=10, budget=64):
                TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS=0, LANDING_POWERED_LEAD=0, LANDING_FLEXIBLE_SITE=0,
                _deorbitPoweredCrossAim=0,
                TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM=.25, DEORBIT_MIN_FPA=0,
-               vesselLandingPrepareRoles=lambda:True,
+               vesselLandingPrepareRoles=lambda:True,landingRequireKerbin=lambda:0,
                fixture_charge_forecast=lambda:setattr(counter,'value',counter.value+1),
                fixture_charge_refit=lambda:setattr(counter,'value',counter.value+7),
                _deorbitEvaluations=counter, LIST=lambda *xs: KList(xs),
@@ -503,6 +503,24 @@ def planner_prefix(env, period=1000, target_pass=0,target_lat=19,target_lng=129,
     return run(source,env)
 
 
+def check_fixed_radio_preflight():
+    for angle,minimum,fixed,direct,flexible,blocked in (
+        (4.86,15,True,1,0,True),(4.86,4,True,1,0,False),
+        (14.5,15,True,1,0,False),(4.86,15,False,1,0,False),
+        (4.86,15,True,0,0,False),(4.86,15,True,1,1,False)):
+        env,count,calls=search_fixture(reachable_window=0)
+        env.update(LANDING_FLEXIBLE_SITE=flexible,LANDING_KERBIN_MIN_ELEV=minimum,
+                   landingKerbinViewFixed=lambda:fixed,landingRequireKerbin=lambda:direct,
+                   landingKerbinElevationNow=lambda *_:angle,
+                   landingLightAt=lambda *_:dict(SUN=-31.26))
+        result=planner_prefix(env,target_lat=-22.9179669,target_lng=131.0865321)
+        if blocked:
+            assert result is False and not calls and count.value==0 and 'targetGeo' not in env
+        else:
+            assert calls and count.value>0
+    print('PASS: impossible fixed Mun radio margin stops before target or trial nodes, preserving borderline, flexible, relay and rotating-site searches')
+
+
 def check_early_slope():
     lat,lng=53.9938835917737,53.3915904501249
     for grade in (.402358949290864,-1,math.nan):
@@ -873,6 +891,7 @@ def check_retro_only_fallback():
 
 
 if __name__ == '__main__':
+    check_fixed_radio_preflight()
     check_early_slope()
     check_physical_solver()
     check_selected_pass()
