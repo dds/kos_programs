@@ -22,6 +22,7 @@ GLOBAL RETURN_DESCENT_FAIRING_TAG IS "".
 GLOBAL RETURN_DESCENT_DECOUPLER_TAG IS "".
 GLOBAL RETURN_DESCENT_CHUTES_TAG IS "".
 GLOBAL RETURN_DESCENT_DECOUPLE_ALT IS -999999.
+// SAMPLE_ENTRY uses 0 for pre-entry release, positive metres for attached braking.
 GLOBAL RETURN_DESCENT_RELEASE_ALT IS -1.
 GLOBAL SURFACE_RETURN_SEQUENCE IS LIST("PRELAUNCH", "LAUNCH", "PARK", "RETURN_SETUP").
 GLOBAL SURFACE_RETURN_PARKING_ALT IS 20000.
@@ -107,7 +108,11 @@ LOCAL FUNCTION _returnCapsuleReady {
     ELSE IF NOT sampleCapsuleEquipped() { SET reason TO "check retained chute and shield ablator". }
     ELSE IF stateGet("sample_capsule_attempt",FALSE) { SET reason TO "previous release attempt". }
     ELSE IF NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_DESCENT") { SET reason TO "missing SAMPLE_DESCENT". }
-    ELSE IF NOT (RETURN_DESCENT_RELEASE_ALT > 35000 AND RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN) {
+    ELSE IF RETURN_DESCENT_RELEASE_ALT = 0 AND (AEROBRAKE_AP_BURN <> 0
+            OR RETURN_REENTRY_DIR <> "RETROGRADE" OR RETURN_PE_MIN <= 0 OR RETURN_PE_TOLERANCE < 0) {
+        SET reason TO "pre-entry separation requires passive retrograde entry and a Pe corridor".
+    } ELSE IF RETURN_DESCENT_RELEASE_ALT <> 0
+            AND NOT (RETURN_DESCENT_RELEASE_ALT > 35000 AND RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN) {
         SET reason TO "release altitude outside limits".
     } ELSE IF NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
         SET reason TO "return_decoupler not protected by stage limit".

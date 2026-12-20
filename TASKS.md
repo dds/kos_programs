@@ -28,11 +28,12 @@ record remaining uncertainty before closing a task.
   separated stage 2, captured 84 m from target and landed 14 m away with
   1,501 m/s. Return boots 030–031 held after a fifth record (low-orbit
   Goo) joined four verified surface titles. The sample library now
-  protects additions automatically. Verify the linked reboot reaches
-  ESCAPE with KSC preference and five stored records. On return verify each
-  52–53 km pass, apoapsis repair, engine heating, separation clearance at
-  42 km and capsule stability through parachute deployment. No breakup or
-  thermal prediction is available from the source fixtures.
+  protects additions automatically. C1 reached SAMPLE_ENTRY with five
+  records and 52.3 km Pe. The Science Jr. broke up before the old 42 km
+  release and the core was lost. On the next flight keep the wheel above
+  the shield and verify release in vacuum about five minutes before entry,
+  retained science, retrograde stability, heating and chute deployment.
+  The source fixtures cannot predict thermal survival.
 
 - Espoir-Moho-Probe-B1 at UT 6071269.2. Boot 005 rejected the unflown
   1592.3 m/s XING node at UT 6077392.9. Boot 003 had predicted Moho Pe

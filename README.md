@@ -1753,10 +1753,12 @@ ordinary excursion commands and automatic residual recovery remain strict.
 
 Select `mun_lander_return` in the Espoir boot menu. Stage 1 must separate
 the transfer section at `lander_decoupler` and light the landing engines.
-Keep the legs and propulsion on that stage through Mun ascent and Kerbin
-braking. Tag the stage 0 separator **below the heat shield** `return_decoupler`.
+Keep the legs and propulsion on that stage through Mun ascent and the
+Kerbin midcourse correction. Tag the stage 0 separator **below the heat
+shield** `return_decoupler`.
 Keep the kOS core, one ScienceBox, a shield with ablator, power, attitude
-control and a stock parachute on the capsule side.
+control and a stock parachute on the capsule side. Put the reaction wheel
+above the shield so it stays with the capsule after separation.
 
 The probe flies to 85 km LKO and a 15 km polar Mun orbit. At
 `LANDING_REVIEW`, select a sunlit, Kerbin-visible waypoint and run
@@ -1789,20 +1791,21 @@ ScienceBox join the manifest automatically once every earlier record is
 verified. A new title still on an experiment must be collected first.
 If held, check the reported reason and reboot at 1× with idle controls.
 The return uses a 10 km parking orbit, escape and MCC targeting a 52.5 km
-Kerbin Pe. The Mun sample profile favors KSC longitude during escape and
-tries a site correction if Trajectories predicts impact before entry.
-Multiple passes can move the landing far from KSC. Auto-warp is off.
-On each pass, the controller can spend excess
-fuel lowering Ap within the 52–53 km corridor. It reserves 10 m/s for Pe
-repairs and checks for drift over 250 m after a skip.
+Kerbin Pe. Escape favors KSC longitude. Auto-warp is off.
 
-On descent through 42 km the controller tries to expose the shield by
-firing only the tagged separator. It checks for idle thrust, alignment
-within 5° of surface retrograde, acceptable dynamic pressure and verified
-samples. It can wait for those conditions down to 35 km. A recorded
-attempt will not repeat on reboot. Watch the first entry for heating,
-separation clearance and chute deployment. Engine survival, debris breakup
-and the number of passes depend on the vehicle and trajectory.
+With `RETURN_DESCENT_RELEASE_ALT = 0`, `SAMPLE_ENTRY` wakes about five
+minutes before the first atmospheric crossing and turns to surface
+retrograde. It checks for a bound orbit with Pe between 52 and 53 km,
+idle thrust, verified samples, capsule hardware and alignment within 5°.
+It fires only `return_decoupler` while still above the atmosphere.
+Look for `STATS sample-entry released` with altitude and seconds to entry.
+If held, check separator status and shield exposure immediately.
+
+The capsule flies each pass shield-first under drag alone. Separation
+ends powered braking, Pe repairs and site corrections. Multiple passes
+can move the landing far from KSC. Rebooting after release resumes
+passive entry. Already generated plans with a 42 km release altitude
+retain the earlier powered policy.
 
 #### Espoir Minmus landers
 

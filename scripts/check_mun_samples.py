@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 import check_espoir_fleet as fleet
 import check_surface_return as home
 from check_codebase import ROOT, closure, dependency_tables, function_body
-from check_sample_return import Record, V, solar_fixture
+from check_sample_return import ENTRY, Record, V, solar_fixture
 from check_survey_orbit import source_call
 
 
@@ -55,11 +55,13 @@ def check_route():
     assert returned['ESCAPE_PE'] == returned['REENTRY_PE'] == returned['AEROBRAKE_PE'] == 52500
     assert returned['AEROBRAKE_CORRECTION_PE_MIN'] == returned['MCC_AEROBRAKE_SAFE_PE_MIN'] == 52000
     assert returned['AEROBRAKE_CORRECTION_PE_MAX'] == returned['MCC_AEROBRAKE_SAFE_PE_MAX'] == 53000
-    assert returned['AEROBRAKE_PE_TARGETING'] == returned['AEROBRAKE_AP_BURN'] == 1
+    assert returned['AEROBRAKE_PE_TARGETING'] == 1
+    assert ascent['AEROBRAKE_AP_BURN'] == returned['AEROBRAKE_AP_BURN'] == 0
     assert returned['TARGET_LOCK'] == returned['ESCAPE_KSC_TARGET'] == returned['AEROBRAKE_TARGETING'] == 1
     assert (returned['TARGET_LAT'],returned['TARGET_LNG']) == (-.0972,-74.5577)
     assert returned['AEROBRAKE_AP_RESERVE_DV'] == 10 and not returned['COAST_AUTO_WARP']
-    assert returned['DESCENT_RELEASE_ALT'] == 42000 and returned['DESCENT_DECOUPLER_TAG'] == 'none'
+    assert ascent['RETURN_DESCENT_RELEASE_ALT'] == returned['DESCENT_RELEASE_ALT'] == 0
+    assert returned['DESCENT_DECOUPLER_TAG'] == 'none'
     deps, phases, bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     for phase in cfg['SEQUENCE']+ascent['SEQUENCE']+returned['SEQUENCE']:
         assert closure(phases[phase.lower()],deps)
@@ -79,10 +81,16 @@ def check_session():
     print('PASS: store-only dwell has no radio submissions and blocks handoff on unverified collection')
 
 
-def check_release():
-    for fault in ('valid','abort','identity','storage','engine','node','alignment','pressure','late',
-                  'wrong-part','cutoff','after-save','unconfirmed'):
+def check_release(preentry):
+    faults = ('valid','abort','identity','storage','engine','node','alignment','pressure','late',
+              'wrong-part','cutoff','after-save','unconfirmed')
+    if preentry:
+        faults += ('too-early','low-pe','high-pe','skip','active','post-save-pe','entered','trim')
+    for fault in faults:
         env, saved, _ = solar_fixture()
+        # source_call keeps scalar assignments local. Apply this helper's
+        # global settings to the same environment as the flight controller.
+        env['_samplePassiveEntry']=lambda:fleet.execute(function_body(ENTRY,'_samplePassiveEntry'),env)
         ship = env['SHIP']
         ship.BODY.NAME = 'Kerbin'
         ship.ORBIT.ECCENTRICITY = .3
@@ -90,7 +98,8 @@ def check_release():
         ship.FACING = NS(FOREVECTOR=V((1,0,0)))
         ship.SRFRETROGRADE = NS(FOREVECTOR=V((1,0,0)))
         saved.update(mission_id='kerbin_return',launch_time=500,phase='SAMPLE_ENTRY',
-                     sample_plan=Record(core='cpu',mission='kerbin_return',capsule='cap',launch=500,releaseAlt=42000))
+                     sample_plan=Record(core='cpu',mission='kerbin_return',capsule='cap',launch=500,
+                                        releaseAlt=0 if preentry else 42000))
         events = []
         def release(event):
             assert event=='Decouple' and saved['sample_capsule_attempt']
@@ -100,6 +109,7 @@ def check_release():
         def persist(key,value):
             saved[key]=value
             if key=='sample_capsule_attempt' and fault=='after-save':env['HASNODE']=True
+            if key=='sample_capsule_attempt' and fault=='post-save-pe':ship.PERIAPSIS=53001
         env.update(CORE=NS(PART=NS(UID='cpu')),stateGetNum=saved.get,stateSet=persist,
                    REENTRY_PE=52500,AEROBRAKE_AP_MAX_Q=.1,sampleSeparator=lambda _:dc,
                    thrustCutoffOk=lambda:fault!='cutoff',sampleCapsuleOk=lambda:fault!='storage',
@@ -108,11 +118,57 @@ def check_release():
                    phaseAerobrake=lambda *args:events.append(args),fixture_delegate=lambda f:f,
                    mLogError=lambda *_:None,yieldToPrompt=lambda:events.append('hold'))
         env.update(fleet.profile('mun_lander_return'))
+        if not preentry:
+            env.update(RETURN_DESCENT_RELEASE_ALT=42000,AEROBRAKE_AP_BURN=1)
         ready=lambda:source_call(home.SETUP,'_returnCapsuleReady',env)
         assert ready() == (fault!='storage')
         dc.STAGE=1
         assert not ready()
         dc.STAGE=0
+        if preentry:
+            env['AEROBRAKE_AP_BURN']=1
+            assert not ready()
+            ship.BODY.ATM=NS(HEIGHT=70000)
+            ship.ALTITUDE,ship.PERIAPSIS=400000,100000 if fault=='trim' else 52301
+            def trim(pe,lo,hi):
+                assert (pe,lo,hi)==(52500,52000,53000)
+                ship.PERIAPSIS=pe
+                return Record(OK=True)
+            def coast(wake):
+                assert wake==env['TIME'].SECONDS+900
+                events.append('wait')
+                if fault=='abort':env['ABORT']=True
+                if fault=='identity':saved['launch_time']=1000
+                if fault=='wrong-part':dc.UID='other'
+                if fault=='node':env['HASNODE']=True
+                if fault=='engine':ship.THRUST=1
+                if fault=='pressure':ship.Q=.25
+                if fault=='alignment':ship.FACING.FOREVECTOR=V((0,1,0))
+                if fault=='entered':ship.ALTITUDE=69999
+                if fault=='skip':ship.VERTICALSPEED=100
+                if fault=='active':saved['aerobrake_ap_active']=True
+                if fault=='low-pe':ship.PERIAPSIS=51999
+                if fault=='high-pe':ship.PERIAPSIS=53001
+            def eta(_):
+                if 'wait' not in events:return 1200
+                return {'late':0,'too-early':336}.get(fault,300)
+            env.update(AEROBRAKE_AP_BURN=0,AEROBRAKE_REENTRY_DIR='RETROGRADE',
+                       AEROBRAKE_CORRECTION_PE_MIN=52000,AEROBRAKE_CORRECTION_PE_MAX=53000,
+                       AEROBRAKE_PE_TARGETING=1,AEROBRAKE_TARGETING=1,restoreEntryPe=trim,
+                       _aerobrakeSolarWait=coast,aerobrakeApEntryEta=eta,
+                       _aerobrakeOrient=lambda:events.append('aim'))
+            env['phaseSampleEntry']()
+            if fault in ('valid','trim'):
+                assert events==['wait','aim','release',()],events
+                for reboot in (False,True):
+                    if reboot:
+                        env.update(AEROBRAKE_PE_TARGETING=1,AEROBRAKE_TARGETING=1)
+                        env['phaseSampleEntry']()
+                    assert env['AEROBRAKE_PE_TARGETING']==env['AEROBRAKE_TARGETING']==env['AEROBRAKE_AP_BURN']==0
+                assert events==['wait','aim','release',(),()]
+            else:
+                assert events[-1]=='hold' and events.count('release')==int(fault=='unconfirmed'),(fault,events)
+            continue
         env['phaseSampleEntry']()
         if fault=='storage':
             assert events==['hold']
@@ -136,10 +192,11 @@ def check_release():
         if fault=='valid':
             env['phaseSampleEntry']()
             assert events==['release',()]
-    print('PASS: retain through skips, release once on descent, validate interlocks before and after saving, resume passively')
+    print('PASS: release once, validate interlocks before and after saving, resume passively, preentry=',preentry)
 
 
 if __name__=='__main__':
     check_route()
     check_session()
-    check_release()
+    check_release(True)
+    check_release(False)

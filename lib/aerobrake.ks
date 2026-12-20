@@ -1065,7 +1065,7 @@ LOCAL FUNCTION _aerobrakeEntryDirection {
     RETURN SHIP:SRFRETROGRADE.
 }
 
-LOCAL FUNCTION _aerobrakeOrient {
+GLOBAL FUNCTION _aerobrakeOrient {
     SAS OFF.
     // A stored Direction is a snapshot. Keep both the steering lock and
     // alignment check live, including after this helper returns to coast.
