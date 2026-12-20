@@ -75,7 +75,11 @@ original investigations, completed changes and superseded plans. Use the
   reserve and a fresh KAC alarm after each skip out of the atmosphere.
 - [ ] Repeat a 15 km polar relaunch with `cmd/orbit.ks` in low mode and
   a second waypoint via `cmd/visit.ks`. Check the 500 m/s SHAPE reserve.
-  Test suborbital hops separately.
+- [ ] Flight-test the uphill hop fix on a fresh Minmus leg. C1.2 settled
+  2,213 m short after the old 1.3 km peak for a 2,513 m site. Compare
+  `STATS hop setup`, cutoff Ap, ascent clearance, any recovery climb,
+  approach impulse and touchdown miss. Repeat with an intermediate ridge
+  and a flat hop. Source fixtures cover the planner and guidance handoff.
 - [ ] Rehearse [rendezvous and docking](docs/RENDEZVOUS.md) in LKO before
   the Minmus surface departure test. Verify tagged ports, closure, abort,
   undocking and retreat with both cores awake.

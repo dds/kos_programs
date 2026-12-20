@@ -728,6 +728,73 @@ GLOBAL FUNCTION _landingSetState {
     }
 }
 
+// While climbing toward higher terrain the target datum may be above the
+// vehicle. Only defer that gate on a rising hop with room to stop on both
+// axes and enough predicted clearance along the immediate flight path.
+LOCAL FUNCTION _landingHopRise {
+    PARAMETER ctx.
+    IF ctx["V_SPEED"] <= 0 OR SHIP:ALTITUDE >= ctx["TARGET_ELEVATION"]+TERMINAL_ALT {
+        RETURN FALSE.
+    }
+    LOCAL gate IS _landingBrakeGateInfo(ctx).
+    LOCAL leadSec IS MAX(1,LANDING_BRAKE_ALIGN_LEAD).
+    IF gate["H_NOW"] OR gate["H_OVERSHOT"]
+            OR gate["BRAKE_DOWNRANGE"] <= gate["H_GATE"]+ctx["H_SPEED"]*leadSec
+            OR _landingBottomRadar() <= gate["V_GATE"]
+            OR SHIP:APOAPSIS <= ctx["TARGET_ELEVATION"]+gate["V_GATE"] { RETURN FALSE. }
+    LOCAL ahead IS MIN(leadSec,ctx["V_SPEED"]/ctx["BRAKE_GRAV"]).
+    LOCAL i IS 1.
+    UNTIL i > 4 {
+        LOCAL atUt IS TIME:SECONDS+ahead*i/4.
+        LOCAL terrain IS lmGroundGeoAt(atUt):TERRAINHEIGHT.
+        LOCAL asl IS (POSITIONAT(SHIP,atUt)-SHIP:BODY:POSITION):MAG-SHIP:BODY:RADIUS.
+        IF NOT (asl-terrain > gate["V_GATE"]) { RETURN FALSE. }
+        SET i TO i+1.
+    }
+    _landingSetThrottle(ctx,0).
+    _landingSetSteering(ctx,ctx["UP_VEC"]).
+    _landingHudText(ctx,"HOP rising  radar="+ROUND(_landingBottomRadar(),0)
+        +" targetAsl="+ROUND(ctx["TARGET_ELEVATION"],0),1,2,13,WHITE,FALSE).
+    RETURN TRUE.
+}
+
+// One bounded climb for a short hop that reached terminal guidance below
+// its destination. Arrest drift before crossing the slope. Never relaunch
+// from the final hover, or continue recovery into the landing reserve.
+LOCAL FUNCTION _landingHopRecovery {
+    PARAMETER ctx.
+    LOCAL bottom IS _landingBottomRadar().
+    LOCAL deficit IS ctx["TARGET_ELEVATION"]-SHIP:ALTITUDE.
+    IF bottom <= LANDING_FINAL_HOVER_ALT OR ctx["HOP_CLIMB_END"] < 0 { RETURN FALSE. }
+    LOCAL goal IS deficit+MAX(200,2*LANDING_BRAKE_CLEARANCE).
+    IF ctx["HOP_CLIMB_END"] = 0 {
+        IF deficit <= 0 OR ctx["H_SPEED"] > APPROACH_HSPEED
+                OR ctx["DOWN_SPEED"] > 5 OR ctx["MAX_ACC"] <= ctx["GRAV"]
+                OR lmDistanceToTarget(ctx["TARGET_LAT"],ctx["TARGET_LNG"]) <= LANDING_HOVER_REFINE_ACCEPT_RADIUS {
+            RETURN FALSE.
+        }
+        SET ctx["HOP_CLIMB_END"] TO TIME:SECONDS+30+2*goal/MAX(1,HIGH_DESCENT_SPEED).
+        mLog("STATS hop climb deficit="+ROUND(deficit,1)+" bottom="+ROUND(bottom,1)).
+    }
+    IF goal <= 0 OR TIME:SECONDS >= ctx["HOP_CLIMB_END"]
+            OR SHIP:DELTAV:VACUUM <= ctx["HOP_RESERVE"]+1.5*SHIP:VELOCITY:SURFACE:MAG {
+        SET ctx["HOP_CLIMB_END"] TO -1.
+        _landingSetThrottle(ctx,0).
+        _landingSetState(ctx,"COAST","end of uphill hop recovery").
+        RETURN TRUE.
+    }
+    LOCAL aim IS lmApproachSteering(ctx["TARGET_LAT"],ctx["TARGET_LNG"],0,
+        ctx["H_VEL"],ctx["UP_VEC"],ctx["POSITION"]).
+    LOCAL climb IS MIN(HIGH_DESCENT_SPEED,SQRT(2*ctx["GRAV"]*goal)).
+    _landingSetSteering(ctx,aim).
+    LOCAL climbThrottle IS lmVerticalThrottle(climb,ctx["MAX_ACC"],ctx["GRAV"],ctx["V_SPEED"]).
+    IF VDOT(SHIP:FACING:FOREVECTOR,ctx["UP_VEC"]) < COS(MAX_TILT+5) { SET climbThrottle TO 0. }
+    _landingSetThrottle(ctx,MIN(1,climbThrottle/MAX(0.1,VDOT(aim,ctx["UP_VEC"])))).
+    _landingHudText(ctx,"HOP climb  remaining="+ROUND(goal,0)+"m vs="
+        +ROUND(ctx["V_SPEED"],1)+"/"+ROUND(climb,1),1,2,13,CYAN,FALSE,0,climb,0).
+    RETURN TRUE.
+}
+
 GLOBAL FUNCTION _landingGuidanceTick {
     PARAMETER ctx.
 
@@ -738,6 +805,12 @@ GLOBAL FUNCTION _landingGuidanceTick {
     }
     _landingEnsureStateTrack(ctx["STATE"]).
     IF landingAbortFlag { RETURN. }
+    IF ctx["HOP"] AND NOT ctx["DIVERT_PENDING"] AND NOT ctx["DISCARD_PENDING"]
+            AND TIME:SECONDS >= ctx["STAGE_UNTIL"] {
+        IF ctx["STATE"] = "COAST" AND _landingHopRise(ctx) { RETURN. }
+        IF (ctx["STATE"] = "APPROACH" OR ctx["STATE"] = "TARGET_REFINE"
+                OR ctx["STATE"] = "BRAKING_BURN") AND _landingHopRecovery(ctx) { RETURN. }
+    }
     IF ctx["STATE"] = "COAST" {
         _landingCoastTick(ctx).
     } ELSE IF ctx["STATE"] = "COAST_MCC" {
@@ -874,6 +947,9 @@ GLOBAL FUNCTION landExecute {
 
     LOCAL ctx IS LEXICON(
         "STATE", "COAST",
+        "HOP", _hasTarget AND LANDING_FLEXIBLE_SITE <= 0 AND stateGet("hop_inflight",FALSE),
+        "HOP_RESERVE", stateGetNum("hop_reserve_dv",880),
+        "HOP_CLIMB_END", 0,
         "REQUIRED_HARDWARE", _landingRequiredHardware(),
         "STATE_ENTERED", TIME:SECONDS,
         "HAS_TARGET", _hasTarget,

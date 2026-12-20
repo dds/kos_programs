@@ -40,7 +40,9 @@ GLOBAL FUNCTION hopRouteBudget {
 
 GLOBAL FUNCTION hopRouteFuelOk {
     PARAMETER distance.
-    LOCAL needed IS hopRouteBudget(distance).
+    PARAMETER modeledLaunchDv IS 0.
+    LOCAL needed IS MAX(hopRouteBudget(distance),
+        HOP_RETURN_RESERVE_DV+HOP_LANDING_RESERVE_DV+3*modeledLaunchDv).
     RETURN SHIP:DELTAV:VACUUM >= needed
         AND STAGE:DELTAV:VACUUM >= needed-HOP_RETURN_RESERVE_DV.
 }

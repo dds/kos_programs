@@ -390,7 +390,115 @@ def check_limits_and_finish():
     print('PASS: saved limiter values identify engines by UID across reordered parts; restoration follows physical cutoff, elevated launch terrain does not trip the Ap cap, and finishing an already-generated ascent leg resumes PRELAUNCH')
 
 
+def check_terrain_arc():
+    # C1.2 supplied a sea-level map pin. Use independently sampled terrain
+    # and the recorded endpoints, with a synthetic hillside between them.
+    from check_deorbit_geometry import fixture as globe
+    env,*_=fixture()
+    ship=env['SHIP']
+    world=globe()
+    ship.LATITUDE,ship.LONGITUDE,ship.ALTITUDE=1.4602,-42.638,3.
+    env.update(HOP_TARGET_LAT=.221365,HOP_TARGET_LNG=-47.220081,HOP_TWR=2.5,
+               HOP_MAX_BURN_SECONDS=90,TERRAIN_MIN_CLEARANCE=100,CEILING=math.ceil,shipTwr=lambda:8.4)
+    def plan(terrain,cap=5000):
+        def pin(lat,lng):
+            loc=world['LATLNG'](lat,lng)
+            loc.TERRAINHEIGHT=terrain((lng-ship.LONGITUDE)/(env['HOP_TARGET_LNG']-ship.LONGITUDE))
+            loc.ALTITUDE=0
+            return loc
+        env['LATLNG']=pin
+        def path(pos):
+            loc=world['SHIP'].BODY.GEOPOSITIONOF(pos)
+            return pin(loc.LAT,loc.LNG)
+        ship.BODY.GEOPOSITIONOF=path
+        return execute('_hopTerrainPlan',env,4970,cap)
+    hill=lambda f:3+2510*min(1,max(0,(f-.35)/.58))
+    arc=plan(hill)
+    assert arc['OK'] and arc['RISE']==2510 and 45<arc['PITCH']<80,arc
+    assert 2510+100<arc['FLOOR']<arc['CAP']<=5000
+    assert not plan(hill,2400)['OK']
+    assert not plan(lambda f:float('nan'))['OK']
+    assert not plan(lambda f:5100 if .48<f<.52 else 0)['OK']
+    assert plan(lambda f:0)['CAP']==4970*.25
+    assert plan(lambda f:2200 if .47<f<.53 else 0)['FLOOR']>2200
+    env['shipTwr']=lambda:2.55
+    assert not plan(hill)['OK']
+    env['shipTwr']=lambda:8.4
+    env['HOP_MAX_BURN_SECONDS']=39
+    assert not plan(hill)['OK']
+    env['STAGE'].DELTAV.VACUUM=340
+    assert env['hopRouteFuelOk'](4970) and not env['hopRouteFuelOk'](4970,arc['DV'])
+    # Integrate the actual ramp commanded by _hopLivePitch, independent
+    # of the planner's equivalent delayed horizontal impulse approximation.
+    env.update(HOP_PITCH=arc['PITCH'])
+    env['stateGetNum']=lambda key,default:3.
+    x=z=vx=vz=t=0.
+    dt=.1
+    while z>0 or t==0:
+        ship.ALTITUDE=z+3.
+        if t<arc['SECONDS']:
+            pitch=execute('_hopLivePitch',env)
+            vx+=dt*.491*2.5/math.tan(math.radians(pitch))
+            vz+=dt*.491*2.5
+        vz-=dt*.491
+        x+=dt*vx
+        z+=dt*vz
+        t+=dt
+        if z+3<=hill(x/4970):break
+        assert t<250
+    assert abs(x-4970)<300,(x,arc)
+    print(f'PASS: C1.2 uphill fixture pitch={arc["PITCH"]:.1f} burn={arc["SECONDS"]:.1f}s '
+          f'idealized impact x={x:.0f}m vs 4970m; cap, ridge, invalid terrain, time and fuel guards')
+
+
+def check_uphill_handoff():
+    from check_landing_braking import fixture as landing
+    env,ctx=landing(.49,8,33,0,687)
+    ship=env['SHIP']
+    ship.BODY=NS(RADIUS=60000,POSITION=ks.Vec((0,0,0)))
+    ship.ALTITUDE,ship.APOAPSIS=751,3350
+    ctx.update(HOP=True,HOP_RESERVE=880,HOP_CLIMB_END=0,TARGET_ELEVATION=2513,
+               V_SPEED=22,downrange=4270)
+    env.update(_landingTargetHeight=lambda c:max(0,ship.ALTITUDE-c['TARGET_ELEVATION']),
+               lmGroundGeoAt=lambda t:NS(TERRAINHEIGHT=200),
+               POSITIONAT=lambda ship,t:ks.Vec((0,0,60751+22*t-.245*t*t)),
+               lmGravity=lambda:.49)
+    assert env['_landingBrakeGateInfo'](ctx)['V_NOW']
+    env.update(_landingEnsureStateTrack=lambda state:None,landingAbortFlag=False,
+               _landingHopRise=lambda c:ks.call('_landingHopRise',env,c),
+               _landingHopRecovery=lambda c:ks.call('_landingHopRecovery',env,c),
+               _landingCoastTick=lambda c:ks.call('_landingCoastTick',env,c))
+    ks.call('_landingGuidanceTick',env,ctx)
+    assert ctx['STATE']=='COAST' and ctx['throttle']==0
+    ctx['HOP']=False
+    ks.call('_landingGuidanceTick',env,ctx)
+    assert ctx['STATE']=='BRAKE_ALIGN'
+    ctx.update(HOP=True,STATE='COAST')
+    for field,value in [('V_SPEED',-2),('downrange',100),('height',25)]:
+        saved=ctx[field]
+        ctx[field]=value
+        assert not ks.call('_landingHopRise',env,ctx)
+        ctx[field]=saved
+    env['lmGroundGeoAt']=lambda t:NS(TERRAINHEIGHT=900)
+    assert not ks.call('_landingHopRise',env,ctx)
+    ship.ALTITUDE,ship.APOAPSIS=1270,1300
+    ctx.update(STATE='APPROACH',V_SPEED=0,H_SPEED=4,H_VEL=ks.Vec((4,0,0)),downrange=3657,height=903)
+    ship.DELTAV=NS(VACUUM=1700)
+    ship.VELOCITY=NS(SURFACE=NS(MAG=4))
+    ks.call('_landingGuidanceTick',env,ctx)
+    assert ctx['throttle']*ctx['MAX_ACC']*ctx['steering'][2]>ctx['GRAV']
+    assert ctx['steering'][0]<0
+    ship.DELTAV.VACUUM=885
+    assert ks.call('_landingHopRecovery',env,ctx) and ctx['throttle']==0 and ctx['STATE']=='COAST'
+    assert not ks.call('_landingHopRecovery',env,ctx)
+    ctx.update(HOP_CLIMB_END=0,height=12)
+    assert not ks.call('_landingHopRecovery',env,ctx)
+    print('PASS: rising hop preserves safe coast, respects terrain and stopping distance, climbs out of a short approach once and protects reserve and final settling')
+
+
 if __name__=='__main__':
+    check_terrain_arc()
+    check_uphill_handoff()
     check_review_and_reboot()
     check_budget_and_recovery()
     check_review_wait_policy()

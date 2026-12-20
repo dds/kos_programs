@@ -59,6 +59,88 @@ LOCAL FUNCTION _hopTuneThrustLimit {
     RETURN targetTotalTwr.
 }
 
+// A waypoint supplies coordinates only. Sample the short great-circle route
+// at sea-level radii so neither a map pin's altitude nor longitude wrap
+// changes the terrain profile. All heights in the model are above liftoff.
+LOCAL FUNCTION _hopTerrainPlan {
+    PARAMETER distance.
+    PARAMETER ceilingM.
+    LOCAL base IS SHIP:ALTITUDE.
+    LOCAL destination IS LATLNG(HOP_TARGET_LAT,HOP_TARGET_LNG).
+    LOCAL rise IS destination:TERRAINHEIGHT-base.
+    LOCAL rejected IS LEXICON("OK",FALSE,"REASON","invalid terrain or thrust").
+    IF NOT (ABS(rise) < SHIP:BODY:RADIUS AND HOP_TWR > 1) { RETURN rejected. }
+    LOCAL samples IS MAX(16,MIN(64,CEILING(distance/100))).
+    LOCAL origin IS LATLNG(SHIP:LATITUDE,SHIP:LONGITUDE):ALTITUDEPOSITION(0).
+    LOCAL span IS destination:ALTITUDEPOSITION(0)-origin.
+    LOCAL samplesM IS LIST().
+    LOCAL ridge IS MAX(0,rise).
+    LOCAL i IS 1.
+    UNTIL i >= samples {
+        LOCAL ground IS SHIP:BODY:GEOPOSITIONOF(origin+span*(i/samples)):TERRAINHEIGHT-base.
+        IF ABORT OR NOT (ABS(ground) < SHIP:BODY:RADIUS) { RETURN rejected. }
+        samplesM:ADD(ground).
+        SET ridge TO MAX(ridge,ground).
+        SET i TO i+1.
+    }
+
+    LOCAL nominal IS MAX(500,distance*0.25).
+    LOCAL plan IS LEXICON("OK",TRUE,"RISE",rise,"RIDGE",ridge,"PITCH",HOP_PITCH,
+        "CAP",MIN(ceilingM,nominal),"FLOOR",0,"DV",0,"SECONDS",0).
+    IF ridge <= 0 { RETURN plan. }
+
+    // Estimate the powered climb at the requested vertical TWR, allowing
+    // for the initial upright pitch ramp. Then fly a free parabola to the
+    // destination elevation. Raise the arc until the sampled route clears.
+    LOCAL g IS SHIP:BODY:MU/SHIP:BODY:RADIUS^2.
+    LOCAL net IS g*(HOP_TWR-1).
+    LOCAL ramp IS SQRT(2*30/net).
+    LOCAL margin IS MAX(100,TERRAIN_MIN_CLEARANCE).
+    LOCAL apex IS MAX(nominal,ridge+MAX(3*margin,MIN(800,distance*0.15))).
+    SET apex TO MIN(apex,ceilingM).
+    SET rejected["REASON"] TO "terrain exceeds hop ceiling".
+    UNTIL apex < ridge+margin OR ABORT {
+        LOCAL burnSec IS SQRT(2*apex/(net*HOP_TWR)).
+        LOCAL lateralSec IS MAX(0,burnSec-ramp).
+        LOCAL coastUp IS net*burnSec/g.
+        LOCAL fallSec IS SQRT(2*(apex-rise)/g).
+        LOCAL hs IS distance/(lateralSec/2+coastUp+fallSec).
+        LOCAL pitchDeg IS ARCTAN2(g*HOP_TWR*lateralSec,hs).
+        IF pitchDeg > 80 OR burnSec > HOP_MAX_BURN_SECONDS {
+            SET rejected["REASON"] TO "terrain requires excessive pitch or burn time".
+            RETURN rejected.
+        }
+        LOCAL clearArc IS pitchDeg >= HOP_PITCH.
+        SET i TO 1.
+        UNTIL i >= samples OR NOT clearArc {
+            LOCAL f IS i/samples.
+            LOCAL travelSec IS f*distance/hs.
+            LOCAL height IS apex-0.5*g*(travelSec-lateralSec/2-coastUp)^2.
+            IF travelSec < lateralSec/2 {
+                SET height TO 0.5*net*(ramp+SQRT(2*lateralSec*travelSec))^2.
+            }
+            // Taper clearance at the two surface contacts.
+            SET clearArc TO height >= samplesM[i-1]+margin*4*f*(1-f).
+            SET i TO i+1.
+        }
+        IF clearArc {
+            IF shipTwr()*SIN(pitchDeg) < HOP_TWR {
+                SET rejected["REASON"] TO "insufficient thrust for terrain arc".
+                RETURN rejected.
+            }
+            SET plan["PITCH"] TO pitchDeg.
+            SET plan["CAP"] TO MIN(ceilingM,apex+MAX(150,0.15*apex)).
+            SET plan["FLOOR"] TO MAX(ridge+margin,apex*0.9).
+            SET plan["DV"] TO SQRT((g*HOP_TWR*burnSec)^2+hs^2).
+            SET plan["SECONDS"] TO burnSec.
+            RETURN plan.
+        }
+        IF apex >= ceilingM { RETURN rejected. }
+        SET apex TO MIN(ceilingM,apex+MAX(100,ceilingM/20)).
+    }
+    RETURN rejected.
+}
+
 GLOBAL FUNCTION phaseHop {
     IF NOT thrustCutoffOk() { yieldToPrompt(). RETURN. }
     SET WARP TO 0.
@@ -99,7 +181,6 @@ GLOBAL FUNCTION phaseHop {
         HOP_TARGET_LAT, HOP_TARGET_LNG).
     LOCAL configMaxAp IS HOP_MAX_AP_KM * 1000.
     IF HOP_MAX_AP_KM > 1000 { SET configMaxAp TO HOP_MAX_AP_KM. }
-    LOCAL maxAp IS SHIP:ALTITUDE+MIN(configMaxAp, MAX(500, startDist * 0.25)).
     ADDONS:TR:SETTARGET(LATLNG(HOP_TARGET_LAT, HOP_TARGET_LNG)).
 
     IF ABORT {
@@ -136,27 +217,6 @@ GLOBAL FUNCTION phaseHop {
         yieldToPrompt(). RETURN.
     }
 
-    PRINT " ".
-    PRINT "  BALLISTIC HOP".
-    PRINT "  Target lat/lng: " + ROUND(HOP_TARGET_LAT, 5)
-        + ", " + ROUND(HOP_TARGET_LNG, 5).
-    PRINT "  Range: " + ROUND(startDist, 0) + " m"
-        + "  pitch=" + ROUND(HOP_PITCH, 1)
-        + " deg  tolerance=" + ROUND(HOP_TOLERANCE, 0) + " m.".
-    PRINT "  Limits: burn " + ROUND(HOP_MAX_BURN_SECONDS, 0)
-        + "s, Ap " + ROUND(maxAp / 1000, 1) + " km"
-        + " (cfg " + ROUND(configMaxAp / 1000, 1) + " km).".
-
-    mLog("HOP setup: target=" + ROUND(HOP_TARGET_LAT, 5)
-        + "," + ROUND(HOP_TARGET_LNG, 5)
-        + " range=" + ROUND(startDist, 0)
-        + "m pitch=" + ROUND(HOP_PITCH, 1)
-        + " tolerance=" + ROUND(HOP_TOLERANCE, 0)
-        + "m maxBurn=" + ROUND(HOP_MAX_BURN_SECONDS, 0)
-        + "s maxApKm=" + ROUND(maxAp / 1000, 1)
-        + " cfgMaxApKm=" + ROUND(configMaxAp / 1000, 1)
-        + " rangeMaxApKm=" + ROUND(MAX(500, startDist * 0.25) / 1000, 1) + ".").
-
     IF startDist <= HOP_TOLERANCE {
         IF stateGet("hop_route_active",FALSE) {
             LOCAL reviewPhase IS hopReviewPhase().
@@ -168,7 +228,46 @@ GLOBAL FUNCTION phaseHop {
         REBOOT.
     }
 
+    LOCAL arc IS _hopTerrainPlan(startDist,configMaxAp).
+    IF NOT arc["OK"] {
+        mLogError("STATS hop held reason="+arc["REASON"]+" maxRise="+configMaxAp).
+        yieldToPrompt(). RETURN.
+    }
+    LOCAL maxAp IS SHIP:ALTITUDE+MIN(configMaxAp,arc["CAP"]).
+    LOCAL minAp IS SHIP:ALTITUDE+arc["FLOOR"].
+    IF NOT hopRouteFuelOk(startDist,arc["DV"]) {
+        mLogError("STATS hop held reason=terrain-fuel-budget launchDv="+arc["DV"]).
+        yieldToPrompt(). RETURN.
+    }
+    SET HOP_PITCH TO arc["PITCH"].
+    LOCAL impactTolerance IS HOP_TOLERANCE.
+    IF arc["FLOOR"] > 0 { SET impactTolerance TO MIN(150,HOP_TOLERANCE). }
+
+    PRINT " ".
+    PRINT "  BALLISTIC HOP".
+    PRINT "  Target lat/lng: " + ROUND(HOP_TARGET_LAT, 5)
+        + ", " + ROUND(HOP_TARGET_LNG, 5).
+    PRINT "  Range: " + ROUND(startDist, 0) + " m"
+        + "  pitch=" + ROUND(HOP_PITCH, 1)
+        + " deg  impact tolerance=" + ROUND(impactTolerance, 0) + " m.".
+    PRINT "  Limits: burn " + ROUND(HOP_MAX_BURN_SECONDS, 0)
+        + "s, Ap " + ROUND(maxAp / 1000, 1) + " km"
+        + " (cfg " + ROUND(configMaxAp / 1000, 1) + " km).".
+
+    mLog("STATS hop setup target=" + ROUND(HOP_TARGET_LAT, 5)
+        + "," + ROUND(HOP_TARGET_LNG, 5)
+        + " range=" + ROUND(startDist, 0)
+        + "m pitch=" + ROUND(HOP_PITCH, 1)
+        + " tolerance=" + ROUND(HOP_TOLERANCE, 0)
+        + "m maxBurn=" + ROUND(HOP_MAX_BURN_SECONDS, 0)
+        + "s maxApKm=" + ROUND(maxAp / 1000, 1)
+        + " cfgMaxApKm=" + ROUND(configMaxAp / 1000, 1)
+        + " launchAsl="+ROUND(SHIP:ALTITUDE,1)+" targetAsl="+ROUND(SHIP:ALTITUDE+arc["RISE"],1)
+        + " ridgeAsl="+ROUND(SHIP:ALTITUDE+arc["RIDGE"],1)+" minAp="+ROUND(minAp,1)
+        + " modelBurn="+ROUND(arc["SECONDS"],1)+" impactTolerance="+impactTolerance).
+
     stateSet("hop_surface_alt",SHIP:ALTITUDE).
+    stateSet("hop_reserve_dv",HOP_RETURN_RESERVE_DV+HOP_LANDING_RESERVE_DV).
     SAS OFF.
     RCS OFF.
 
@@ -249,7 +348,8 @@ GLOBAL FUNCTION phaseHop {
                 SET bestTime TO TIME:SECONDS.
             }
 
-            IF impactDist <= HOP_TOLERANCE AND TIME:SECONDS - burnStart > 1 {
+            IF impactDist <= impactTolerance AND SHIP:APOAPSIS >= minAp
+                    AND TIME:SECONDS - burnStart > 1 {
                 SET reason TO "impact within tolerance".
                 SET done TO TRUE.
             } ELSE IF bestDist < startDist
@@ -274,6 +374,7 @@ GLOBAL FUNCTION phaseHop {
             SET done TO TRUE.
         }
 
+        IF done { SET hopThrottle TO 0. BREAK. }
         IF TIME:SECONDS >= nextLog {
             SET nextLog TO TIME:SECONDS + 2.
             mLog("HOP burn: t=" + ROUND(TIME:SECONDS - burnStart, 1)
@@ -302,9 +403,9 @@ GLOBAL FUNCTION phaseHop {
 
     IF abortedHop {
         IF stateGet("hop_route_active",FALSE) AND SHIP:BODY:NAME <> stateGet("hop_route_body","") {
-        PRINT "HOP held: route belongs to a different body.". yieldToPrompt(). RETURN.
-    }
-    stateSet("phase", "HOP").
+            PRINT "HOP held: route belongs to a different body.". yieldToPrompt(). RETURN.
+        }
+        stateSet("phase", "HOP").
         stateSet("lib_band", "HOP").
         stateSet("reload_required", "false").
         PRINT "HOP aborted; holding HOP phase.".

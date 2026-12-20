@@ -164,13 +164,28 @@ For an orbital landing followed by short suborbital hops, select the first
 navigation waypoint in `LANDING_REVIEW`, run `RUNPATH("0:/cmd/landsite.ks").`
 and `REBOOT.`. After touchdown and surface science, select the next waypoint,
 run `RUNPATH("0:/cmd/hop.ks").` and `REBOOT.` to start the first hop. No
-coordinates need typing. The first hop uses the usual700m/s return allowance
+coordinates need typing. The first hop uses the usual 700 m/s return allowance
 and preserves the original mission's return sequence. After each hop, select
 another waypoint and use the locally printed
 `RUNPATH("1:/run/hop","waypoint").`; it validates the leg and reboots to fly
 without an additional manual reboot. With a link, `cmd/hop.ks` with no
 arguments also invokes that same action during an existing hop review.
 These hops use ballistic launch and landing, without a parking-orbit leg.
+
+Waypoint altitude is ignored. Before ignition, HOP reads terrain at the
+destination and along the route. If the ground rises above liftoff, it
+estimates a steeper launch using the vertical TWR and pitch ramp. The
+configured maximum apoapsis remains a hard limit **above liftoff**. An
+infeasible climb, insufficient thrust or inadequate fuel holds the launch.
+Check `STATS hop setup` for the terrain, pitch and altitude limits. Terrain
+samples can miss narrow ridges and the estimated arc depends on steering
+response. Stay with the craft at 1×.
+
+On a rising hop, landing guidance checks local clearance, terrain ahead,
+predicted peak and horizontal braking room before coasting past a higher
+destination's altitude gate. A slow, short arrival below the destination
+can attempt one time-limited climb while arresting drift. The climb stops
+at the fuel reserve and is disabled during final settling.
 
 Every touchdown settles for two seconds with brakes set and throttle off,
 then returns to the Godspeed prompt and prints these commands:
