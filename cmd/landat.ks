@@ -3,10 +3,10 @@
 // (0:/cmd/landat.ks)
 //
 // Generic point landing: sets up an automated
-// KSC_DEORBIT,DESCENT,DONE mission and reboots into it. The
+// KSC_DEORBIT,DESCENT,DONE mission for the next reboot. The
 // deorbit burn is Trajectories-targeted at the chosen
 // coordinates; DESCENT handles chutes/decoupler/fairing by tag
-// through touchdown. Reboot-safe at every step.
+// through touchdown.
 //
 // Picking the target (first match wins):
 //   1. LEX("lat", x, "lng", y)       — explicit coordinates
@@ -75,6 +75,9 @@ LOCAL FUNCTION _cmdLandat {
     LOCAL err IS FALSE.
 
     // --- Resolve the target ---
+    IF opts:HASKEY("lat") <> opts:HASKEY("lng") {
+        PRINT "Supply both lat and lng. Mission retained.". RETURN.
+    }
     IF opts:HASKEY("lat") AND opts:HASKEY("lng") {
         SET targetLat TO opts["lat"].
         SET targetLng TO opts["lng"].
@@ -123,8 +126,17 @@ LOCAL FUNCTION _cmdLandat {
         PRINT "ERROR: Must be in Kerbin orbit (body: " + SHIP:BODY:NAME + ").".
         SET err TO TRUE.
     }
-    IF SHIP:STATUS <> "ORBITING" {
-        PRINT "ERROR: Must be in stable orbit (status: " + SHIP:STATUS + ").".
+    IF SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH OR SHIP:PERIAPSIS <= 71000
+            OR ABORT OR HASNODE OR WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL
+            OR SHIP:THRUST > 0.001 OR SHIP:CONTROL:MAINTHROTTLE > 0 OR SHIP:CONTROL:PILOTMAINTHROTTLE > 0
+            OR stateGet("burn_pending","false") = "true" OR stateGet("deorbit_burn_started","false") = "true" {
+        PRINT "Require active idle orbit above 71 km at 1x, Abort clear, no node or interrupted burn.".
+        SET err TO TRUE.
+    }
+    IF NOT (ABS(targetLng) <= 180 AND ABS(targetLat) <= 90 AND entryPe > 3000 AND entryPe < 70000
+            AND tolerance >= 100 AND tolerance <= 15000 AND maxOrbits >= 1 AND maxOrbits <= 64
+            AND scanSamples >= 8 AND scanSamples <= 4096) {
+        PRINT "Invalid coordinates, entry Pe, tolerance or search limits. Mission retained.".
         SET err TO TRUE.
     }
     IF haveTarget {
@@ -144,6 +156,7 @@ LOCAL FUNCTION _cmdLandat {
         archiveLog().
 
         LOCAL profilePath IS missionProfileBegin(stateGet("vehicle", ""), "land_at_target").
+        IF profilePath = "" { PRINT "No writable mission profile path.". RETURN. }
         missionOverrideClear().
         LOG "SET MISSION_ID TO " + configLiteral("land_at_target") + "." TO profilePath.
         LOG "SET MISSION_NAME TO " + configLiteral(missionName) + "." TO profilePath.
@@ -175,6 +188,7 @@ LOCAL FUNCTION _cmdLandat {
         }
 
         stateSet("mission_id", "land_at_target").
+        stateSet("target","KERBIN").
 
         stateSet("phase", "KSC_DEORBIT").
         stateSet("launch_time", ROUND(TIME:SECONDS)).

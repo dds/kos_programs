@@ -116,7 +116,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/orbit.ks",LEXICON("after","scan")).` | Select 70 × 90 km polar mapping with the probe intact. Reboot after confirmation |
 | `RUNPATH("0:/cmd/visit.ks").` | Visit the selected same-body waypoint via 15 km polar parking. Reboot after confirmation |
 | `RUNPATH("0:/cmd/geodistance.ks", lat1, lng1, lat2, lng2).` | Surface distance between two lat/lng points on the current body |
-| `RUNPATH("0:/cmd/kscsplash.ks").` | Target water splashdown offshore of KSC |
+| `RUNPATH("0:/cmd/landatksc.ks").` | Select an offshore KSC return mission. Reboot after confirmation |
 | `RUNPATH("0:/cmd/zombie.ks").` | Power-cycle every *other* CPU on the vessel |
 | `RUNPATH("0:/cmd/updateboot.ks").` | Compile/install the current bootstrap while linked and thrust/throttle are zero; select it for the next reboot |
 
@@ -126,10 +126,21 @@ Emergency landing rescue is archive-only: run `0:/cmd/landassist.ks`,
 Commands require archive access. If you need one, get a link and run the
 archive copy directly.
 
-**Current limitation:** `KSC_DEORBIT` has no atmospheric phase handler after
-the vacuum deorbit refactor. Profiles using it and `landat`/`landatksc` hold
-for manual review. The [codebase audit](docs/CODEBASE_AUDIT.md) records this
-gap, offline-loading limits, repairs, and validation still needed.
+**Kerbin point return.** At an idle, linked Kerbin prompt with Pe above
+71 km, no node and no unfinished burn, use `cmd/landatksc.ks` for the offshore
+preset or `cmd/landat.ks` for the active waypoint. This **replaces the current
+mission**. Check the printed target before `REBOOT.` The eight existing
+KSC_DEORBIT profiles select this handler automatically after their orbital stay.
+
+The planner checks Trajectories, latitude reach, terrain, stock chutes and
+active-stage fuel before burning. The point-return defaults are 30 km entry
+Pe, 15 km impact tolerance (configurable from 100 m to 15 km), a 150 m/s
+burn cap and 1 m/s in reserve for a chute-led descent. It cannot stage for
+extra fuel. The descent handler stays loaded through cutoff. A predicted
+impact is approximate, especially after separation and chute deployment.
+There is no automatic post-burn retargeting. The older `kscsplash.ks`
+uses the separate vacuum solver. See the [flight checks](TASKS.md) for
+pending in-game validation.
 
 If a linked reboot says `RETURN_SETUP library unavailable`, the loaded-file
 check previously used `DEFINED` on a function name and could reject a provider
@@ -2172,15 +2183,11 @@ branch based on an **already predicted native itinerary**. Without a complete,
 safe and affordable chain, the phase skips `ASSIST_COAST` and continues through
 the original BPLANE/coast/powered-capture sequence.
 
-The Duna surveyor can pass Ike before its polar Duna capture. The two Ike
-profiles can use a Duna flyby followed by direct Ike capture, bypassing Duna
-parking and the separate Ike transfer. Their normal mapping or landing
-operations follow that capture. Duna entry profiles can retain an existing free
-Ike pass only when the subsequent atmospheric entry is proven; they purchase
-no detour. `duna_lander` samples during this coast when optional flyby
-science is enabled (legacy `duna_science_impact` flights retain that opt-in),
-preserving its existing Ike science intent. One-shot instrument scheduling
-remains the operator's responsibility.
+Both the Duna lander and surveyor can pass Ike before polar Duna capture.
+The Ike lander and surveyor can instead fly past Duna and capture directly
+at Ike, bypassing Duna parking and the separate Ike transfer. Normal mapping
+or landing operations follow capture. Legacy atmospheric entry routes require
+a proven onward entry and permit only a free Ike pass.
 
 Useful corrections execute through the common maneuver executor. An already
 valid natural itinerary needs no burn. The flight record binds the route,

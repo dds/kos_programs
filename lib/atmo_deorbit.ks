@@ -14,7 +14,7 @@ LOCAL FUNCTION _atmoFrame {
     PARAMETER ctx.
     RETURN SHIP = ctx["SHIP"] AND SHIP = KUNIVERSE:ACTIVEVESSEL AND SHIP:BODY = ctx["BODY"]
         AND stateGet("mission_id","") = ctx["MISSION"] AND stateGetNum("launch_time",0) = ctx["LAUNCH"]
-        AND stateGet("phase","") = "ATMO_DEORBIT" AND NOT ABORT AND WARP = 0
+        AND stateGet("phase","") = ctx["PHASE"] AND NOT ABORT AND WARP = 0
         AND SHIP:THRUST <= 0.001 AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
         AND TARGET_LOCK > 0 AND TARGET_LAT = ctx["LAT"] AND TARGET_LNG = ctx["LNG"].
 }
@@ -148,6 +148,11 @@ LOCAL FUNCTION _atmoPasses {
     LOCAL startUt IS TIME:SECONDS+900+period/2.
     LOCAL span IS MAX(4*period,MIN(3,MAX(1,ATMO_DEORBIT_ROTATIONS))*ABS(SHIP:BODY:ROTATIONPERIOD)).
     LOCAL step IS MAX(period/32,span/2048).
+    IF ctx["PHASE"] = "KSC_DEORBIT" {
+        SET startUt TO MAX(startUt,TIME:SECONDS+TARGET_DEORBIT_MIN_LEAD+period/2).
+        SET span TO TARGET_DEORBIT_SCAN_ORBITS*period.
+        SET step TO MIN(period/8,span/MIN(2048,TARGET_DEORBIT_SCAN_SAMPLES)).
+    }
     LOCAL before IS _atmoGroundDistance(ctx,startUt).
     LOCAL middle IS _atmoGroundDistance(ctx,startUt+step).
     LOCAL epoch IS startUt+2*step.
@@ -206,9 +211,11 @@ GLOBAL FUNCTION atmoLandingNodeReady {
     LOCAL plan IS stateGet("atmo_deorbit_plan",LEXICON()).
     IF plan:LENGTH = 0 { RETURN FALSE. }
     IF plan["body"] <> SHIP:BODY:NAME OR plan["lat"] <> lat OR plan["lng"] <> lng { RETURN FALSE. }
-    LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",plan["mission"],"LAUNCH",plan["launch"],
+    LOCAL phase IS "ATMO_DEORBIT".
+    IF plan:HASKEY("phase") { SET phase TO plan["phase"]. }
+    LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",plan["mission"],"LAUNCH",plan["launch"],"PHASE",phase,
         "NODE",nd,"LAT",lat,"LNG",lng,"EXPECTED",LIST(plan["ut"],plan["normal"],plan["prograde"])).
-    IF NOT _atmoOwns(ctx) OR NOT landingReviewOrbitSafe() OR nd:TIME <= TIME:SECONDS+30 { RETURN FALSE. }
+    IF NOT _atmoOwns(ctx) OR NOT _atmoOrbitSafe(phase) OR nd:TIME <= TIME:SECONDS+30 { RETURN FALSE. }
     WAIT 0.5.
     LOCAL result IS _atmoRead(ctx).
     LOCAL accepted IS _atmoAccepted(result,lat,lng,nd).
@@ -216,6 +223,15 @@ GLOBAL FUNCTION atmoLandingNodeReady {
     mLogSummary("STATS atmo-deorbit validation accepted=" + accepted + " distance=" + result["DIST"]
         + " tolerance=" + ATMO_DEORBIT_TOLERANCE).
     RETURN accepted.
+}
+
+LOCAL FUNCTION _atmoOrbitSafe {
+    PARAMETER phase.
+    IF phase = "KSC_DEORBIT" {
+        RETURN SHIP:BODY:NAME = "Kerbin" AND landingReviewOrbitSafe(1000)
+            AND stateGet("burn_pending","false") <> "true".
+    }
+    RETURN phase = "ATMO_DEORBIT" AND landingReviewOrbitSafe().
 }
 
 LOCAL FUNCTION _atmoHold {
@@ -231,8 +247,20 @@ GLOBAL FUNCTION phaseAtmoDeorbit {
     IF stateGet("landing_site_context","") <> landingOrbitContext() OR NOT TARGET_LOCK {
         stateSet("phase","LANDING_REVIEW"). yieldToPrompt(). RETURN.
     }
+    runAtmosphericDeorbit("ATMO_DEORBIT").
+}
+
+GLOBAL FUNCTION runAtmosphericDeorbit {
+    PARAMETER phase.
+    IF phase <> stateGet("phase","") OR ABORT OR SHIP <> KUNIVERSE:ACTIVEVESSEL {
+        _atmoHold("inactive-or-aborted"). RETURN.
+    }
+    LOCAL maxMiss IS 5000.
+    IF phase = "KSC_DEORBIT" { SET maxMiss TO 15000. }
     LOCAL saved IS stateGet("atmo_deorbit_plan",LEXICON()).
     IF saved:LENGTH > 0 AND saved["mission"] = stateGet("mission_id","")
+            AND ((saved:HASKEY("phase") AND saved["phase"] = phase)
+                OR (NOT saved:HASKEY("phase") AND phase = "ATMO_DEORBIT"))
             AND saved["launch"] = stateGetNum("launch_time",0) AND saved["body"] = SHIP:BODY:NAME {
         IF NOT HASNODE AND SHIP:BODY:ATM:EXISTS AND SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT {
             // A completed/partly flown entry cannot get another deorbit burn.
@@ -240,12 +268,14 @@ GLOBAL FUNCTION phaseAtmoDeorbit {
             stateRemove("deorbit_burn_started"). nextPhase(launchSeq). RETURN.
         }
     }
-    IF NOT landingReviewOrbitSafe() OR NOT SHIP:BODY:ATM:EXISTS OR maneuverBurnInterrupted()
+    // landingReviewOrbitSafe rejects every pending started burn, including
+    // other phases. This band does not load the full maneuver executor.
+    IF NOT _atmoOrbitSafe(phase) OR NOT SHIP:BODY:ATM:EXISTS
             OR NOT ADDONS:TR:AVAILABLE OR NOT ADDONS:TR:ISVERTWOTWO
             OR NOT (ATMO_DEORBIT_PE > 0 AND ATMO_DEORBIT_PE < SHIP:BODY:ATM:HEIGHT
                 AND ATMO_DEORBIT_PE_TOLERANCE > 0 AND ATMO_DEORBIT_PE_TOLERANCE < ATMO_DEORBIT_PE
                 AND ATMO_DEORBIT_TRIALS >= 8 AND ATMO_DEORBIT_TRIALS <= 96
-                AND ATMO_DEORBIT_TOLERANCE >= 100 AND ATMO_DEORBIT_TOLERANCE <= 5000
+                AND ATMO_DEORBIT_TOLERANCE >= 100 AND ATMO_DEORBIT_TOLERANCE <= maxMiss
                 AND ATMO_DEORBIT_NORMAL_CAP > 0 AND ATMO_DEORBIT_NORMAL_CAP <= 20
                 AND ATMO_DEORBIT_TRIALS = FLOOR(ATMO_DEORBIT_TRIALS)
                 AND ATMO_DEORBIT_DV_CAP > 0 AND ATMO_DEORBIT_DV_CAP <= 300) {
@@ -258,7 +288,7 @@ GLOBAL FUNCTION phaseAtmoDeorbit {
     } ELSE {
         LOCAL ready IS entryLandingPreflight().
         IF NOT ready["OK"] { _atmoHold(ready["REASON"]). RETURN. }
-        LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",stateGet("mission_id",""),
+        LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",stateGet("mission_id",""),"PHASE",phase,
             "LAUNCH",stateGetNum("launch_time",0),"LAT",TARGET_LAT,"LNG",TARGET_LNG,
             "TRIALS",0,"GEOMETRY",0,"CANCELLED",FALSE,"NODE",0).
         LOCAL passes IS _atmoPasses(ctx).
@@ -276,6 +306,7 @@ GLOBAL FUNCTION phaseAtmoDeorbit {
             }
             LOCAL passUt IS passes[best]["UT"]. passes:REMOVE(best).
             SET ctx["LOW"] TO MAX(TIME:SECONDS+600,passUt-SHIP:ORBIT:PERIOD/2).
+            IF phase = "KSC_DEORBIT" { SET ctx["LOW"] TO MAX(ctx["LOW"],TIME:SECONDS+TARGET_DEORBIT_MIN_LEAD). }
             SET ctx["HIGH"] TO passUt-30.
             LOCAL epoch IS MAX(ctx["LOW"],passUt-SHIP:ORBIT:PERIOD/4).
             IF HASNODE { _atmoHold("foreign-node"). RETURN. }
@@ -296,7 +327,7 @@ GLOBAL FUNCTION phaseAtmoDeorbit {
             IF NOT accepted { REMOVE nd. SET nd TO 0. }
         }
         IF NOT accepted { _atmoHold("no-validated-atmospheric-footprint"). RETURN. }
-        SET saved TO LEXICON("mission",ctx["MISSION"],"launch",ctx["LAUNCH"],"body",SHIP:BODY:NAME,
+        SET saved TO LEXICON("mission",ctx["MISSION"],"launch",ctx["LAUNCH"],"body",SHIP:BODY:NAME,"phase",phase,
             "ut",nd:TIME,"normal",nd:NORMAL,"prograde",nd:PROGRADE,"lat",TARGET_LAT,"lng",TARGET_LNG).
         stateSet("atmo_deorbit_plan",saved).
     }
@@ -305,6 +336,10 @@ GLOBAL FUNCTION phaseAtmoDeorbit {
         _atmoHold("execution-incomplete"). RETURN.
     }
     IF NOT thrustCutoffOk() { RETURN. }
+    IF ABORT OR ALLNODES:LENGTH <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR SHIP:BODY:NAME <> saved["body"]
+            OR NOT (SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT) {
+        _atmoHold("actual-entry-unconfirmed"). RETURN.
+    }
     stateRemove("deorbit_burn_started").
     bootCacheNextBand().
     nextPhase(launchSeq).

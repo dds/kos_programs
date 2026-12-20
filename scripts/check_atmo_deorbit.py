@@ -64,7 +64,7 @@ def fixture():
 
 def context(env,epoch=5000):
     node=env['NODE'](epoch,0,0,-40);env['fixture_add'](node)
-    return entry.Map(SHIP=env['SHIP'],BODY=env['SHIP'].BODY,MISSION=env['stateGet']('mission_id'),LAUNCH=1000,
+    return entry.Map(PHASE=env['stateGet']('phase'),SHIP=env['SHIP'],BODY=env['SHIP'].BODY,MISSION=env['stateGet']('mission_id'),LAUNCH=1000,
         LAT=env['TARGET_LAT'],LNG=env['TARGET_LNG'],NODE=node,EXPECTED=KList([epoch,0,-40]),
         LOW=4000,HIGH=6000,TRIALS=0,GEOMETRY=0,CANCELLED=False)
 
@@ -120,7 +120,7 @@ def check_pass_survey():
         x=Geo(a,b,ship.BODY).ALTITUDEPOSITION(0);y=Geo(c,d,ship.BODY).ALTITUDEPOSITION(0)
         return math.atan2(cross(x,y).MAG,dot(x,y))*ship.BODY.RADIUS
     env['geoDistance']=distance
-    ctx=entry.Map(SHIP=ship,BODY=ship.BODY,MISSION=state['mission_id'],LAUNCH=1000,
+    ctx=entry.Map(PHASE=state["phase"],SHIP=ship,BODY=ship.BODY,MISSION=state['mission_id'],LAUNCH=1000,
                   LAT=site.LAT,LNG=site.LNG,GEOMETRY=0)
     passes=env['_atmoPasses'](ctx)
     assert 0<len(passes)<=8 and ctx['GEOMETRY']<=4096

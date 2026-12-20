@@ -21,7 +21,7 @@ SET DESCENT_DECOUPLER_TAG TO "none".
 applyKnownMissionState().
 
 GLOBAL FUNCTION bootVehicleLibs {
-    RETURN LIST("deorbit_targeting", "descent", "solar").
+    RETURN LIST("ksc_deorbit").
 }
 
 GLOBAL BOOT_CLEANUP IS LEXICON(
@@ -64,6 +64,18 @@ GLOBAL FUNCTION main {
 }
 
 LOCAL FUNCTION _doReturn {
+    // A mass drop alone can be fuel consumption. Never steer the payload.
+    LOCAL cores IS LIST().
+    LIST PROCESSORS IN cores.
+    IF cores:LENGTH <> 1 {
+        mLogError("Stage2 return held: separation unconfirmed, multiple processors aboard.").
+        yieldToPrompt(). RETURN.
+    }
+    SET TARGET_LAT TO -0.1.
+    SET TARGET_LNG TO -74.25.
+    SET REENTRY_PE TO 30000.
+    stateSet("target","KERBIN").
+    stateSet("lib_band","KSC_DEORBIT").
     LOCAL returnSeq IS LIST("KSC_DEORBIT", "DESCENT", "DONE").
     SET xferSeq TO returnSeq.
     SET launchSeq TO returnSeq.
@@ -72,7 +84,9 @@ LOCAL FUNCTION _doReturn {
         stateSet("phase", "KSC_DEORBIT").
     }
     mLog("Stage2: starting KSC return sequence.").
-    runPhases(LEXICON()).
+    LOCAL handlers IS LEXICON().
+    dependencyBindPhase(handlers,"KSC_DEORBIT").
+    runPhases(handlers).
     IF stateGet("phase", "") = "DONE" {
         stateSet("stage2_deorbit_complete", "true").
         mLog("Stage2: KSC return sequence complete. Idling.").

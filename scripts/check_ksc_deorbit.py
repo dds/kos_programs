@@ -1,0 +1,148 @@
+"""Exercise the legacy profile handoff with synthetic Kerbin/Trajectories data."""
+import re
+from types import SimpleNamespace as NS
+
+import check_atmo_deorbit as atmo
+import check_entry_landing as entry
+from check_codebase import ROOT, closure, dependency_tables, function_body
+from check_espoir_kerbin import kerbin
+from check_minmus_kolniya import execute
+from check_runtime_contracts import run
+from check_surface_return import read_settings
+
+KSC = (ROOT/'lib/ksc_deorbit.ks').read_text()
+REVIEW = (ROOT/'lib/landing_review.ks').read_text()
+DEPS = (ROOT/'lib/dependencies.ks').read_text()
+
+
+def check_binding():
+    deps, phases, _ = dependency_tables(DEPS)
+    loaded = closure(phases['ksc_deorbit'], deps)
+    assert {'ksc_deorbit','descent','atmo_deorbit','deorbit_burn','coast_wait'} <= loaded
+    assert not {'deorbit_targeting','landing_prediction','maneuver'} & loaded
+    source = function_body(DEPS,'dependencyBindPhase')
+    source = re.sub(r'DEFINED (\w+)',r'available("\1")',source)
+    source = re.sub(r'(\w+)@',r'"\1"',source)
+    for present in (False,True):
+        bindings = {}
+        run(source,dict(phaseName='KSC_DEORBIT',phaseMap=bindings,
+            available=lambda key: present and key=='KSC_DEORBIT_LOADED',
+            phaseMapSet=lambda table,k,v:table.update({k:v})))
+        assert bindings == ({'KSC_DEORBIT':'phaseKscDeorbit','DESCENT':'phaseDescent'} if present else {})
+    print('PASS: KSC deorbit and chute descent bind together, absent provider holds, vacuum solver stays out')
+
+
+def fixture(profile='FR3/point_landing'):
+    env,ship,state,events,nodes,world = atmo.fixture()
+    kerbin(ship)
+    env.update(read_settings((ROOT/f'missions/{profile}.ks').read_text(),read_settings(KSC,{},'GLOBAL')))
+    ship.PERIAPSIS = ship.APOAPSIS = env['PARKING_ALT']
+    ship.ORBIT.INCLINATION = env.get('LAUNCH_INCLINATION',0)
+    ship.AVAILABLETHRUST = 2
+    state.update(phase='KSC_DEORBIT',mission_id=env['MISSION_ID'],orbit_start_time=1050)
+    state.pop('landing_site_context')
+    env['STAGE'].DELTAV.VACUUM = 80
+    env.update(TARGET_LOCK=0,launchSeq=atmo.KList(env['SEQUENCE']),getTarget=lambda:'Kerbin',
+        landingReviewOrbitSafe=lambda *args:entry.call(REVIEW,'landingReviewOrbitSafe',env,*args),
+        _kscStay=lambda:entry.call(KSC,'_kscStay',env),EVA_BIOMES=env.get('EVA_BIOMES',''),
+        kacEnsureAlarm=lambda name,ut,note:events.append(('alarm',ut)) or 'kac',
+        enterSolarCoast=lambda *args:events.append('solar') or 1,
+        DELETEALARM=lambda key:events.append(('clear',key)))
+    env['ADDONS'].SCANSAT=NS(AVAILABLE=False)
+    def wait(body,end,poll,alarm,ref,health,stay):
+        assert body == ship.BODY and health and stay and alarm=='kac'
+        env['TIME'].SECONDS=end
+    env['waitUntilOrSOI']=wait
+    # Keep the real entry guards, fit, preflight and ownership checks.
+    env['_atmoPasses']=lambda ctx:atmo.KList([entry.Map(UT=5500,DIST=0)])
+    node=env['NODE']
+    def trial(*args):
+        nd=node(*args)
+        nd.ORBIT.PERIAPSIS=world.get('pe',30000)
+        return nd
+    def burn(nd,lat,lng,before,allow_stage):
+        assert not allow_stage and before.CALL(nd,lat,lng)
+        assert (lat,lng)==(env['TARGET_LAT'],env['TARGET_LNG'])
+        events.append('burn')
+        if world.get('failed'):return False
+        env['fixture_remove'](nd)
+        ship.PERIAPSIS=world.get('actual',30000)
+        return True
+    def advance(seq):
+        state['phase']=seq[seq.index(state['phase'])+1]
+        events.append('advance')
+    env.update(NODE=trial,executeDeorbitNode=burn,nextPhase=advance)
+    def phase():
+        execute(function_body(KSC,'phaseKscDeorbit').replace(
+            'WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED OR ABORT.','fixture_settle().'),env)
+    return phase,env,ship,state,events,nodes,world
+
+
+def check_kerbin():
+    phase,env,ship,state,events,nodes,world=fixture()
+    assert not env['landingReviewOrbitSafe']() and env['landingReviewOrbitSafe'](1000)
+    phase()
+    assert state['phase']=='DESCENT' and events.count('burn')==1 and not nodes,events
+    assert state['atmo_deorbit_plan']['phase']=='KSC_DEORBIT'
+    state.update(phase='KSC_DEORBIT',deorbit_burn_started='true')
+    env['ADDONS'].TR.AVAILABLE=False
+    phase()
+    assert state['phase']=='DESCENT' and events.count('burn')==1
+    for fault in ('foreign','pending','aborted','wrong-body','wrong-ship','pilot','fuel','missing-chutes',
+                  'too-low','unreachable','oversize','no-tr','no-hit','unsafe-pe','failed','no-entry','cutoff',
+                  'profile-reserve','profile-power'):
+        phase,env,ship,state,events,nodes,world=fixture()
+        if fault=='foreign':atmo.context(env)
+        if fault=='pending':state['burn_pending']='true'
+        if fault=='aborted':env['ABORT']=True
+        if fault=='wrong-body':ship.BODY.NAME='Duna'
+        if fault=='wrong-ship':env['KUNIVERSE'].ACTIVEVESSEL=NS()
+        if fault=='pilot':ship.CONTROL.PILOTMAINTHROTTLE=1
+        if fault=='fuel':env['STAGE'].DELTAV.VACUUM=5
+        if fault=='profile-reserve':env['ENTRY_LANDING_RESERVE_DV']=200
+        if fault=='profile-power':env['ENTRY_LANDING_REQUIRE_POWER']=1
+        if fault=='missing-chutes':ship.PARTS=[]
+        if fault=='too-low':ship.PERIAPSIS=70500
+        if fault=='unreachable':env['TARGET_LAT']=40
+        if fault=='oversize':env['TARGET_TOLERANCE']=15001
+        if fault=='no-tr':env['ADDONS'].TR.AVAILABLE=False
+        if fault=='no-hit':world['lost']=True
+        if fault=='unsafe-pe':world['pe']=15000
+        if fault=='failed':world['failed']=True
+        if fault=='no-entry':world['actual']=73500
+        if fault=='cutoff':env['thrustCutoffOk']=lambda:False
+        phase()
+        assert state['phase']=='KSC_DEORBIT' and 'advance' not in events,(fault,events)
+        assert events.count('burn')==int(fault in ('failed','no-entry','cutoff')),(fault,events)
+        if fault=='foreign':assert len(nodes)==1 and 'remove' not in events
+        if fault=='failed':
+            assert len(nodes)==1
+            state['atmo_deorbit_plan']['phase']='ATMO_DEORBIT'
+            phase()
+            assert len(nodes)==1 and events.count('burn')==1
+            state['atmo_deorbit_plan']['phase']='KSC_DEORBIT'
+            world['failed']=False
+            phase()
+            assert state['phase']=='DESCENT' and events.count('burn')==2 and not nodes
+    print('PASS: 73.5 km point return, retained entry without reburn, wrong phase, foreign nodes, control, Pe, chutes, fuel and cutoff guards')
+
+
+def check_stays():
+    profiles=[p for p in (ROOT/'missions').glob('*/*.ks') if '"KSC_DEORBIT"' in p.read_text()]
+    assert len(profiles)>=8
+    for path in profiles:
+        _,env,_,state,events,_,_=fixture(path.parent.name+'/'+path.stem)
+        seq=env['launchSeq']
+        assert seq[seq.index('KSC_DEORBIT')+1]=='DESCENT'
+        assert env['_kscStay']()
+        if env['ORBIT_STAY_TIME']:
+            assert events==[('alarm',1050+env['ORBIT_STAY_TIME']),'solar',('clear','kac')],events
+            assert env['_kscStay']() and len(events)==3
+        else:assert not events
+    print('PASS: Kerbin profiles retain insertion-relative stays, KAC/solar waits and no duplicate wait after reboot')
+
+
+if __name__=='__main__':
+    check_binding()
+    check_kerbin()
+    check_stays()

@@ -68,15 +68,11 @@ the current band sizes; actual storage admission needs in-game KSM sizes.
 
 ## Remaining work in priority order
 
-1. **Restore atmospheric KSC deorbit as a separate, validated behavior.**
-   `phaseKscDeorbit` was removed in `0b14227` when `deorbit_targeting` was
-   replaced with a vacuum landing solver. Its binding, eight shipped profiles,
-   and `landat`/`landatksc` command flow survived. Binding now guards the absent
-   delegate so `runPhases` logs and holds. The new vacuum solver targets a
-   10–20 km downfield impact for powered braking; substituting it for the old
-   atmospheric entry, orbit-stay/biome, and impact-walk behavior would not
-   preserve the recipe. Restore a dedicated atmospheric library and verify
-   reboot-after-burn handling, reentry Pe, orbital stay, and touchdown error.
+1. **Flight-test Kerbin point returns.** The handler removed in `0b14227`
+   now lives in `ksc_deorbit`. It uses the atmospheric footprint solver,
+   retains orbit stays and loads chute descent before the burn. Check Pe,
+   reboot recovery, crew biome stops and touchdown error in KSP. The
+   [active worklist](../TASKS.md) tracks pending flight validation.
 
 2. **Make offline loading an explicit mission contract.** `bootCleanup`
    keeps the current band, while `runPhases` can reboot into a future band
@@ -126,9 +122,10 @@ the current band sizes; actual storage admission needs in-game KSM sizes.
 
 ## Validation and flight follow-up
 
-`make check` runs all 17 check scripts, including the structural scan of 249
-scripts, 74 profiles, 67 phases and 29 bands. The scan emits a warning for
-the intentionally guarded missing KSC handler. Existing maneuver cutoff,
+`make check-full` reruns the suite without cached results. The structural
+scan now resolves KSC_DEORBIT. Synthetic fixtures exercise phase binding,
+entry and retained nodes, control and fuel limits, and orbit stays.
+Existing maneuver cutoff,
 departure corridor, return reserve, launch/staging, and landing geometry
 fixtures remain in the suite. New fixtures cover boot defaults and load
 registration, cleanup persistence, failure handoffs, compact burn completion

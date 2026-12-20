@@ -28,6 +28,7 @@ GLOBAL FUNCTION dependencyLibs {
         "landing_review", LIST("landing_config", "orbit", "coast_wait", "thrust_cutoff", "entry_landing_math"),
         "excursion", LIST("landing_config", "thrust_cutoff"),
         "atmo_deorbit", LIST("landing_review", "landing_math", "deorbit_burn"),
+        "ksc_deorbit", LIST("atmo_deorbit", "descent"),
         "entry_landing_math", LIST(),
         "entry_landing", LIST("entry_landing_math", "landing_config", "thrust_cutoff"),
         "landing_deorbit", LIST("landing_config", "landing_math", "vessel_hardware"),
@@ -179,7 +180,7 @@ GLOBAL FUNCTION dependencyPhases {
         "IKE_SETUP", LIST("ike_setup"),
         "DUNA_ENTRY_SETUP", LIST("duna_entry"),
         "DUNA_ENTRY_LOWER_PE", LIST("duna_entry"),
-        "KSC_DEORBIT", LIST("deorbit_targeting", "solar"),
+        "KSC_DEORBIT", LIST("ksc_deorbit"),
         "COAST", LIST("capture"),
         "COAST_1HALF", LIST("capture"),
         "COAST_2HALF", LIST("capture"),
@@ -323,11 +324,12 @@ GLOBAL FUNCTION dependencyBindPhase {
     ELSE IF phaseKey = "IKE_SETUP" { phaseMapSet(phaseMap, phaseKey, phaseIkeSetup@). }
     ELSE IF phaseKey = "DUNA_ENTRY_SETUP" { phaseMapSet(phaseMap, phaseKey, phaseDunaEntrySetup@). }
     ELSE IF phaseKey = "DUNA_ENTRY_LOWER_PE" { phaseMapSet(phaseMap, phaseKey, phaseDunaEntryLowerPe@). }
-    // The atmospheric handler was removed when the vacuum solver replaced
-    // deorbit_targeting. Let runPhases report/hold a missing handler rather
-    // than crashing while evaluating an undefined delegate.
+    // Bind both while in orbit. DESCENT can still boot alone after entry.
     ELSE IF phaseKey = "KSC_DEORBIT" {
-        IF DEFINED phaseKscDeorbit { phaseMapSet(phaseMap, phaseKey, phaseKscDeorbit@). }
+        IF DEFINED KSC_DEORBIT_LOADED {
+            phaseMapSet(phaseMap, phaseKey, phaseKscDeorbit@).
+            phaseMapSet(phaseMap, "DESCENT", phaseDescent@).
+        }
     }
     ELSE IF phaseKey = "COAST" { phaseMapSet(phaseMap, phaseKey, phaseCoast@). }
     ELSE IF phaseKey = "COAST_1HALF" { phaseMapSet(phaseMap, phaseKey, phaseCoast1half@). }

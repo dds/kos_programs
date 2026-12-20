@@ -427,7 +427,9 @@ limits and staged entry configurations. Validate ballistic entries first,
 then aerodynamic guidance, powered corrections and terminal landing, before
 coupling them to launch and rendezvous.
 
-The atmospheric `KSC_DEORBIT` handler remains missing and guarded. Restore
-and validate that path before promising a complete precision atmospheric
-return. A deorbit node and the existing shallow-entry corridor are not proof
+For `KSC_DEORBIT`, compare the predicted impact with the actual splashdown
+from a 73.5 km Kerbin orbit. Confirm orbital stays, revalidation before
+ignition, zero throttle and an immediate handoff to DESCENT. Reload the
+post-burn save and confirm that entry resumes without another burn.
+A deorbit node and the existing shallow-entry corridor are not proof
 of thermal survival or a safe landing.
