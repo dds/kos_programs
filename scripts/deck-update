@@ -18,9 +18,9 @@ cd "$HOME/code/kos_programs"
 archive="$HOME/Kerbal Space Program/Ships/Script"
 [[ "$archive" -ef . ]] || fail "KSP archive points elsewhere"
 [[ $(git remote get-url origin) == git@github.com:dds/kos_programs ]] || fail "unexpected origin"
-lock=.git/kos-watch-sync.lock
-mkdir "$lock" || fail "another sync is active"
-trap 'rmdir "$lock"' EXIT
+# Share the watcher lock. The kernel releases it even after a hard stop.
+exec 9>>.git/kos-sync.flock
+flock -w 10 9 || fail "another sync is active"
 verify_checkout() {
     [[ $(git branch --show-current) == main ]] || fail "not on main"
     git diff --quiet && git diff --cached --quiet || fail "tracked changes present"

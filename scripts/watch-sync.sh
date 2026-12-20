@@ -12,15 +12,29 @@ if [[ -z "${repo:-}" || ! -d "$repo/.git" ]]; then
   exit 2
 fi
 
-cleanup() {
-  rmdir "$lock_dir" 2>/dev/null || true
-}
-trap cleanup EXIT INT TERM
+# Use the same crash-safe lock as deck-update on Linux. Retain a directory
+# fallback on systems without flock, releasing only a lock we acquired.
+if command -v flock >/dev/null; then
+  exec 9>>"$repo/.git/kos-sync.flock" || exit 1
+  acquire() { flock -n 9; }
+  cleanup() { flock -u 9; }
+else
+  owned=0
+  acquire() { mkdir "$lock_dir" 2>/dev/null && owned=1; }
+  cleanup() {
+    if (( owned )); then
+      rmdir "$lock_dir" 2>/dev/null || true
+      owned=0
+    fi
+  }
+  trap cleanup EXIT
+fi
+trap 'exit 0' INT TERM
 
 echo "watch-sync: $repo <= $remote/$branch every ${interval}s"
 
 while true; do
-  if mkdir "$lock_dir" 2>/dev/null; then
+  if acquire; then
     if git -C "$repo" diff --quiet \
         && git -C "$repo" diff --cached --quiet; then
       if git -C "$repo" fetch --quiet "$remote" "$branch"; then
