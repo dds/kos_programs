@@ -1866,12 +1866,27 @@ deorbit several orbits later rather than an expensive sideways correction
 on the next pass. A site selected by the automatic light search retains its
 own pass time. The subsequent surface hops use their separate suborbital path.
 
-Return ascends into15km parking without requiring an equatorial plane
-change, then targets52km Kerbin entry. Excess-fuel aerobraking is enabled
-with10m/s retained for Pe repair; parachutes on the retained core are
-required. No RO9-specific separator tags or automatic descent separation
-are assumed. Configure assist stage tags for the actual build if it should
-discard exhausted stages. Orbit shaping uses the active transfer stage
+The contract lander ascends into 15 km parking, then aims for a 52.5 km
+Kerbin periapsis. Like the Mun C lander it needs a stage-0
+`return_decoupler` below a core, ScienceBox, charged shield and parachute.
+The return protects stage 1. SAMPLE_ENTRY verifies the stored science and
+a 52–53 km periapsis, points retrograde, then separates in vacuum about
+five minutes before first entry. The capsule coasts through any skips
+without engine assistance. Older hardware missing these parts will hold.
+
+For an already generated Espoir Minmus contract return like C1, stop at
+the prompt during COAST or MCC with a link, no node, Abort clear and 1×.
+Use **one** command, then `REBOOT.` after the armed message.
+
+- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 52.5 km entry.
+- `RUNPATH("0:/cmd/capsulereturn.ks","brake").` selects experimental vacuum
+  braking. MCC first raises Pe to 100 km. A retrograde burn there targets
+  550 km Ap. A second burn at Ap lowers Pe to 52.5 km. The command requires
+  850 m/s on the active stage. Each leg validates its own fuel, native node
+  and resulting orbit. An interrupted burn requires inspection. Do not
+  discard the engines manually. Neither command launches an immediate burn.
+
+Orbit shaping uses the active transfer stage
 and normal guarded executor; landing preparation still requires each burn
 to fit its current stage. It can hold for deliberate staging if that fuel
 is exhausted. Reserves900m/s after capture/shaping/preparation and500m/s

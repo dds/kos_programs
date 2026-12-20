@@ -46,7 +46,7 @@ GLOBAL FUNCTION missionExcursionCommands {
     PRINT "Custom orbit: pass ap/pe/inc/lan/aop; custom site: pass lat/lng. Quoted keys; metres/degrees.".
     IF SHIP:STATUS = "LANDED" AND (BODY:NAME = "Minmus" OR BODY:NAME = "Mun")
             AND NOT stateGet("hop_route_active",FALSE) {
-        PRINT "Kerbin entry at 52 km, whole stack, reboots to auto-arm in 30s".
+        PRINT "Start Kerbin return setup from the surface".
         PRINT "RUNPATH(" + CHAR(34) + "0:/cmd/home.ks" + CHAR(34) + ").".
     }
 }

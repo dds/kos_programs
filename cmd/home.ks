@@ -1,5 +1,5 @@
 // RUNPATH("0:/cmd/home.ks"). Leave a settled moon landing for Kerbin entry.
-// The same stack flies through entry. No separation or KSC targeting.
+// Preserve dedicated sample-return profiles and their hardware interlocks.
 @LAZYGLOBAL OFF.
 
 LOCAL FUNCTION _cmdHome {
@@ -29,6 +29,12 @@ LOCAL FUNCTION _cmdHome {
         FOR alarm IN LISTALARMS("All") {
             IF alarm:NAME = reviewName { DELETEALARM(alarm:ID). }
         }
+    }
+    LOCAL mid IS stateGet("mission_id","").
+    IF stateGet("vehicle","") = "Espoir" AND (mid = "minmus_contract_lander_return" OR mid = "mun_lander_return") {
+        stateSaveReloadState("shielded return","SURFACE_RETURN_SETUP",bootLibBandForPhase("SURFACE_RETURN_SETUP","SURFACE_RETURN_SETUP")).
+        PRINT "Shielded sample return selected. REBOOT. with a link to load the mission profile.".
+        RETURN.
     }
     SET SURFACE_RETURN_PARKING_ALT TO 15000.
     SET SURFACE_RETURN_INCLINATION TO 0.

@@ -73,6 +73,73 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
     RETURN TRUE.
 }
 
+// Optional, one-shot energy reduction for a high-apogee Minmus return.
+// The intentional second burn is a deorbit, separate from the 20 m/s repair.
+LOCAL FUNCTION _sampleBrakeLeg {
+    PARAMETER plan, captureLeg.
+    LOCAL dc IS sampleSeparator("return_decoupler").
+    LOCAL marker IS "sample_deorbit_attempt".
+    IF captureLeg { SET marker TO "sample_brake_attempt". }
+    IF dc = 0 OR dc:UID <> plan["capsule"] OR dc:STAGE <> 0 OR STAGE:NUMBER <> 1
+            OR BURN_STAGE_LIMIT <> 1 OR BURN_PROTECT_TAG <> "return_decoupler"
+            OR stateGet(marker,FALSE) OR NOT sampleIdle() OR NOT thrustCutoffOk()
+            OR NOT sampleSurfaceStored(FALSE) OR NOT _sampleIdentity(plan)
+            OR NOT (SHIP:AVAILABLETHRUST > 0 AND SHIP:MASS > 0) { RETURN FALSE. }
+    LOCAL nd IS 0.
+    IF captureLeg {
+        IF NOT _sampleEntryReady(plan,99500,100500) OR SHIP:APOAPSIS <= 1000000
+                OR ETA:PERIAPSIS < 300 OR SHIP:VERTICALSPEED >= 0 { RETURN FALSE. }
+        SET nd TO planCapture(SHIP:BODY,550000).
+    } ELSE {
+        IF NOT _sampleEntryReady(plan,80000,115000) OR SHIP:APOAPSIS < 400000
+                OR SHIP:APOAPSIS > 750000 OR ETA:APOAPSIS < 180
+                OR NOT stateGet("sample_brake_attempt",FALSE) { RETURN FALSE. }
+        SET nd TO planLowerPe(REENTRY_PE).
+    }
+    WAIT 0.1.
+    IF nd = 0 OR NOT HASNODE OR NEXTNODE <> nd { RETURN FALSE. }
+    LOCAL dv IS nd:DELTAV:MAG.
+    LOCAL predicted IS nd:ORBIT.
+    LOCAL available IS MIN(SHIP:DELTAV:VACUUM,STAGE:DELTAV:VACUUM).
+    LOCAL valid IS NOT predicted:HASNEXTPATCH AND predicted:BODY = SHIP:BODY
+        AND predicted:ECCENTRICITY < 1 AND nd:PROGRADE < 0 AND dv > 0.05
+        AND ABS(nd:NORMAL) < 0.000001 AND ABS(nd:RADIALOUT) < 0.000001
+        AND ABS(predicted:INCLINATION-SHIP:ORBIT:INCLINATION) <= 0.01.
+    IF captureLeg {
+        SET valid TO valid AND available >= dv+100 AND dv*SHIP:MASS <= 180*SHIP:AVAILABLETHRUST
+            AND ABS(predicted:APOAPSIS-550000) <= 5000
+            AND ABS(predicted:PERIAPSIS-100000) <= 1000.
+    } ELSE {
+        SET valid TO valid AND available >= dv+10 AND dv <= 65
+            AND ABS(predicted:APOAPSIS-SHIP:APOAPSIS) <= 100
+            AND ABS(predicted:PERIAPSIS-52500) <= 250.
+    }
+    mLog("STATS capsule-brake capture="+captureLeg+" valid="+valid+" dv="+dv+" available="+available
+        +" predictedPe="+predicted:PERIAPSIS+" predictedAp="+predicted:APOAPSIS).
+    IF NOT valid OR phaseShouldYield OR NOT _sampleIdentity(plan) OR NOT HASNODE OR NEXTNODE <> nd {
+        IF HASNODE AND NEXTNODE = nd { REMOVE nd. }
+        RETURN FALSE.
+    }
+    stateSet(marker,TRUE).
+    IF NOT _sampleIdentity(plan) OR NOT HASNODE OR NEXTNODE <> nd
+            OR sampleSeparator("return_decoupler") <> dc { RETURN FALSE. }
+    LOCAL ok IS executeManeuver().
+    LOCAL stopped IS thrustCutoffOk().
+    mLog("STATS capsule-brake flown="+ok+" stopped="+stopped+" Pe="+SHIP:PERIAPSIS+" Ap="+SHIP:APOAPSIS).
+    RETURN stopped AND ok AND sampleIdle().
+}
+
+LOCAL FUNCTION _sampleVacuumBrake {
+    PARAMETER plan.
+    IF REENTRY_PE <> 52500 OR plan["releaseAlt"] <> 0 { RETURN FALSE. }
+    IF NOT stateGet("sample_brake_attempt",FALSE) {
+        IF NOT _sampleEntryReady(plan,99500,100500) { RETURN FALSE. }
+        _aerobrakeSolarWait(TIME:SECONDS+ETA:PERIAPSIS-600).
+        IF NOT _sampleBrakeLeg(plan,TRUE) { RETURN FALSE. }
+    }
+    RETURN _sampleBrakeLeg(plan,FALSE).
+}
+
 GLOBAL FUNCTION phaseSampleEntry {
     LOCAL plan IS stateGet("sample_plan",LEXICON()).
     IF NOT _sampleIdentity(plan) {
@@ -112,7 +179,12 @@ GLOBAL FUNCTION phaseSampleEntry {
             yieldToPrompt(). RETURN.
         }
     }
-    IF SHIP:PERIAPSIS >= SHIP:BODY:ATM:HEIGHT {
+    IF plan:HASKEY("vacuumBrake") AND plan["vacuumBrake"] AND SHIP:PERIAPSIS >= SHIP:BODY:ATM:HEIGHT {
+        IF NOT _sampleVacuumBrake(plan) {
+            mLogError("Vacuum braking held. Inspect the orbit, node, available stage thrust and fuel.").
+            yieldToPrompt(). RETURN.
+        }
+    } ELSE IF SHIP:PERIAPSIS >= SHIP:BODY:ATM:HEIGHT {
         LOCAL trim IS restoreEntryPe(REENTRY_PE,peLow,peHigh).
         IF NOT trim["OK"] {
             mLogError("STATS sample-entry trim held reason="+trim["REASON"]).
@@ -130,6 +202,10 @@ GLOBAL FUNCTION phaseSampleEntry {
     IF plan:HASKEY("releaseAlt") AND _sampleEntryReady(plan,peLow,peHigh) {
         // Turn while the propulsion stack can still contribute torque.
         _aerobrakeOrient().
+    }
+    IF plan:HASKEY("releaseAlt") AND NOT sampleSurfaceStored(FALSE) {
+        mLogError("Sample inventory changed before release. Inspect the ScienceBox.").
+        yieldToPrompt(). RETURN.
     }
     SET dc TO sampleSeparator("return_decoupler").
     IF NOT _sampleVacuumReleaseSafe(plan,dc,peLow,peHigh) OR NOT thrustCutoffOk() {

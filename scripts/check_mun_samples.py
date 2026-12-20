@@ -195,7 +195,91 @@ def check_release(preentry):
     print('PASS: release once, validate interlocks before and after saving, resume passively, preentry=',preentry)
 
 
+
+def check_retrofit():
+    cmd = (ROOT/'cmd/capsulereturn.ks').read_text()
+    class Context(str):
+        STARTSWITH = str.startswith
+    for case in ('direct','brake','no-data','wrong','low','node','attempt','aerobrake','other'):
+        env, saved, _ = solar_fixture()
+        ship=env['SHIP']
+        ship.ORBIT=NS(BODY=NS(NAME='Minmus'),HASNEXTPATCH=True,
+                      NEXTPATCH=NS(BODY=NS(NAME='Kerbin'),HASNEXTPATCH=False,ECCENTRICITY=.97,APOAPSIS=46000000))
+        saved.update(vehicle='Espoir',mission_id='kerbin_return',launch_time=6393953,
+                     landing_orbit_ready=Context('Minmus:minmus_contract_lander_return:1000'),
+                     phase='COAST',sample_capsule_attempt=case=='attempt')
+        if case=='wrong':saved['landing_orbit_ready']=Context('Mun:mun_lander_return:1000')
+        if case=='aerobrake':
+            saved['phase']='AEROBRAKE'
+            ship.ORBIT=ship.ORBIT.NEXTPATCH
+            ship.BODY.ATM=NS(HEIGHT=70000)
+            ship.ALTITUDE,ship.VERTICALSPEED=1000000,-1100
+        changes={}
+        dc=NS(UID=5678,STAGE=0)
+        env.update(RUNPATH=lambda _:None,bootPreamble=lambda:None,RUNONCEPATH=lambda _:None,
+                   stateGetNum=saved.get,CORE=NS(PART=NS(UID=123)),HOMECONNECTION=NS(ISCONNECTED=True),
+                   mode=case if case in ('direct','other') else 'brake',HASNODE=case=='node',
+                   sampleSeparator=lambda _:dc,sampleCapsuleEquipped=lambda:True,sampleCapsuleOk=lambda:True,
+                   sampleSurfaceStored=lambda _:case!='no-data',missionOverrideUpdate=changes.update,
+                   ETA=NS(PERIAPSIS=3600),bootLibBandForPhase=lambda name,_:name,
+                   stateSaveReloadState=lambda _,phase,band:saved.update(phase=phase))
+        if case=='low':env['STAGE'].DELTAV.VACUUM=840
+        source_call(cmd,'_cmdCapsulereturn',env)
+        if case in ('direct','brake','aerobrake'):
+            assert changes['CAPTURE_PE']==(52500 if case=='direct' else 100000)
+            assert changes['SEQUENCE'][3:]==['SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
+            assert changes['BURN_STAGE_LIMIT']==1 and changes['AEROBRAKE_AP_BURN']==0
+            assert saved['sample_plan']['vacuumBrake']==(case!='direct')
+            assert saved['phase']==('MCC' if case=='aerobrake' else 'COAST')
+        else:assert not changes and 'sample_plan' not in saved,case
+    print('PASS: in-flight C1 capsule retrofit, identity, storage, fuel and idle guards')
+
+
+def check_vacuum():
+    for case in ('valid','failed','miss','budget','prediction','restart','repeat','abort','weak'):
+        env,saved,_=solar_fixture()
+        ship=env['SHIP']
+        ship.ORBIT=NS(BODY=NS(NAME='Kerbin',ATM=NS(HEIGHT=70000)),INCLINATION=5,HASNEXTPATCH=False,ECCENTRICITY=.97)
+        ship.PERIAPSIS,ship.APOAPSIS,ship.ALTITUDE,ship.VERTICALSPEED=100000,46000000,500000,-1800
+        ship.MASS,ship.AVAILABLETHRUST=1.77,8 if case!='weak' else 2
+        dc=NS(UID=5678,STAGE=0)
+        plan=Record(mission='kerbin_return',core=123,capsule=5678,launch=100,releaseAlt=0,vacuumBrake=True)
+        saved.update(mission_id='kerbin_return',launch_time=100)
+        burns=[]
+        def plan_node(pe,ap,dv):
+            projected=NS(BODY=ship.BODY,INCLINATION=5,HASNEXTPATCH=False,ECCENTRICITY=.5,PERIAPSIS=pe,APOAPSIS=ap)
+            nd=NS(NORMAL=0,RADIALOUT=0,PROGRADE=-dv,DELTAV=NS(MAG=dv),ORBIT=projected)
+            env['fixture_add'](nd)
+            return nd
+        def fly():
+            nd=env['NEXTNODE']
+            burns.append(nd.DELTAV.MAG)
+            if case=='failed':return False
+            ship.PERIAPSIS=nd.ORBIT.PERIAPSIS
+            ship.APOAPSIS=900000 if case=='miss' else nd.ORBIT.APOAPSIS
+            env['fixture_remove'](nd)
+            return True
+        def wait(ut):
+            if case=='abort':env['ABORT']=True
+        env.update(CORE=NS(PART=NS(UID=123)),stateGetNum=saved.get,
+                   BURN_STAGE_LIMIT=1,BURN_PROTECT_TAG='return_decoupler',REENTRY_PE=52500,
+                   ETA=NS(PERIAPSIS=600,APOAPSIS=1000),sampleSeparator=lambda _:dc,
+                   sampleSurfaceStored=lambda _:True,sampleCapsuleOk=lambda:True,
+                   thrustCutoffOk=lambda:True,executeManeuver=fly,_aerobrakeSolarWait=wait,
+                   planCapture=lambda body,ap:plan_node(98000 if case=='prediction' else 100000,ap,650),
+                   planLowerPe=lambda pe:plan_node(pe,ship.APOAPSIS,34))
+        if case=='budget':env['STAGE'].DELTAV.VACUUM=720
+        if case in ('restart','repeat'):
+            saved.update(sample_brake_attempt=True,sample_deorbit_attempt=case=='repeat')
+            ship.APOAPSIS=550000
+        assert bool(env['_sampleVacuumBrake'](plan))==(case in ('valid','restart')),case
+        assert burns=={'valid':[650,34],'failed':[650],'miss':[650],'restart':[34]}.get(case,[]),case
+        assert env['HASNODE']==(case=='failed')
+    print('PASS: pre-entry two-burn guards, live orbit mismatch, interruption, restart and no duplicate ignition')
+
 if __name__=='__main__':
+    check_retrofit()
+    check_vacuum()
     check_route()
     check_session()
     check_release(True)

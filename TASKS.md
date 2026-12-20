@@ -6,6 +6,13 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Minmus-Lander-C1 had an older generated whole-stack return after
+  escape. Use cmd/capsulereturn in COAST or MCC. Verify the two boxed
+  readings, stage 1 fuel and actual Pe. Optional brake mode requires a
+  100 km initial Pe, then 550 km Ap and 52.5 km Pe before release. Check
+  native finite-burn results, KAC wakes, release, heating and chute in game.
+  New contract landers use direct shielded return by default.
+
 - Mun C1.1 boots 015–017 under Espoir-Minmus-Lander-C1_6252001.
   Boot 016 exceeded the prediction time budget. Boot 017 estimated
   38.6 m/s down at 12,715 m ASL, inconsistent with the planned ellipse,
