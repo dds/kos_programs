@@ -48,6 +48,9 @@ GLOBAL RENDEZVOUS_TARGET IS "".
 GLOBAL ASTEROID_TARGET IS "".
 GLOBAL SCANSAT_RELEASE_AFTER_CAPTURE IS 0.
 GLOBAL REENTRY_PE IS 30000.
+// Profile intent runs before the phase libraries load. Older generated
+// surface_return profiles omit this marker on both profile reads.
+GLOBAL RETURN_SITE_EXPLICIT IS FALSE.
 
 GLOBAL FUNCTION main {
     mLogError("Default main() reached; vehicle program was not loaded. Mission held.").

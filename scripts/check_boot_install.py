@@ -11,6 +11,7 @@ BOOTSTRAP=(ROOT/'boot/boot.ks').read_text()
 CONFIG=(ROOT/'lib/config.ks').read_text()
 
 class Text(KString):
+    STARTSWITH=str.startswith
     TRIM=property(lambda self:Text(self.strip()))
     def __add__(self,other):return Text(str(self)+str(other))
     def __radd__(self,other):return Text(str(other)+str(self))
@@ -226,6 +227,28 @@ def check_profile_listing_and_generation():
     print('PASS: cached KSM profiles retain correct IDs without duplicates; fresh onboard profiles invalidate stale bytecode and remain runnable offline as source')
 
 
+def check_sample_return_boot():
+    # Replay C1's generated profile before return_setup supplies any globals,
+    # then replay it again after that library resets the KSC preference.
+    setup=(ROOT/'lib/return_setup.ks').read_text()
+    for explicit,override,expected in ((False,False,1),(True,False,0),(False,True,0)):
+        env,files,_,state=fixture()
+        vehicle,mid=Text('Espoir'),Text('surface_return')
+        state.update(mission_id=mid,phase='RETURN_SETUP',
+                     landing_orbit_ready=Text('Mun:mun_lander_return:6131312.7'))
+        profile=('SET MISSION_ID TO "surface_return". SET RETURN_KSC_TARGET TO 0. '
+                 'SET RETURN_SEQUENCE TO LIST("ESCAPE","COAST","MCC","SAMPLE_ENTRY","SAMPLE_DESCENT","DONE").')
+        if explicit:profile+=' SET RETURN_SITE_EXPLICIT TO TRUE.'
+        files['1:/missions/Espoir/surface_return.ks']=profile
+        if override:env['applyKnownMissionState']=lambda:env.update(RETURN_KSC_TARGET=0)
+        for source in (BOOT,setup):
+            for declaration in re.findall(r'^GLOBAL RETURN_(?:SITE_EXPLICIT|KSC_TARGET|SEQUENCE) IS .*$',source,re.M):
+                env['run_body'](declaration.replace('GLOBAL ','SET ').replace(' IS ',' TO '))
+            assert env['bootApplyMissionConfig'](vehicle,mid,True)
+            assert env['RETURN_KSC_TARGET']==expected and state['phase']=='RETURN_SETUP'
+    print('PASS: C1 profile loads before and after return_setup, preserving explicit site choices and overrides')
+
+
 def check_retired_espoir_profile():
     env,files,events,state=fixture()
     env['LEXICON']=lambda *xs:dict(zip(xs[::2],xs[1::2]))
@@ -322,6 +345,7 @@ if __name__=='__main__':
     check_full_hop_disk_and_reserved_cache()
     check_cache_is_not_executed()
     check_profile_listing_and_generation()
+    check_sample_return_boot()
     check_retired_espoir_profile()
     check_boot_entry_and_missing_main()
     check_boot_update_install()
