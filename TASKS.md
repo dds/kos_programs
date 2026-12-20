@@ -26,7 +26,12 @@ record remaining uncertainty before closing a task.
   subjects but no manifest. Early SURFACE_RETURN_SETUP now collects and
   verifies on the ground. Boot 028 lost contact 0.6 s before review.
   Boot 029 verified four records. Boot 030 reached SURFACE_REVIEW.
-  Test automatic settling on the next unwarp and confirm shielded return.
+  Boot 040 under Espoir-Minmus-Lander-C1_6407108 released at 404 km,
+  296 s before entry, Pe 52.62 km. Check the next new 44 km direct return
+  for gate and released telemetry, airspeed at 56 km, retrograde stability,
+  heating, debris and chute. Above 2700 m/s release at 56 km, otherwise
+  at 45 km. Check 58 km assisted whole-stack returns for reserve, next-pass
+  Pe repairs and alarm refresh. Test automatic settling on the next unwarp.
   Check the post-release correction against the original 149.7 m brake
   miss, 27.8 s approach and 59.9 m/s approach impulse. Inspect landing-lateral
   range, alignment and throttle. Simulation assumes ideal or delayed steering
@@ -66,9 +71,8 @@ record remaining uncertainty before closing a task.
   Goo) joined four verified surface titles. The sample library now
   protects additions automatically. C1 reached SAMPLE_ENTRY with five
   records and 52.3 km Pe. The Science Jr. broke up before the old 42 km
-  release and the core was lost. On the next flight keep the wheel above
-  the shield and verify release in vacuum about five minutes before entry,
-  retained science, retrograde stability, heating and chute deployment.
+  release and the core was lost. Keep the wheel above the shield.
+  C1.1 verified vacuum release. See the new descent test above.
   The source fixtures cannot predict thermal survival.
 
 - Espoir-Moho-Probe-B1 at UT 6071269.2. Boot 005 rejected the unflown

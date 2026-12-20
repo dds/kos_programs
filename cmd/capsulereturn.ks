@@ -34,13 +34,17 @@ LOCAL FUNCTION _cmdCapsulereturn {
     IF dc = 0 OR dc:STAGE <> 0 OR STAGE:NUMBER <> 1 OR NOT sampleCapsuleEquipped() {
         PRINT "Require stage 1, stage-0 return_decoupler and retained chute and charged heat shield.". RETURN.
     }
-    LOCAL aim IS 52500.
+    LOCAL aim IS 44000.
+    LOCAL entryPe IS aim.
+    LOCAL releaseAlt IS 45000.
     LOCAL reserve IS 50.
     IF mode = "brake" {
         IF patch:APOAPSIS <= 1000000 OR MIN(SHIP:DELTAV:VACUUM,STAGE:DELTAV:VACUUM) < 850 {
             PRINT "Vacuum brake requires Kerbin Ap above 1000 km and 850 m/s in this stage.". RETURN.
         }
         SET aim TO 100000.
+        SET entryPe TO 52500.
+        SET releaseAlt TO 0.
         SET reserve TO 820.
     }
     IF NOT sampleSurfaceStored(TRUE) { WAIT 1. }
@@ -49,19 +53,20 @@ LOCAL FUNCTION _cmdCapsulereturn {
         PRINT "Check ScienceBox contents, hardware and controls. Return route unchanged.". RETURN.
     }
     stateSet("sample_plan",LEXICON("mission","kerbin_return","core",CORE:PART:UID,
-        "capsule",dc:UID,"launch",stamp,"releaseAlt",0,"vacuumBrake",mode = "brake")).
+        "capsule",dc:UID,"launch",stamp,"releaseAlt",releaseAlt,
+        "firstPass",mode = "direct","vacuumBrake",mode = "brake")).
     missionOverrideUpdate(LEXICON(
         "SEQUENCE",LIST("ESCAPE","COAST","MCC","SAMPLE_ENTRY","SAMPLE_DESCENT","DONE"),
         "MISSION_CACHE_NEXT_BAND",1,"BURN_STAGE_LIMIT",1,"BURN_PROTECT_TAG","return_decoupler",
         "CAPTURE_PE",aim,"MCC_RETURN_RESERVE_DV",reserve,
         "MCC_AEROBRAKE_SAFE_PE_MIN",aim-500,"MCC_AEROBRAKE_SAFE_PE_MAX",aim+500,
-        "REENTRY_PE",52500,"AEROBRAKE_PE",52500,"AEROBRAKE_CORRECTION_PE_MIN",52000,
-        "AEROBRAKE_CORRECTION_PE_MAX",53000,"AEROBRAKE_BRAKE_PE_FLOOR",52000,
+        "REENTRY_PE",entryPe,"AEROBRAKE_PE",entryPe,"AEROBRAKE_CORRECTION_PE_MIN",entryPe-500,
+        "AEROBRAKE_CORRECTION_PE_MAX",entryPe+500,"AEROBRAKE_BRAKE_PE_FLOOR",entryPe-500,
         "AEROBRAKE_TARGETING",0,"AEROBRAKE_PE_TARGETING",0,"AEROBRAKE_AP_BURN",0,
         "AEROBRAKE_REENTRY_DIR","RETROGRADE","AEROBRAKE_ARM_CHUTES",1,
         "AEROBRAKE_DECOUPLE_TAG","","DESCENT_FAIRING_TAG","none","DESCENT_DECOUPLER_TAG","none",
         "COAST_AUTO_WARP",0)).
     IF step_ = "AEROBRAKE" { stateSaveReloadState("capsule return","MCC",bootLibBandForPhase("MCC","MCC")). }
-    PRINT "Capsule return armed, MCC Pe "+aim+"m, entry Pe 52-53 km. No burn or separation yet. REBOOT.".
+    PRINT "Capsule return armed, MCC Pe "+aim+"m, entry Pe "+entryPe+"m. No burn or separation yet. REBOOT.".
 }
 _cmdCapsulereturn().

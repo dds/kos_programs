@@ -40,6 +40,10 @@ LOCAL FUNCTION _cmdHome {
     SET SURFACE_RETURN_INCLINATION TO 0.
     SET RETURN_PE TO 52000.
     SET RETURN_PE_MIN TO 52000.
+    IF stateGet("vehicle","") = "Espoir" {
+        SET RETURN_PE TO 58000.
+        SET RETURN_PE_MIN TO 57000.
+    }
     SET RETURN_PE_TOLERANCE TO 1000.
     SET RETURN_REENTRY_DIR TO "RETROGRADE".
     SET RETURN_KSC_TARGET TO 0.
@@ -49,7 +53,7 @@ LOCAL FUNCTION _cmdHome {
     SET RETURN_DESCENT_FAIRING_TAG TO "none".
     SET RETURN_DESCENT_DECOUPLER_TAG TO "none".
     SET COAST_AUTO_WARP TO 0.
-    PRINT "Kerbin entry at 52 km. Whole stack retained. EC " + ROUND(100*shipPowerFraction()) + "%.".
+    PRINT "Kerbin entry at " + (RETURN_PE/1000) + " km. Whole stack retained. EC " + ROUND(100*shipPowerFraction()) + "%.".
     PRINT "PRELAUNCH auto-arms in 30s. Press H there to hold.".
     phaseSurfaceReturnSetup().
 }

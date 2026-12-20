@@ -98,6 +98,13 @@ def check_low_fuel_override():
                    _mccAerobrakeSafePeMin=lambda *_:settings['MCC_AEROBRAKE_SAFE_PE_MIN'],
                    _mccAerobrakeSafePeMax=lambda *_:settings['MCC_AEROBRAKE_SAFE_PE_MAX'])
         assert execute(body(MCC,'_mccAerobrakePatchSafe'),env)==accepted
+    for target,first,vacuum,allowed in (('keep',True,False,True),('keep',False,False,True),
+                                         ('keep',False,True,False),(52000,True,False,False)):
+        env,state,settings,writes=fixture()
+        state['sample_plan']=Lex(firstPass=first,vacuumBrake=vacuum)
+        env['targetPe']=target
+        execute(code,env)
+        assert writes==([{'MCC_RETURN_RESERVE_DV':0}] if allowed else [])
     for fault in ('target','nan-target','reserve','nan-reserve','phase','mission','body','atmo',
                   'inside','late','nan-eta','node','interrupted','abort','thrust','nan-thrust',
                   'raw','pilot','changed-while-settling'):

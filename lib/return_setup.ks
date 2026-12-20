@@ -22,7 +22,8 @@ GLOBAL RETURN_DESCENT_FAIRING_TAG IS "".
 GLOBAL RETURN_DESCENT_DECOUPLER_TAG IS "".
 GLOBAL RETURN_DESCENT_CHUTES_TAG IS "".
 GLOBAL RETURN_DESCENT_DECOUPLE_ALT IS -999999.
-// SAMPLE_ENTRY uses 0 for pre-entry release, positive metres for attached braking.
+// Zero separates in vacuum. Above the Pe corridor separates on first
+// descent. Below the corridor retains propulsion through shallow skips.
 GLOBAL RETURN_DESCENT_RELEASE_ALT IS -1.
 GLOBAL SURFACE_RETURN_SEQUENCE IS LIST("PRELAUNCH", "LAUNCH", "PARK", "RETURN_SETUP").
 GLOBAL SURFACE_RETURN_PARKING_ALT IS 20000.
@@ -108,12 +109,15 @@ LOCAL FUNCTION _returnCapsuleReady {
     ELSE IF NOT sampleCapsuleEquipped() { SET reason TO "check retained chute and shield ablator". }
     ELSE IF stateGet("sample_capsule_attempt",FALSE) { SET reason TO "previous release attempt". }
     ELSE IF NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_DESCENT") { SET reason TO "missing SAMPLE_DESCENT". }
-    ELSE IF RETURN_DESCENT_RELEASE_ALT = 0 AND (AEROBRAKE_AP_BURN <> 0
-            OR RETURN_REENTRY_DIR <> "RETROGRADE" OR RETURN_PE_MIN <= 0 OR RETURN_PE_TOLERANCE < 0) {
-        SET reason TO "pre-entry separation requires passive retrograde entry and a Pe corridor".
-    } ELSE IF RETURN_DESCENT_RELEASE_ALT <> 0
-            AND NOT (RETURN_DESCENT_RELEASE_ALT > 35000 AND RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN) {
-        SET reason TO "release altitude outside limits".
+    ELSE IF (RETURN_DESCENT_RELEASE_ALT = 0 OR RETURN_DESCENT_RELEASE_ALT >= RETURN_PE_MIN)
+            AND (AEROBRAKE_AP_BURN <> 0 OR RETURN_REENTRY_DIR <> "RETROGRADE"
+                OR RETURN_PE_MIN <= 0 OR RETURN_PE_TOLERANCE < 0) {
+        SET reason TO "shield exposure requires passive retrograde entry and a Pe corridor".
+    } ELSE IF RETURN_DESCENT_RELEASE_ALT <> 0 AND NOT (RETURN_DESCENT_RELEASE_ALT > 35000
+            AND (RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN OR (RETURN_PE_MIN > 35000
+                AND RETURN_PE >= RETURN_PE_MIN AND RETURN_DESCENT_RELEASE_ALT > RETURN_PE+RETURN_PE_TOLERANCE
+                AND RETURN_DESCENT_RELEASE_ALT <= 56000))) {
+        SET reason TO "release altitude outside limits or overlaps Pe corridor".
     } ELSE IF NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
         SET reason TO "return_decoupler not protected by stage limit".
     } ELSE IF NOT sampleSurfaceStored(FALSE) {
@@ -411,7 +415,8 @@ GLOBAL FUNCTION phaseReturnSetup {
 
     IF RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") {
         stateSet("sample_plan",LEXICON("mission","kerbin_return","core",CORE:PART:UID,
-            "capsule",capsule:UID,"launch",stateGetNum("launch_time",0),"releaseAlt",RETURN_DESCENT_RELEASE_ALT)).
+            "capsule",capsule:UID,"launch",stateGetNum("launch_time",0),"releaseAlt",RETURN_DESCENT_RELEASE_ALT,
+            "firstPass",RETURN_DESCENT_RELEASE_ALT > targetPe)).
     }
     mLog("Return setup: sequence=" + RETURN_SEQUENCE
         + " Pe=" + ROUND(targetPe/1000, 1) + "km"

@@ -139,14 +139,26 @@ LOCAL FUNCTION _hopFinishRoute {
     ELSE IF SEQUENCE:CONTAINS("RETURN_SETUP") AND SEQUENCE:CONTAINS("LAUNCH") {
         SET nextName TO "PRELAUNCH".
     }
-    IF economyReturn {
+    LOCAL espoir IS stateGet("vehicle","") = "Espoir".
+    LOCAL mid IS stateGet("mission_id","").
+    IF economyReturn AND espoir AND (mid = "mun_lander_return" OR mid = "minmus_contract_lander_return") {
+        // Keep the original SAMPLE_ENTRY route, hardware checks and Pe.
+        SET nextName TO "SURFACE_RETURN_SETUP".
+    } ELSE IF economyReturn {
         // Leave now through the normal ascent/departure safety gates, with
         // no KSC targeting or optional science detour. Keep chute/stage policy.
-        missionOverrideUpdate(LEXICON("SEQUENCE",LIST("SURFACE_RETURN_SETUP"),
+        LOCAL settings IS LEXICON("SEQUENCE",LIST("SURFACE_RETURN_SETUP"),
             "SURFACE_RETURN_SEQUENCE",LIST("PRELAUNCH","LAUNCH","PARK","RETURN_SETUP"),
             "SURFACE_RETURN_PARKING_ALT",10000,"SURFACE_RETURN_INCLINATION",0,
             "RETURN_SEQUENCE",LIST("ESCAPE","COAST","MCC","AEROBRAKE","DESCENT","DONE"),
-            "RETURN_PE",52000,"RETURN_PE_TOLERANCE",1000,"RETURN_PE_MIN",52000,"RETURN_KSC_TARGET",0)).
+            "RETURN_PE",52000,"RETURN_PE_TOLERANCE",1000,"RETURN_PE_MIN",52000,"RETURN_KSC_TARGET",0).
+        IF espoir {
+            SET settings["RETURN_PE"] TO 58000.
+            SET settings["RETURN_PE_MIN"] TO 57000.
+            SET settings["AEROBRAKE_AP_BURN"] TO 1.
+            SET settings["AEROBRAKE_AP_RESERVE_DV"] TO 10.
+        }
+        missionOverrideUpdate(settings).
         SET nextName TO "SURFACE_RETURN_SETUP".
     }
     stateSet("hop_route_active",FALSE).

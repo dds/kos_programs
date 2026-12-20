@@ -180,6 +180,17 @@ def check_waypoint_and_economy_return():
     assert updates['RETURN_SEQUENCE']==['ESCAPE','COAST','MCC','AEROBRAKE','DESCENT','DONE']
     assert updates['SURFACE_RETURN_PARKING_ALT']==10000
     assert 'mission_id' not in state and 'hop_route_pending' not in state
+    for profile in ('mun_lander_return','minmus_contract_lander_return','minmus_lander'):
+        env,state,updates,events,keys=fixture()
+        state.update(vehicle='Espoir',mission_id=profile)
+        try:execute('hopReturn',env)
+        except Reboot:pass
+        assert state['phase']=='SURFACE_RETURN_SETUP' and not state['hop_route_active']
+        if profile=='minmus_lander':
+            assert updates['RETURN_PE']==58000 and updates['RETURN_PE_MIN']==57000
+            assert updates['AEROBRAKE_AP_BURN']==1 and updates['AEROBRAKE_AP_RESERVE_DV']==10
+        else:
+            assert updates==state['hop_route_restore'] and 'RETURN_SEQUENCE' not in updates
     print('PASS: waypoint command replaces/appends only the next leg; explicit hopReturn abandons the route for economy Kerbin return through normal ascent/entry phases without KSC targeting')
 
 

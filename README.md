@@ -62,6 +62,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/reentrype.ks",53000).` | Restore Kerbin entry Pe at the upcoming apoapsis from an outbound orbit outside atmosphere; validates the native node, executes, preserves the mission |
 | `RUNPATH("0:/cmd/directreturn.ks").` | From a landed Mun/Minmus craft, model a single-stage direct ascent to Kerbin Pe 53 km with a 20 m/s reserve; preview only, no launch or mission change |
 | `RUNPATH("0:/cmd/returnrescue.ks").` | Repair an in-flight Kerbin return and resume at MCC |
+| `RUNPATH("0:/cmd/returnmcc.ks","keep",0).` | Release the reserve at a held return MCC while keeping the entry corridor and burn cap. Reboot to plan. Vacuum braking keeps its protected reserve |
 | `RUNPATH("0:/cmd/returnmcc.ks",52000,0).` | Retarget a held Kerbin-return MCC to52km and explicitly release its50m/s reserve; reboot to plan within live fuel. Keeps the mission, staging and entry policy |
 | `RUNPATH("0:/cmd/kerbinrecover.ks").` | Inspect the live current/predicted Kerbin orbit and stage fuel; archive a report without changing the mission. Pass `"apply"` to configure shallow recovery with optional KSC targeting and reboot into MCC |
 | `RUNPATH("0:/cmd/resumeburn.ks").` | After inspection, continue an interrupted XING burn now using its retained node |
@@ -163,7 +164,7 @@ then returns to the Godspeed prompt and prints these commands:
 
 - `RUNPATH("1:/run/hop").` — next route site; after the last site, resume the original return/DONE.
 - `RUNPATH("1:/run/hop","waypoint").` — replace the next hop with the currently selected navigation waypoint.
-- `RUNPATH("1:/run/hop","return").` — end hops and begin economy Kerbin return, targeting 52 km Pe without KSC targeting.
+- `RUNPATH("1:/run/hop","return").` — end hops and begin the return. Espoir keeps its dedicated capsule route or uses 58 km assisted entry for a whole stack. Other economy returns use 52 km.
 
 The small script is saved locally before yielding, so these commands need no
 archive or radio link. They reload the cached libraries and mission settings,
@@ -1592,7 +1593,7 @@ RUNPATH("0:/cmd/setphase.ks","RETURN_SETUP").
 REBOOT.
 ```
 
-Return targets52km Kerbin entry with excess-fuel aerobrake assistance and
+Return targets 58 km Kerbin entry with excess-fuel aerobrake assistance and
 10m/s retained for periapsis repair. Fit parachutes to the retained return
 core. No automatic warp or RO9-specific stage separation is enabled.
 Capture retains1200m/s for later operations; live planners still enforce
@@ -1802,29 +1803,34 @@ RUNPATH("0:/cmd/setphase.ks","SURFACE_RETURN_SETUP").
 REBOOT.
 ```
 
-Use this handoff to preserve the sample-return policy. The standalone
-`home.ks` command configures a whole-stack return. Relaunch requires
+On this profile `RUNPATH("0:/cmd/home.ks").` also selects the shielded
+return. Follow the reboot prompt. Relaunch requires
 1,100 m/s in the active stage and verified capsule hardware and science.
 At both return setup checks, additional readings already in the retained
 ScienceBox join the manifest automatically once every earlier record is
 verified. A new title still on an experiment must be collected first.
 If held, check the reported reason and reboot at 1× with idle controls.
-The return uses a 10 km parking orbit, escape and MCC targeting a 52.5 km
-Kerbin Pe. Escape favors KSC longitude. Auto-warp is off.
+The return uses a 10 km parking orbit. Escape and MCC aim for a **44 km**
+Kerbin Pe with a 43.5–44.5 km corridor. Escape favors KSC longitude.
+Auto-warp is off.
 
-With `RETURN_DESCENT_RELEASE_ALT = 0`, `SAMPLE_ENTRY` wakes about five
-minutes before the first atmospheric crossing and turns to surface
-retrograde. It checks for a bound orbit with Pe between 52 and 53 km,
-idle thrust, verified samples, capsule hardware and alignment within 5°.
-It fires only `return_decoupler` while still above the atmosphere.
-Look for `STATS sample-entry released` with altitude and seconds to entry.
-If held, check separator status and shield exposure immediately.
+On new shielded Mun and Minmus returns, `SAMPLE_ENTRY` wakes five minutes
+before atmospheric entry to check the trajectory, verify the ScienceBox,
+turn surface retrograde and arm separation. The stack enters under drag
+alone. At the first descending crossing of **56 km ASL**, airspeed above
+**2,700 m/s** calls for immediate release. Otherwise `RETURN_DESCENT_RELEASE_ALT`
+sets the release altitude, normally **45 km ASL**. The higher gate gives
+fast returns more margin after C1 lost the Science Jr. at 52.9 km.
+It is an experimental speed rule. It cannot guarantee thermal survival
+or destruction of the discarded stage.
 
-The capsule flies each pass shield-first under drag alone. Separation
-ends powered braking, Pe repairs and site corrections. Multiple passes
-can move the landing far from KSC. Rebooting after release resumes
-passive entry. Already generated plans with a 42 km release altitude
-retain the earlier powered policy.
+Only the verified `return_decoupler` may fire. Checks include descending
+flight, idle thrust, retained samples, shield and chute, dynamic pressure
+and alignment within 5°. Watch `STATS sample-entry gate` and
+`STATS sample-entry released`. If release stays unconfirmed, inspect
+the separator and shield immediately. A reboot after confirmed separation
+continues passive entry. Generated returns keep their saved policy,
+including older vacuum separation (0) and powered skip plans (42 km).
 
 #### Espoir Minmus landers
 
@@ -1873,7 +1879,7 @@ deorbit several orbits later rather than an expensive sideways correction
 on the next pass. A site selected by the automatic light search retains its
 own pass time. The subsequent surface hops use their separate suborbital path.
 
-The contract lander ascends into 15 km parking, then aims for a 52.5 km
+The contract lander ascends into 15 km parking, then aims for a 44 km
 Kerbin periapsis. Like the Mun C lander it needs a stage-0
 `return_decoupler` below a core, ScienceBox, charged shield and parachute.
 Optionally tag that heat shield `lander_heatshield` or use C1.1’s existing
@@ -1882,15 +1888,15 @@ be unique, retain ablator and have the tagged decoupler as a direct child.
 Keep the shield and core on the root side of that joint. Attach the entire
 discardable propulsion and science section to the decoupler's far side.
 The return protects stage 1. SAMPLE_ENTRY verifies the stored science and
-a 52–53 km periapsis, points retrograde, then separates in vacuum about
-five minutes before first entry. The capsule coasts through any skips
+a 43.5–44.5 km periapsis, points retrograde and uses the same 56 km
+airspeed check and 45 km nominal separation as the Mun lander. The capsule coasts through any skips
 without engine assistance. Older hardware missing these parts will hold.
 
 For an already generated Espoir Minmus contract return like C1, stop at
 the prompt during COAST or MCC with a link, no node, Abort clear and 1×.
 Use **one** command, then `REBOOT.` after the armed message.
 
-- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 52.5 km entry.
+- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry and the two release altitudes above.
 - `RUNPATH("0:/cmd/capsulereturn.ks","brake").` selects experimental vacuum
   braking. MCC first raises Pe to 100 km. A retrograde burn there targets
   550 km Ap. A second burn at Ap lowers Pe to 52.5 km. The command requires
@@ -1924,8 +1930,9 @@ RUNPATH("0:/cmd/home.ks").
 
 This replaces the current mission with a 15 km eastward parking ascent and
 a Kerbin return. PRELAUNCH auto-arms after 30 seconds. Press H to hold or
-Space to arm sooner. The return targets 52 km Pe with a 52–53 km correction
-corridor, retrograde engine assistance and a 10 m/s assist reserve. Auto-warp
+Space to arm sooner. Whole-stack Espoir returns target 58 km Pe with a
+57–59 km correction corridor, retrograde engine assistance and a 10 m/s
+reserve for Pe repairs. Other generic returns retain the 52 km target. Auto-warp
 and KSC targeting stay off. The stack stays together through entry. Provide
 thermal protection and parachutes for recovery. Without them expect a loss.
 

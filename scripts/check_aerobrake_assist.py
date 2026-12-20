@@ -157,9 +157,9 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000
     return env,state,data,refresh
 
 
-def run_assist(env, target=53000, high=54000):
+def run_assist(env, target=53000, high=54000, low=52000):
     source=function_body(SOURCE,'aerobrakeApAssist').replace('SAS OFF.','SET SAS TO FALSE.')
-    env.update(atmHeight=70000,peLow=52000,peHigh=high,targetPe=target)
+    env.update(atmHeight=70000,peLow=low,peHigh=high,targetPe=target)
     try:ks.run(ks.parse(source),env)
     except ks.Returned as result:return result.value
 
@@ -277,6 +277,15 @@ def check_finite_plan():
 
 
 def check_mun_entry():
+    for ap in (12000000.,47600000.):
+        env,sim,data,_=fixture(available=350,before_entry=180,thrust=8,pe=658000.,ap=ap)
+        sim['drag']=.25
+        plan=run_assist(env,58000,59000,57000)
+        assert plan['OK'] and 339 < sim['actual_dv'] <= 340
+        assert env['SHIP'].THRUST==0 and env['SHIP'].DELTAV.VACUUM>=10
+        assert not data['aerobrake_ap_active'] and env['SHIP'].APOAPSIS < 2000000
+        assert 57000<=sim['min_pe']<=sim['max_pe']<=59000
+    print('PASS: 58 km whole-stack Mun/Minmus approaches spend spare fuel inside the corridor and keep repair reserve')
     for drag in (0, .5, 2):
         env,sim,data,_=fixture(available=150,before_entry=180,thrust=8,pe=652500.,ap=12000000.)
         sim['drag']=drag

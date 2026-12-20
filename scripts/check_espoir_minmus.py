@@ -403,7 +403,7 @@ def check_contract_two_sites_return():
         assert env['excursionSelect'](fleet.native(dict(after=after)),False)
         assert updates['SEQUENCE'][-1]=='RETURN_SETUP' and not events
     check_assisted_return(cfg)
-    print('PASS: B-plane/capture and SHAPE target15km polar parking without the surveyor contract/review; older high captures retain plane-first preparation, later visits retain return ledgers, and two fresh return boots keep protected vacuum separation and 52-53km entry')
+    print('PASS: B-plane/capture and SHAPE target15km polar parking without the surveyor contract/review; older high captures retain plane-first preparation, later visits retain return ledgers, and two fresh return boots keep protected first-pass separation and 44km entry')
 
 
 def check_assisted_return(cfg):
@@ -424,13 +424,13 @@ def check_assisted_return(cfg):
     if 'SAMPLE_ENTRY' in cfg.get('RETURN_SEQUENCE',[]):
         assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
         assert returned['BURN_STAGE_LIMIT']==returned['AEROBRAKE_ARM_CHUTES']==1
-        assert returned['AEROBRAKE_AP_BURN']==returned['DESCENT_RELEASE_ALT']==0
-        assert returned['ESCAPE_PE']==returned['REENTRY_PE']==52500
-        assert returned['MCC_AEROBRAKE_SAFE_PE_MIN']==52000 and returned['MCC_AEROBRAKE_SAFE_PE_MAX']==53000
+        assert returned['AEROBRAKE_AP_BURN']==0 and returned['DESCENT_RELEASE_ALT']==45000
+        assert returned['ESCAPE_PE']==returned['REENTRY_PE']==44000
+        assert returned['MCC_AEROBRAKE_SAFE_PE_MIN']==43500 and returned['MCC_AEROBRAKE_SAFE_PE_MAX']==44500
         return
     assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','AEROBRAKE','DESCENT','DONE']
-    assert returned['ESCAPE_PE']==returned['AEROBRAKE_PE']==returned['MCC_AEROBRAKE_SAFE_PE_MIN']==52000
-    assert returned['MCC_AEROBRAKE_SAFE_PE_MAX']==53000 and returned['AEROBRAKE_REENTRY_DIR']=='RETROGRADE'
+    assert returned['ESCAPE_PE']==returned['AEROBRAKE_PE']==58000 and returned['MCC_AEROBRAKE_SAFE_PE_MIN']==57000
+    assert returned['MCC_AEROBRAKE_SAFE_PE_MAX']==59000 and returned['AEROBRAKE_REENTRY_DIR']=='RETROGRADE'
     assert returned['ESCAPE_KSC_TARGET']==returned['AEROBRAKE_TARGETING']==0
     assert returned['AEROBRAKE_AP_BURN']==1 and returned['AEROBRAKE_AP_RESERVE_DV']==10 and returned['COAST_AUTO_WARP']==0
     assert returned['AEROBRAKE_ARM_CHUTES']==1 and returned['DESCENT_DECOUPLER_TAG']=='none'
@@ -545,11 +545,11 @@ def check_mun_contract_survey_return():
     rows=re.findall(r'LOG (.*?) TO profilePath\.',function_body(home.SETUP,'_writeCoastAutomation'))
     returned=read_settings(home.emit_profile('phaseReturnSetup',initial)+'\n'+'\n'.join(home.expression(row,initial) for row in rows),{})
     assert returned['TARGET_']=='KERBIN' and returned['CAPTURE_INC']==-1
-    assert returned['SEQUENCE']==cfg['RETURN_SEQUENCE'] and returned['AEROBRAKE_PE']==52000
-    assert returned['MCC_AEROBRAKE_SAFE_PE_MIN']==52000 and returned['MCC_AEROBRAKE_SAFE_PE_MAX']==53000
+    assert returned['SEQUENCE']==cfg['RETURN_SEQUENCE'] and returned['AEROBRAKE_PE']==58000
+    assert returned['MCC_AEROBRAKE_SAFE_PE_MIN']==57000 and returned['MCC_AEROBRAKE_SAFE_PE_MAX']==59000
     assert returned['AEROBRAKE_AP_BURN']==1 and returned['AEROBRAKE_AP_RESERVE_DV']==10
     assert returned['COAST_AUTO_WARP']==0 and returned['DESCENT_DECOUPLER_TAG']=='none' and returned['AEROBRAKE_ARM_CHUTES']==1
-    print('PASS: Mun low-Pe capture/retrograde contract review -> real70km polar-map command/plane-first planner preserves identity, budgets and orbital return; fresh home boot clears180deg intent and keeps52km assisted entry/10m/s/chutes/no-autowarp')
+    print('PASS: Mun low-Pe capture/retrograde contract review -> real70km polar-map command/plane-first planner preserves identity, budgets and orbital return; fresh home boot clears180deg intent and keeps58km assisted entry/10m/s/chutes/no-autowarp')
 
 
 if __name__=='__main__':
