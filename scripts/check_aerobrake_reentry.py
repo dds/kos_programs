@@ -144,11 +144,18 @@ def check_multi_pass_order(capsule=False):
             return True
         def step(dt):
             env['TIME'].SECONDS+=dt
-            if ship.ALTITUDE < 70000:
+            if ship.ALTITUDE >= 70000 and dt==.5:
+                # Capsule steering tracks concurrently with the entry wait.
+                ship.ALTITUDE=60000
+            elif ship.ALTITUDE < 70000:
                 if exits[0]<2:orient()
                 elif ship.ALTITUDE>42000:ship.ALTITUDE=42000
                 else:orient()
+        def orient_after_release():
+            assert any(e[0]=='release' for e in events), 'blocking turn before release'
+            orient()
         env.update(releaseCapsule=NS(CALL=release),fixture_wait=step,
+                   _aerobrakeOrient=orient_after_release,
                    _aerobrakeRestorePe=lambda *args:events.append(('check-pe',exits[0])) or True)
         source=source.replace('SAS OFF.','SET SAS TO FALSE.')
     execute(source,env)

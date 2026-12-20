@@ -87,6 +87,7 @@ LOCAL FUNCTION _aeroApPlan {
     PARAMETER peLow.
     PARAMETER peHigh.
     PARAMETER targetPe.
+    PARAMETER vacuumOnly IS FALSE.
     LOCAL skipped IS LEXICON("OK",FALSE,"REASON","disabled-node-or-prior-attempt").
     IF AEROBRAKE_AP_BURN <= 0 OR ABORT OR HASNODE
             OR AEROBRAKE_REENTRY_DIR = "PROGRADE"
@@ -99,7 +100,9 @@ LOCAL FUNCTION _aeroApPlan {
             AND SHIP:PERIAPSIS >= peLow+100 AND SHIP:PERIAPSIS <= peHigh-100) { RETURN skipped. }
     LOCAL entryEta IS aerobrakeApEntryEta(atmHeight).
     SET skipped["REASON"] TO "outside-planning-window".
-    IF NOT (entryEta > 0 AND entryEta <= AEROBRAKE_AP_PLAN_LEAD+30) { RETURN skipped. }
+    LOCAL window IS AEROBRAKE_AP_PLAN_LEAD+30.
+    IF vacuumOnly { SET window TO 335. }
+    IF NOT (entryEta > 0 AND entryEta <= window) { RETURN skipped. }
     LOCAL fuelPolicy IS aerobrakeApFuelPolicy().
     LOCAL reserveDv IS fuelPolicy["RESERVE"].
     LOCAL budget IS fuelPolicy["BUDGET"].
@@ -120,7 +123,14 @@ LOCAL FUNCTION _aeroApPlan {
         SET rotationAngle TO ARCSIN(MIN(1,2*CONSTANT:PI*(bodyRadius+atmHeight)
             /ABS(SHIP:BODY:ROTATIONPERIOD)/SQRT(SHIP:BODY:MU/(bodyRadius+atmHeight)))).
     }
-    LOCAL ctx IS LEXICON("POS",V(rMag,0,0),"VEL",V(vr,vt,0),"MU",SHIP:BODY:MU,
+    // Capsule propulsion must be idle before the shield release routine.
+    // Forecast through 80 km only. The throttle lock independently enforces it.
+    LOCAL stopAlt IS 0.
+    IF vacuumOnly {
+        IF SHIP:VERTICALSPEED >= 0 OR entryEta < 60 OR reserveDv < aerobrakeApReserveDv() { RETURN skipped. }
+        SET stopAlt TO atmHeight+10000.
+    }
+    LOCAL ctx IS LEXICON("STOP_RADIUS",bodyRadius+stopAlt,"POS",V(rMag,0,0),"VEL",V(vr,vt,0),"MU",SHIP:BODY:MU,
         "ACC",acc,"VE",engine["VE"],"BUDGET",budget,"TARGET_PE",bodyRadius+targetPe,
         "LOW",bodyRadius+peLow,"HIGH",bodyRadius+peHigh,"TARGET_AP",bodyRadius+targetAp,
         "ATMO",bodyRadius+atmHeight,"ANGLE",MAX(0,AEROBRAKE_AP_MAX_OFF_RETRO-rotationAngle),
@@ -136,8 +146,14 @@ LOCAL FUNCTION _aeroApPlan {
     LOCAL usefulTime IS engine["VE"]/acc*(1-CONSTANT:E^(-usefulDv/engine["VE"])).
     LOCAL peEta IS ETA:PERIAPSIS.
     LOCAL best IS skipped.
+    LOCAL delays IS LIST(MAX(15,peEta-usefulTime/2),MAX(15,peEta),MAX(15,peEta-fullTime)).
+    IF vacuumOnly {
+        // Start early enough to spend the useful budget and turn back
+        // to surface retrograde. Do not wait for a submerged periapsis.
+        SET delays TO LIST(MAX(35,entryEta-usefulTime-35),35).
+    }
     aerobrakeBurnCpuBegin().
-    FOR delay IN LIST(MAX(15,peEta-usefulTime/2),MAX(15,peEta),MAX(15,peEta-fullTime)) {
+    FOR delay IN delays {
         LOCAL trial IS aeroApPredict(ctx,delay).
         IF trial["OK"] {
             IF NOT best["OK"] { SET best TO trial. }
@@ -155,6 +171,7 @@ LOCAL FUNCTION _aeroApPlan {
         + " fuelPolicy=" + fuelPolicy["REASON"]
         + " computeSec=" + (TIME:SECONDS-epoch)).
     IF NOT best["OK"] { RETURN best. }
+    SET best["STOP_ALT"] TO stopAlt.
     SET best["IGNITE"] TO epoch+best["DELAY"].
     SET best["BODY"] TO SHIP:BODY:NAME.
     SET best["STAGE"] TO STAGE:NUMBER.
@@ -183,6 +200,10 @@ LOCAL FUNCTION _aeroApSafeThrottle {
     IF control["REASON"] <> "" { RETURN 0. }
     SET control["REASON"] TO aerobrakeBurnFrameReason(control).
     IF control["REASON"] <> "" { RETURN 0. }
+    IF control["STOP_ALT"] > 0 AND NOT (SHIP:ALTITUDE > control["STOP_ALT"]
+            AND SHIP:VERTICALSPEED < 0 AND SHIP = KUNIVERSE:ACTIVEVESSEL) {
+        SET control["REASON"] TO "capsule-cutoff".
+    }
     IF NOT (ABS(command) < 1e30) { SET control["REASON"] TO "invalid-command". }
     IF ABORT OR AEROBRAKE_AP_BURN <= 0 { SET control["REASON"] TO "disabled-or-abort". }
     IF NOT (SHIP:PERIAPSIS >= control["LOW"]+100 AND SHIP:PERIAPSIS <= control["HIGH"]-100) {
@@ -216,7 +237,8 @@ GLOBAL FUNCTION aerobrakeApAssist {
     PARAMETER peLow.
     PARAMETER peHigh.
     PARAMETER targetPe.
-    LOCAL plan IS _aeroApPlan(atmHeight,peLow,peHigh,targetPe).
+    PARAMETER vacuumOnly IS FALSE.
+    LOCAL plan IS _aeroApPlan(atmHeight,peLow,peHigh,targetPe,vacuumOnly).
     IF NOT plan["OK"] {
         mLog("STATS aerobrake-assist skipped reason=" + plan["REASON"]
             + " Pe=" + SHIP:PERIAPSIS + " Ap=" + SHIP:APOAPSIS
@@ -251,7 +273,7 @@ GLOBAL FUNCTION aerobrakeApAssist {
     stateSet("aerobrake_ap_pass_used",TRUE).
     stateSet("aerobrake_ap_entered",FALSE).
     stateSet("aerobrake_ap_active",TRUE).
-    LOCAL control IS LEXICON("REASON","","DV",plan["DV"],"APPLIED",0,"PEAK_FACING_ERR",0,
+    LOCAL control IS LEXICON("STOP_ALT",plan["STOP_ALT"],"REASON","","DV",plan["DV"],"APPLIED",0,"PEAK_FACING_ERR",0,
         "LOW",peLow,"HIGH",peHigh,"TARGET_AP",plan["TARGET_AP"],"ATMO",atmHeight,
         "RESERVE",plan["RESERVE"],
         "BODY",plan["BODY"],"STAGE",plan["STAGE"],"UPDATED",TIME:SECONDS,

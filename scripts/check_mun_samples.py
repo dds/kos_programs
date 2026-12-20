@@ -82,7 +82,8 @@ def check_session():
     print('PASS: store-only dwell has no radio submissions and blocks handoff on unverified collection')
 
 
-def check_release(preentry, first=False):
+def check_release(preentry, first=False, early=False):
+    gate=58000 if early else 45000
     faults = ('valid','abort','identity','storage','engine','node','alignment','pressure','late',
               'wrong-part','cutoff','after-save','unconfirmed')
     if first:
@@ -95,6 +96,8 @@ def check_release(preentry, first=False):
         # global settings to the same environment as the flight controller.
         env['_samplePassiveEntry']=lambda:fleet.execute(function_body(ENTRY,'_samplePassiveEntry'),env)
         ship = env['SHIP']
+        env['KUNIVERSE'].DEBUGLOG=lambda *_:None
+        ship.NAME='Espoir'
         ship.BODY.NAME = 'Kerbin'
         ship.ORBIT.ECCENTRICITY = .3
         ship.ALTITUDE,ship.VERTICALSPEED,ship.Q,ship.AIRSPEED = 52500,-100,.02,3000
@@ -125,11 +128,11 @@ def check_release(preentry, first=False):
                    RETURN_PE_MIN=52000,RETURN_PE=52500)
         ready=lambda:source_call(home.SETUP,'_returnCapsuleReady',env)
         if first:
-            env.update(RETURN_DESCENT_RELEASE_ALT=45000,RETURN_PE=44000,RETURN_PE_MIN=43500,
-                       REENTRY_PE=44000,AEROBRAKE_AP_BURN=0,AEROBRAKE_REENTRY_DIR='RETROGRADE',
+            env.update(RETURN_DESCENT_RELEASE_ALT=gate,RETURN_PE=44000,RETURN_PE_MIN=43500,
+                       REENTRY_PE=44000,AEROBRAKE_AP_BURN=int(early),AEROBRAKE_REENTRY_DIR='RETROGRADE',
                        AEROBRAKE_CORRECTION_PE_MIN=43500,AEROBRAKE_CORRECTION_PE_MAX=44500,
                        _sampleGate=0, _sampleReleaseOnDescent=lambda:invoke(ENTRY,'_sampleReleaseOnDescent',env))
-            saved['sample_plan'].update(firstPass=True,releaseAlt=45000)
+            saved['sample_plan'].update(firstPass=True,releaseAlt=gate)
         assert ready() == (fault!='storage')
         dc.STAGE=1
         assert not ready()
@@ -140,7 +143,13 @@ def check_release(preentry, first=False):
                 assert not ready()
             env.update(RETURN_DESCENT_RELEASE_ALT=45000,AEROBRAKE_AP_BURN=1)
             assert not ready()
-            env.update(AEROBRAKE_AP_BURN=0,_aerobrakeSolarWait=lambda _:events.append('wait'),
+            def assist(*args):
+                assert args==(70000,43500,44500,44000,True)
+                events.append('assist')
+                return Record(OK=fault!='slow',REASON='forecast')
+            env.update(RETURN_DESCENT_RELEASE_ALT=gate,AEROBRAKE_AP_BURN=int(early),
+                       aerobrakeApAssist=assist,aerobrakeApRecover=lambda:True,
+                       AEROBRAKE_AP_STAGE_TAGS=fleet.Items(),_aerobrakeSolarWait=lambda _:events.append('wait'),
                        _aerobrakeOrient=lambda:events.append('aim'),aerobrakeApEntryEta=lambda _:300)
             ship.BODY.ATM=NS(HEIGHT=70000)
             ship.ALTITUDE,ship.PERIAPSIS=404167,44501 if fault=='out-of-band' else 44000
@@ -151,13 +160,16 @@ def check_release(preentry, first=False):
                 assert events==['hold']
                 continue
             callback,=events.pop()
-            assert events==([] if fault=='restart' else ['wait','aim'])
+            expected=['wait','aim']+(['assist'] if early else [])
+            assert events==([] if fault=='restart' else expected), (fault,events)
+            assert not env['AEROBRAKE_AP_BURN']
             assert 'sample_capsule_attempt' not in saved
             if fault!='restart':
-                ship.ALTITUDE=56001
+                if fault=='slow':ship.AIRSPEED=2400
+                ship.ALTITUDE=58001 if early else 56001
                 assert not callback()
-                ship.ALTITUDE=56000
-            if fault in ('slow','valid'):
+                ship.ALTITUDE-=1
+            if not early and fault in ('slow','valid'):
                 ship.AIRSPEED=2700 if fault=='valid' else 2400
                 assert not callback()
                 ship.ALTITUDE,ship.AIRSPEED=45001,2701
@@ -306,11 +318,11 @@ def check_retrofit():
         source_call(cmd,'_cmdCapsulereturn',env)
         if case in ('direct','brake','aerobrake'):
             assert changes['CAPTURE_PE']==(44000 if case=='direct' else 100000)
-            assert changes['REENTRY_PE']==(44000 if case=='direct' else 52500)
+            assert changes['REENTRY_PE']==44000
             assert saved['sample_plan']['firstPass']==(case=='direct')
-            assert saved['sample_plan']['releaseAlt']==(45000 if case=='direct' else 0)
+            assert saved['sample_plan']['releaseAlt']==(58000 if case=='direct' else 0)
             assert changes['SEQUENCE'][3:]==['SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
-            assert changes['BURN_STAGE_LIMIT']==1 and changes['AEROBRAKE_AP_BURN']==0
+            assert changes['BURN_STAGE_LIMIT']==1 and changes['AEROBRAKE_AP_BURN']==int(case=='direct')
             assert saved['sample_plan']['vacuumBrake']==(case!='direct')
             assert saved['phase']==('MCC' if case=='aerobrake' else 'COAST')
         else:assert not changes and 'sample_plan' not in saved,case
@@ -344,7 +356,7 @@ def check_vacuum():
         def wait(ut):
             if case=='abort':env['ABORT']=True
         env.update(CORE=NS(PART=NS(UID=123)),stateGetNum=saved.get,
-                   BURN_STAGE_LIMIT=1,BURN_PROTECT_TAG='return_decoupler',REENTRY_PE=52500,
+                   BURN_STAGE_LIMIT=1,BURN_PROTECT_TAG='return_decoupler',REENTRY_PE=52500 if case=='restart' else 44000,
                    ETA=NS(PERIAPSIS=600,APOAPSIS=1000),sampleSeparator=lambda _:dc,
                    sampleSurfaceStored=lambda _:True,sampleCapsuleOk=lambda:True,
                    thrustCutoffOk=lambda:True,executeManeuver=fly,_aerobrakeSolarWait=wait,
@@ -366,5 +378,6 @@ if __name__=='__main__':
     check_route()
     check_session()
     check_release(True,True)
+    check_release(True,True,True)
     check_release(True)
     check_release(False)

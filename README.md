@@ -1930,19 +1930,33 @@ Optionally tag that heat shield `lander_heatshield` or use C1.1’s existing
 be unique, retain ablator and have the tagged decoupler as a direct child.
 Keep the shield and core on the root side of that joint. Attach the entire
 discardable propulsion and science section to the decoupler's far side.
-The return protects stage 1. SAMPLE_ENTRY verifies the stored science and
-a 43.5–44.5 km periapsis, points retrograde and uses the same 56 km
-airspeed check and 45 km nominal separation as the Mun lander. The capsule coasts through any skips
-without engine assistance. Older hardware missing these parts will hold.
+The Minmus return protects stage 1 and targets **44 km**. SAMPLE_ENTRY
+verifies the stored science and a 43.5–44.5 km periapsis. About five
+minutes before atmospheric entry it checks whether the active engine can
+lower apoapsis while keeping Pe in the corridor. It retains at least 10 m/s
+of planned reserve and commands cutoff by **80 km ASL**. The burn is optional.
+Keep this craft active at 1× through entry.
 
-For an already generated Espoir Minmus contract return like C1, stop at
-the prompt during COAST or MCC with a link, no node, Abort clear and 1×.
+The stack tracks surface retrograde and tries to separate at **58 km ASL**
+on descent at any airspeed, even if the assist was skipped. Separation
+requires verified throttle cutoff, alignment within 5°, safe pressure,
+the original separator and stored science. The capsule coasts through any
+skips without engine assistance. Check the `ENTRY` lines in KSP.log for
+the cutoff, gate crossing and release. Older hardware missing the required
+parts will hold.
+
+Updating the archive leaves a previously generated return intact. For an
+older Espoir Minmus contract return like C1 with AEROBRAKE in its sequence,
+stop at the prompt in COAST, MCC or AEROBRAKE with a link, no node or
+interrupted burn, Abort clear and 1×. Run during the Minmus escape coast
+or inbound at Kerbin outside the atmosphere with at least 900 s to Pe.
 Use **one** command, then `REBOOT.` after the armed message.
 
-- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry and the two release altitudes above.
+- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry with vacuum assist and 58 km release.
 - `RUNPATH("0:/cmd/capsulereturn.ks","brake").` selects experimental vacuum
   braking. MCC first raises Pe to 100 km. A retrograde burn there targets
-  550 km Ap. A second burn at Ap lowers Pe to 52.5 km. The command requires
+  550 km Ap. A second burn at Ap lowers Pe to 44 km, with separation
+  before atmospheric entry. The command requires
   850 m/s on the active stage. Each leg validates its own fuel, native node
   and resulting orbit. An interrupted burn requires inspection. Do not
   discard the engines manually. Neither command launches an immediate burn.

@@ -171,6 +171,10 @@ GLOBAL FUNCTION mLog {
     LOCAL l IS level:SUBSTRING(0,1).
     LOCAL line IS l + _fmtTime() + " " + message.
     PRINT line.
+    // Keep the entry timeline even if the CPU is lost before log sweep.
+    IF message:STARTSWITH("STATS sample-entry ") OR message:STARTSWITH("STATS aerobrake-assist result ") {
+        KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" "+line).
+    }
 
     LOCAL wroteLocal IS FALSE.
     // flightLogPath() is called for its side effect too: it ensures the

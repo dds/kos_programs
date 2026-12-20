@@ -36,14 +36,13 @@ LOCAL FUNCTION _cmdCapsulereturn {
     }
     LOCAL aim IS 44000.
     LOCAL entryPe IS aim.
-    LOCAL releaseAlt IS 45000.
+    LOCAL releaseAlt IS 58000.
     LOCAL reserve IS 50.
     IF mode = "brake" {
         IF patch:APOAPSIS <= 1000000 OR MIN(SHIP:DELTAV:VACUUM,STAGE:DELTAV:VACUUM) < 850 {
             PRINT "Vacuum brake requires Kerbin Ap above 1000 km and 850 m/s in this stage.". RETURN.
         }
         SET aim TO 100000.
-        SET entryPe TO 52500.
         SET releaseAlt TO 0.
         SET reserve TO 820.
     }
@@ -52,6 +51,8 @@ LOCAL FUNCTION _cmdCapsulereturn {
             OR sampleSeparator("return_decoupler") <> dc OR NOT HOMECONNECTION:ISCONNECTED {
         PRINT "Check ScienceBox contents, hardware and controls. Return route unchanged.". RETURN.
     }
+    LOCAL assist IS 0.
+    IF mode = "direct" { SET assist TO 1. }
     stateSet("sample_plan",LEXICON("mission","kerbin_return","core",CORE:PART:UID,
         "capsule",dc:UID,"launch",stamp,"releaseAlt",releaseAlt,
         "firstPass",mode = "direct","vacuumBrake",mode = "brake")).
@@ -62,7 +63,7 @@ LOCAL FUNCTION _cmdCapsulereturn {
         "MCC_AEROBRAKE_SAFE_PE_MIN",aim-500,"MCC_AEROBRAKE_SAFE_PE_MAX",aim+500,
         "REENTRY_PE",entryPe,"AEROBRAKE_PE",entryPe,"AEROBRAKE_CORRECTION_PE_MIN",entryPe-500,
         "AEROBRAKE_CORRECTION_PE_MAX",entryPe+500,"AEROBRAKE_BRAKE_PE_FLOOR",entryPe-500,
-        "AEROBRAKE_TARGETING",0,"AEROBRAKE_PE_TARGETING",0,"AEROBRAKE_AP_BURN",0,
+        "AEROBRAKE_TARGETING",0,"AEROBRAKE_PE_TARGETING",0,"AEROBRAKE_AP_BURN",assist,
         "AEROBRAKE_REENTRY_DIR","RETROGRADE","AEROBRAKE_ARM_CHUTES",1,
         "AEROBRAKE_DECOUPLE_TAG","","DESCENT_FAIRING_TAG","none","DESCENT_DECOUPLER_TAG","none",
         "COAST_AUTO_WARP",0)).

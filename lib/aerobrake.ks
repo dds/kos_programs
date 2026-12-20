@@ -276,7 +276,12 @@ GLOBAL FUNCTION phaseAerobrake {
                 }
                 aerobrakeApObserve(atmHeight).
             }
-            _aerobrakeOrient().
+            IF releaseCapsule <> "" {
+                // A late vacuum cutoff can leave less than an orientation
+                // timeout before release. Track immediately and poll entry.
+                SAS OFF.
+                LOCK STEERING TO _aerobrakeEntryDirection().
+            } ELSE { _aerobrakeOrient(). }
             // The engine/forecast may change while waiting, even after a
             // skipped assist. Re-enter planning on an operator separation;
             // do not clear the once-per-pass latch or burn inside atmosphere.

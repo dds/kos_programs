@@ -15,5 +15,14 @@ GLOBAL FUNCTION bootVehicleLibs {
 }
 
 GLOBAL FUNCTION main {
+    // A generated return survives a profile update. Catch C1's old
+    // whole-stack route while an idle operator can still run the retrofit.
+    IF stateGet("mission_id","") = "kerbin_return" AND SEQUENCE:CONTAINS("AEROBRAKE")
+            AND stateGet("landing_orbit_ready",stateGet("landing_site_context","")):STARTSWITH("Minmus:minmus_contract_lander_return:")
+            AND LIST("COAST","MCC","AEROBRAKE"):CONTAINS(stateGet("phase",""))
+            AND SHIP:PARTSTAGGED("return_decoupler"):LENGTH > 0 {
+        mLogWarn("Legacy Minmus return has no capsule release. The heat shield will stay covered.").
+        PRINT "Before entry with a link, run RUNPATH(" + CHAR(34) + "0:/cmd/capsulereturn.ks" + CHAR(34) + "). Then REBOOT.".
+    }
     rocketMain(rocketBuildPhaseSequence@, rocketBuildPhaseMap@).
 }

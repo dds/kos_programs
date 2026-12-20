@@ -110,13 +110,14 @@ LOCAL FUNCTION _returnCapsuleReady {
     ELSE IF stateGet("sample_capsule_attempt",FALSE) { SET reason TO "previous release attempt". }
     ELSE IF NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_DESCENT") { SET reason TO "missing SAMPLE_DESCENT". }
     ELSE IF (RETURN_DESCENT_RELEASE_ALT = 0 OR RETURN_DESCENT_RELEASE_ALT >= RETURN_PE_MIN)
-            AND (AEROBRAKE_AP_BURN <> 0 OR RETURN_REENTRY_DIR <> "RETROGRADE"
+            AND ((AEROBRAKE_AP_BURN <> 0 AND RETURN_DESCENT_RELEASE_ALT <> 58000)
+                OR RETURN_REENTRY_DIR <> "RETROGRADE"
                 OR RETURN_PE_MIN <= 0 OR RETURN_PE_TOLERANCE < 0) {
-        SET reason TO "shield exposure requires passive retrograde entry and a Pe corridor".
+        SET reason TO "check retrograde entry, Pe corridor and capsule braking mode".
     } ELSE IF RETURN_DESCENT_RELEASE_ALT <> 0 AND NOT (RETURN_DESCENT_RELEASE_ALT > 35000
             AND (RETURN_DESCENT_RELEASE_ALT < RETURN_PE_MIN OR (RETURN_PE_MIN > 35000
                 AND RETURN_PE >= RETURN_PE_MIN AND RETURN_DESCENT_RELEASE_ALT > RETURN_PE+RETURN_PE_TOLERANCE
-                AND RETURN_DESCENT_RELEASE_ALT <= 56000))) {
+                AND (RETURN_DESCENT_RELEASE_ALT <= 56000 OR RETURN_DESCENT_RELEASE_ALT = 58000)))) {
         SET reason TO "release altitude outside limits or overlaps Pe corridor".
     } ELSE IF NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
         SET reason TO "return_decoupler not protected by stage limit".

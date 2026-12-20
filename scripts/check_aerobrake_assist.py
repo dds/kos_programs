@@ -148,7 +148,7 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000
                stateGetNum=lambda key,default=0:data.get(key,default),stateSet=persist,
                stateRemove=lambda key:data.pop(key,None),fixture_lock=lock,fixture_wait=physics,
                thrustCutoffOk=cutoff,phaseShouldYield=False,WARP=0,
-               KUNIVERSE=NS(TIMEWARP=NS(ISSETTLED=True)))
+               KUNIVERSE=NS(ACTIVEVESSEL=ship,TIMEWARP=NS(ISSETTLED=True)))
     for name in re.findall(r'(?:GLOBAL|LOCAL) FUNCTION (\w+)',SOURCE+'\n'+MATH+'\n'+GUARD+'\n'+STAGING):
         env[name]=lambda *args,name=name:ks.call(name,env,*args)
     env['maneuverBurnInterrupted']=lambda:False
@@ -165,7 +165,7 @@ def run_assist(env, target=53000, high=54000, low=52000):
 
 
 def control(env):
-    return dict(REASON='',DEADLINE=1000,UPDATED=0,ATMO=70000,LOW=52000,HIGH=54000,
+    return dict(STOP_ALT=0,REASON='',DEADLINE=1000,UPDATED=0,ATMO=70000,LOW=52000,HIGH=54000,
                 BODY='Kerbin',STAGE=1,DV=869,APPLIED=0,TARGET_AP=71000,PEAK_FACING_ERR=0,
                 RESERVE=env['aerobrakeApReserveDv'](),
                 DIR=-env['SHIP'].VELOCITY.ORBIT.NORMALIZED)
@@ -299,6 +299,28 @@ def check_mun_entry():
             assert sim['actual_dv']>50 and env['SHIP'].APOAPSIS<5000000
             assert 52000<=sim['min_pe']<=sim['max_pe']<=53000
     print('PASS: Mun-like 52.5 km entry lowers Ap with 10 m/s retained and refuses ignition after excessive drag')
+
+
+def check_capsule_braking():
+    # C1-like apoapsis, new 44 km corridor. A weaker stage reaches the
+    # altitude cutoff before using all the spare fuel.
+    for accel in (4.5,2.5):
+        env,sim,data,_=fixture(before_entry=295,pe=644000,ap=47272895,available=1330,thrust=accel)
+        sim['turn_rate']=5
+        env.update(vacuumOnly=True)
+        plan=run_assist(env,44000,44500,43500)
+        ship=env['SHIP']
+        assert plan['OK'] and 900<sim['actual_dv']<=1320
+        assert ship.THRUST==0 and ship.DELTAV.VACUUM>=10 and not data['aerobrake_ap_active']
+        assert 43500<=sim['min_pe']<=sim['max_pe']<=44500
+        assert ship.ALTITUDE>79900 and data['aerobrake_ap_pass_used']
+        if accel==2.5:assert env['control']['REASON']=='capsule-cutoff'
+        else:assert sim['actual_dv']>1319
+        assert not env['_aeroApPlan'](70000,43500,44500,44000,True)['OK']
+    env,sim,_,_=fixture(before_entry=55,pe=644000,ap=47272895,available=1330,thrust=4.5)
+    env.update(vacuumOnly=True)
+    assert not run_assist(env,44000,44500,43500)['OK'] and sim['actual_dv']==0
+    print('PASS: Minmus capsule brakes in vacuum once, protects the entry corridor and declines late ignition')
 
 
 def check_powered_alignment(turn_rate):
@@ -497,6 +519,7 @@ if __name__=='__main__':
     for mode in ('RETROGRADE','PROGRADE'):check_live_entry_orientation(mode)
     check_finite_plan()
     check_mun_entry()
+    check_capsule_braking()
     for turn_rate in (0,5):check_powered_alignment(turn_rate)
     check_source_execution()
     for args in ((869,0),(869,100),(3200,0)):check_uncapped_fuel(*args)

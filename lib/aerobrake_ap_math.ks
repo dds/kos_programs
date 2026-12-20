@@ -94,6 +94,7 @@ GLOBAL FUNCTION aeroApPredict {
     LOCAL reason IS "available-fuel".
     UNTIL burnTime >= duration OR ABORT {
         SET info TO aeroApOrbit(pos,vel,ctx["MU"]).
+        IF pos:MAG <= ctx["STOP_RADIUS"] { SET reason TO "capsule-cutoff". BREAK. }
         IF info["PE"] < ctx["LOW"]+100 OR info["PE"] > ctx["HIGH"]-100 {
             SET reason TO "periapsis-corridor". BREAK.
         }
