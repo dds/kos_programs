@@ -45,17 +45,18 @@ GLOBAL FUNCTION missionOverrideClear {
     IF EXISTS(overridePath) { DELETEPATH(overridePath). }
 }
 
-// Rewrite the current override set, replacing only supplied SET keys.
+// Replace supplied SET keys and optionally restore one profile default.
 // Stage the whole file first so unrelated mission/return intent survives.
 GLOBAL FUNCTION missionOverrideUpdate {
     PARAMETER values.
+    PARAMETER dropKey IS "".
     LOCAL previous IS LIST().
     LOCAL path IS missionOverridePath().
     IF EXISTS(path) { SET previous TO OPEN(path):READALL:STRING:SPLIT(CHAR(10)). }
     LOCAL rewritten IS "1:/run/updated_overrides.ks".
     IF EXISTS(rewritten) { DELETEPATH(rewritten). }
     FOR line IN previous {
-        LOCAL keep IS TRUE.
+        LOCAL keep IS dropKey = "" OR NOT line:TRIM:STARTSWITH("SET " + dropKey + " TO ").
         FOR key IN values:KEYS {
             IF line:TRIM:STARTSWITH("SET " + key + " TO ") { SET keep TO FALSE. }
         }

@@ -3,7 +3,7 @@
 //
 // PRELAUNCH phase: select and persist a launch-plane window
 // (CAPTURE_LAN) or a rendezvous window derived from a target
-// vessel (RENDEZVOUS_TARGET / game target). Own lib so the
+// vessel (explicit RDV mission only). Own lib so the
 // LAUNCH band doesn't carry it for every rocket. The small shared
 // launch_window library owns the final wait after ascent has loaded.
 // ============================================================
@@ -59,7 +59,7 @@ LOCAL FUNCTION _launchPlaneTargetName {
         SET nm TO LAUNCH_PLANE_TARGET.
     } ELSE IF getTarget("") <> "" {
         SET nm TO getTarget("").
-    } ELSE IF HASTARGET AND (TARGET:ISTYPE("Body") OR TARGET:ISTYPE("Vessel")) {
+    } ELSE IF HASTARGET AND TARGET:ISTYPE("Body") {
         SET nm TO TARGET:NAME.
     }
     RETURN nm.
@@ -81,14 +81,11 @@ LOCAL FUNCTION _prelaunchNextPhaseIs {
 }
 
 LOCAL FUNCTION _prelaunchWriteOverrides {
-    PARAMETER includeLaunchInc IS TRUE.
-    missionOverrideClear().
-    IF includeLaunchInc {
-        LOG "SET LAUNCH_INCLINATION TO " + configLiteral(LAUNCH_INCLINATION) + "." TO missionOverridePath().
+    LOCAL changes IS LEXICON("LAUNCH_INCLINATION",LAUNCH_INCLINATION).
+    IF launchSeq:CONTAINS("RDV") AND RENDEZVOUS_TARGET <> "" {
+        SET changes["RENDEZVOUS_TARGET"] TO RENDEZVOUS_TARGET.
     }
-    IF RENDEZVOUS_TARGET <> "" {
-        LOG "SET RENDEZVOUS_TARGET TO " + configLiteral(RENDEZVOUS_TARGET) + "." TO missionOverridePath().
-    }
+    missionOverrideUpdate(changes).
 }
 
 LOCAL FUNCTION _prelaunchToSuborbital {
@@ -595,23 +592,26 @@ LOCAL FUNCTION _rdvLeadAngle {
     RETURN (tIns - bestT) * 360 / period.
 }
 
-// Rendezvous target name: explicit config first; otherwise — for
-// missions without a CAPTURE_LAN plane target — the vessel the
-// operator has targeted in the game, persisted to mission state
-// so reboots keep it.
+// Called only for a rendezvous route. A map selection is a proposal.
 LOCAL FUNCTION _prelaunchRdvTarget {
-    IF RENDEZVOUS_TARGET <> "" {
-        RETURN RENDEZVOUS_TARGET.
-    }
-    IF CAPTURE_LAN < 0 AND HASTARGET
-            AND TARGET:ISTYPE("Vessel") {
-        LOCAL nm IS TARGET:NAME.
-        SET RENDEZVOUS_TARGET TO nm.
-        _prelaunchWriteOverrides(FALSE).
-        mLog("PRELAUNCH: rendezvous target from game target: " + nm).
-        RETURN nm.
-    }
-    RETURN "".
+    // Rescue routes took their name from the map even on older saves.
+    // Ask again on PRELAUNCH instead of trusting that legacy override.
+    IF RENDEZVOUS_TARGET <> "" AND NOT launchSeq:CONTAINS("CREW_XFER") { RETURN RENDEZVOUS_TARGET. }
+    // Rescue profiles may leave the name open. A generic Space/auto-arm
+    // must never approve a vessel, and the selection can change mid-prompt.
+    IF NOT HASTARGET OR NOT TARGET:ISTYPE("Vessel") { RETURN "". }
+    LOCAL candidate IS TARGET.
+    LOCAL nm IS candidate:NAME.
+    IF nm = "" OR nm:CONTAINS(CHAR(34)) OR nm:CONTAINS(CHAR(10)) OR nm:CONTAINS(CHAR(13)) { RETURN "". }
+    UNTIL NOT TERMINAL:INPUT:HASCHAR { TERMINAL:INPUT:GETCHAR(). }
+    PRINT "Rendezvous with " + nm + "?".
+    PRINT "Press R to approve. Any other key or 30s timeout holds.".
+    LOCAL deadline IS TIME:SECONDS+30.
+    UNTIL TERMINAL:INPUT:HASCHAR OR ABORT OR TIME:SECONDS >= deadline { WAIT 0.1. }
+    IF ABORT OR TIME:SECONDS >= deadline OR NOT TERMINAL:INPUT:HASCHAR
+            OR TERMINAL:INPUT:GETCHAR() <> "R" OR NOT HASTARGET
+            OR TARGET <> candidate OR candidate:NAME <> nm { RETURN "". }
+    RETURN nm.
 }
 
 LOCAL FUNCTION _prelaunchToVessel {
@@ -711,6 +711,8 @@ LOCAL FUNCTION _prelaunchToVessel {
     }
 
     LOCAL launchUt IS best["ut"].
+    // Persist only after validation and a usable window, never on selection.
+    SET RENDEZVOUS_TARGET TO rdvName.
     SET LAUNCH_INCLINATION TO best["inc"].
     _prelaunchWriteOverrides().
     stateSet("prelaunch_plane_ut", launchUt).
@@ -799,6 +801,21 @@ GLOBAL FUNCTION confirmLaunch {
 }
 
 GLOBAL FUNCTION phasePrelaunch {
+    IF NOT launchSeq:CONTAINS("RDV") AND RENDEZVOUS_TARGET <> "" {
+        // Older PRELAUNCH wrote the map selection before validating it.
+        // Preserve the rest of the mission, including its return settings.
+        IF stateGet("prelaunch_plane_ut",0) > 0 {
+            // The old planner also replaced the launch inclination. Reload
+            // the original profile before arming with a different plane.
+            missionOverrideUpdate(LEXICON("RENDEZVOUS_TARGET",""),"LAUNCH_INCLINATION").
+            _prelaunchClearPlanState().
+            mLogWarn("Obsolete rendezvous window removed. REBOOT. to reload the mission launch inclination.").
+            yieldToPrompt(). RETURN.
+        }
+        missionOverrideUpdate(LEXICON("RENDEZVOUS_TARGET","")).
+        SET RENDEZVOUS_TARGET TO "".
+        mLogWarn("PRELAUNCH cleared a saved vessel target outside a rendezvous mission.").
+    }
     IF MISSION_TYPE = "surface_rdv" AND NOT surfaceRdvReady() {
         yieldToPrompt(). RETURN.
     }
@@ -843,8 +860,12 @@ GLOBAL FUNCTION phasePrelaunch {
     }
 
     // Rendezvous missions: the window comes from the target vessel.
-    LOCAL rdvName IS _prelaunchRdvTarget().
-    IF rdvName <> "" {
+    IF launchSeq:CONTAINS("RDV") AND ASTEROID_TARGET = "" {
+        LOCAL rdvName IS _prelaunchRdvTarget().
+        IF rdvName = "" {
+            mLogWarn("Rendezvous held. Select the intended vessel, reboot and press R when asked.").
+            yieldToPrompt(). RETURN.
+        }
         _prelaunchToVessel(rdvName).
         RETURN.
     }

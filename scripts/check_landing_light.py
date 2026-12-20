@@ -576,6 +576,9 @@ def check_overrides():
     assert disk[path][2:] == ['SET TARGET_LAT TO 3.', 'SET LANDING_REQUIRE_KERBIN TO 1.']
     run(source, env)
     assert len(disk[path]) == 4  # Replace, do not accumulate old assignments.
+    disk[path].append('SET LAUNCH_INCLINATION TO 63.')
+    run(source, dict(env, dropKey='LAUNCH_INCLINATION'))
+    assert len(disk[path]) == 4 and 'SURFACE_RETURN_SETUP' in disk[path][0]
     class Boolean:
         def __init__(self, value): self.value = value
         def ISTYPE(self, name): return name == 'Boolean'

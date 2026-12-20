@@ -106,8 +106,8 @@ recipe.
   - `PAYLOADS = CREW` (Falcon Mk1 launches EMPTY → one free seat for Ellory)
   - `LIBS_EXTRA = launch@PARK, descent`
   - `RENDEZVOUS_TARGET` left commented — the wreck name has an apostrophe/space;
-    **target "Ellory's Wreckage" in map view before launch** (PRELAUNCH grabs
-    and persists the game target).
+    **target "Ellory's Wreckage" in map view before launch** and press
+    **R** when PRELAUNCH asks to use it. A timeout holds the mission.
   - Landing keys block copied from `rescue_lko.ks`.
   - Descent (three-stage Falcon): `DESCENT_DECOUPLER_TAG = descent_decoupler`,
     `DESCENT_DECOUPLE_ALT = 45000` (separate just before reentry),

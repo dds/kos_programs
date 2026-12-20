@@ -124,6 +124,10 @@ GLOBAL FUNCTION launchPlaneLead {
 // A saved PLANE window can be recalculated here without loading planners.
 // Rendezvous/transfer windows need PRELAUNCH to re-evaluate their geometry.
 GLOBAL FUNCTION launchWaitForLiftoff {
+    IF RENDEZVOUS_TARGET <> "" AND NOT launchSeq:CONTAINS("RDV") {
+        mLogWarn("Unrequested rendezvous target. Returning to PRELAUNCH before countdown.").
+        stateSet("phase","PRELAUNCH"). RETURN FALSE.
+    }
     LOCAL plan IS stateGet("launch_window", 0).
     LOCAL timed IS plan <> 0.
     IF MISSION_TYPE = "surface_rdv" AND (NOT timed OR plan["kind"] <> "FIXED") {

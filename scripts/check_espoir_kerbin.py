@@ -32,7 +32,7 @@ def check_profiles_and_local_launch():
         assert len(cfg['SEQUENCE'])==len(set(cfg['SEQUENCE']))
         for phase in cfg['SEQUENCE']:assert phase.lower() in phases and closure(phases[phase.lower()],deps)
         events=[];env=dict(cfg,confirmLaunch=lambda:True,_prelaunchClearPlanState=lambda:None,fixture_log=lambda:None,
-            _prelaunchRdvTarget=lambda:'',nextPhase=lambda seq:events.append('LAUNCH'),launchSeq=cfg['SEQUENCE'],
+            RENDEZVOUS_TARGET='',nextPhase=lambda seq:events.append('LAUNCH'),launchSeq=cfg['SEQUENCE'],
             stateGet=lambda key,default='':'PRELAUNCH' if key=='phase' else default)
         env['_prelaunchNextPhaseIs']=lambda phase:entry.call(prelaunch,'_prelaunchNextPhaseIs',env,phase)
         def forbidden(*_):raise AssertionError('local mission tried a body-orbit/interplanetary launch setup')

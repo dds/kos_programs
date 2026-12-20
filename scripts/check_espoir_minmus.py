@@ -127,7 +127,7 @@ def check_surface_relaunch_and_visit_checkpoint():
                 assert updates['LAUNCH_PLANE_MODE']=='' and updates['ASCENT_STAGED'] is False
                 # Execute the real prelaunch dispatcher: never ask for Minmus's orbit around itself.
                 cfg=dict(env,**updates,confirmLaunch=lambda:True,_prelaunchClearPlanState=lambda:None,
-                    _prelaunchRdvTarget=lambda:'',launchSeq=fleet.Items(expected),fixture_wait=lambda *_:None)
+                    RENDEZVOUS_TARGET='',launchSeq=fleet.Items(expected),fixture_wait=lambda *_:None)
                 def forbidden(*_):raise AssertionError('local ascent attempted an interbody departure')
                 cfg.update(_prelaunchToBodyOrbit=forbidden,_prelaunchToInterplanetary=forbidden,
                            _prelaunchRdvTarget=forbidden)

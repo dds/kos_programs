@@ -58,6 +58,7 @@ def fixture():
     radius=800000;speed=math.sqrt(bdy.MU/radius)
     env=dict(TIME=NS(SECONDS=1000.),KUNIVERSE=NS(REALTIME=0.,TIMEWARP=NS(ISSETTLED=True)),
         ABORT=False,WARP=0,HASNODE=False,HASTARGET=False,ALLNODES=KItems(),NEXTNODE=0,
+        RENDEZVOUS_TARGET='',ASTEROID_TARGET='',
         MISSION_TYPE='',RDV_MAX_CA=5000,RDV_MAX_RADIUS_ERR=2000,STAGE=NS(NUMBER=1,DELTAV=NS(VACUUM=2000)))
     env.update(ks.EVAL_GLOBALS)
     saved={};env.update(stateGet=saved.get,stateSet=saved.__setitem__,stateRemove=lambda key:saved.pop(str(key),None))
@@ -151,6 +152,66 @@ def check_budgets_and_native_intercept():
     p1=V(nd.ORBIT.state(ca)[0]);p2=V(env['other'].ORBIT.state(ca)[0])
     assert abs((p1-p2).MAG-result['CA'])<.001
     print('PASS: real Lambert -> signed native-node adapter -> independent Kepler encounter, both burns budgeted; opposite-direction unaffordable')
+
+
+def check_launch_target_consent():
+    pre=(ROOT/'lib/prelaunch.ks').read_text()
+    env,state=fixture()
+    peer=env['other']
+    peer.NAME=Text('Espoir-Minmus-Lander-C1 Debris')
+    events=[];updates={}
+    env.update(MISSION_TYPE='surface_return',launchSeq=KItems(['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']),
+        CAPTURE_LAN=-1,LAUNCH_PLANE_MODE='',HASTARGET=True,TARGET=peer,CHAR=chr,
+        missionOverrideUpdate=updates.update,confirmLaunch=lambda:True,
+        nextPhase=lambda seq:events.append('launch'),yieldToPrompt=lambda:events.append('held'),
+        _prelaunchToVessel=lambda name:events.append(name))
+    for name in ('_prelaunchRdvTarget','_prelaunchNextPhaseIs','_prelaunchClearPlanState','phasePrelaunch'):
+        env[name]=lambda *args,name=name:source_call(pre,name,env,*args)
+    env['phasePrelaunch']()
+    assert not updates and events==['launch']
+    # C1 boot 021 had already written the debris name before validation.
+    env.update(RENDEZVOUS_TARGET=peer.NAME,HASTARGET=False)
+    state.update(launch_time=6392415)
+    env['phasePrelaunch']()
+    assert updates=={'RENDEZVOUS_TARGET':''} and events==['launch','launch']
+    assert state=={'launch_time':6392415}
+    # Also refuse a previous version's fully timed launch until the
+    # underlying profile can reload without that window's inclination.
+    state.update(phase='LAUNCH',prelaunch_plane_ut=5000,launch_window=Record(kind='FIXED'))
+    window=(ROOT/'lib/launch_window.ks').read_text()
+    assert not source_call(window,'launchWaitForLiftoff',env)
+    assert state['phase']=='PRELAUNCH'
+    env['missionOverrideUpdate']=lambda values,key:events.append((dict(values),key))
+    env['phasePrelaunch']()
+    assert events[-2:]==[(updates,'LAUNCH_INCLINATION'),'held']
+    assert state=={'phase':'PRELAUNCH','launch_time':6392415}
+    env['missionOverrideUpdate']=updates.update
+    env.update(updates)
+    env.update(BOOT_LIB_RAN=KItems(['lambert']),HASTARGET=True)
+    env['phaseRdv']()
+    assert events[-1]=='held' and env['_matchTargetVessel']()==0 and not env['HASNODE']
+    # Only an RDV profile can solicit a selection. Never accept a buffered R.
+    env['launchSeq']=KItems(['PRELAUNCH','LAUNCH','PARK','RDV','MATCH','CREW_XFER','DONE'])
+    class Keyboard(list):
+        HASCHAR=property(bool)
+        def GETCHAR(self):return self.pop(0)
+    keys=Keyboard()
+    env['TERMINAL']=NS(INPUT=keys)
+    for answer in ('timeout',' ','H','abort','switch','R'):
+        events.clear();updates.clear();keys[:]=['R']
+        env.update(TARGET=peer,ABORT=False,RENDEZVOUS_TARGET=peer.NAME if answer=='timeout' else '')
+        def wait(dt):
+            env['TIME'].SECONDS+=dt
+            if answer=='abort':env['ABORT']=True
+            elif answer=='switch':
+                env['TARGET']=env['SHIP']
+                keys.append('R')
+            elif answer!='timeout':keys.append(answer)
+        env['fixture_wait']=wait
+        env['phasePrelaunch']()
+        assert events==([peer.NAME] if answer=='R' else ['held']),answer
+        assert not updates
+    print('PASS: C1 debris override and selected vessel ignored on normal returns, rescue requires explicit R, unnamed automatic RDV/MATCH hold')
 
 
 def check_lko_pair():
@@ -429,6 +490,7 @@ def check_wiring():
 if __name__=='__main__':
     check_geometry_and_node_ownership()
     check_budgets_and_native_intercept()
+    check_launch_target_consent()
     check_lko_pair()
     check_endpoints()
     check_relative_burns()

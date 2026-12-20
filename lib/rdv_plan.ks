@@ -123,6 +123,10 @@ GLOBAL FUNCTION phaseRendezvous {
     }
     LOCAL name IS RENDEZVOUS_TARGET.
     IF ASTEROID_TARGET <> "" { SET name TO ASTEROID_TARGET. }
+    IF name = "" {
+        mLogError("RDV requires an explicit mission target. No burn authorized.").
+        yieldToPrompt(). RETURN.
+    }
     LOCAL other IS rendezvousTarget(name).
     IF other = 0 { mLogError("RDV: select one uniquely named vessel target."). yieldToPrompt(). RETURN. }
     LOCAL nd IS planRendezvous(other).

@@ -6,6 +6,11 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Verify C1's linked PRELAUNCH reboot after the accidental debris selection.
+  Ordinary returns ignore vessel targets. Check that a rescue requires R
+  and a named chaser still uses the assigned peer. Source replays cover
+  both the saved name alone and a legacy timed launch with a changed plane.
+
 - Espoir-Minmus-Lander-C1, boots 017 and 018 under Espoir-Minmus-Lander-C.
   The return profile requested Slopes readings over radio, including zero-value
   data. Verify `storeOnly=True`, no new radio requests, and ScienceBox storage

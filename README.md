@@ -196,6 +196,14 @@ resource/biome science completion, or an optimized multi-biome tour.
 
 ### Launch windows and staging
 
+Ordinary launches and surface returns ignore vessels selected in map view.
+For a Minmus intercept, use `RUNPATH("0:/cmd/minmusrdv.ks", "Exact vessel name").`
+from the landed Espoir review prompt. Named chaser profiles use their assigned
+target. For a rescue or an unnamed rendezvous, select the vessel in map view
+and press **R** when PRELAUNCH displays its name. Space arms the launch only.
+Another key, a changed target, Abort or 30 seconds without approval holds
+the mission. Select the intended vessel and reboot to try again.
+
 Minmus profiles use `LAUNCH_PLANE_MODE = "BODY_ORBIT"`. PRELAUNCH offers
 **SPACE: wait for the target plane**, **N: launch east now**, or **H: hold**;
 the default after 30 seconds is to wait. Launching east uses the minimum
