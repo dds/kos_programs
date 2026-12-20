@@ -62,6 +62,55 @@ def capture(pattern, source):
     return re.search(pattern, source, re.S)[1]
 
 
+def fairing_release():
+    from check_runtime_contracts import run
+    launch = (ROOT / 'lib/launch.ks').read_text()
+    fair = body(launch, 'phaseFairing')
+    assert 'GLOBAL FAIRING_COAST_ALT IS 0.' in launch
+    assert 'GLOBAL EXTEND_ALT IS 73500.' in launch
+    assert 'SET FAIRING_COAST_ALT TO 65000.' in (ROOT / 'craft/Espoir.ks').read_text()
+
+    def release(coast=65000, change=None, **conditions):
+        ship = SimpleNamespace(ALTITUDE=65000, STATUS='FLYING', VERTICALSPEED=200,
+            CONTROL=SimpleNamespace(MAINTHROTTLE=0, PILOTMAINTHROTTLE=0),
+            Q=0.0005, THRUST=0, BODY=SimpleNamespace(ATM=SimpleNamespace(HEIGHT=70000)),
+            PARTSTAGGED=lambda tag: SimpleNamespace(LENGTH=int(tag == 'main_fairing')))
+        vars(ship).update(conditions)
+        clock = SimpleNamespace(SECONDS=0)
+        stage = SimpleNamespace(READY=True, NUMBER=3)
+        events = []
+
+        def wait(dt):
+            clock.SECONDS = round(clock.SECONDS + dt, 3)
+            if change:
+                change(clock.SECONDS, ship, stage, env)
+            if clock.SECONDS >= 2:
+                ship.ALTITUDE = 72000
+
+        env = dict(SHIP=ship, TIME=clock, STAGE=stage, ABORT=False, launchSeq=[],
+                   FAIRING_ALT=72000, FAIRING_COAST_ALT=coast, fixture_wait=wait,
+                   stateGet=lambda key, default: default,
+                   _deployFairing=lambda: events.append(clock.SECONDS),
+                   nextPhase=lambda seq: events.append('next'))
+        run(fair, env)
+        return events
+
+    assert release() == [0.5, 'next']
+    for conditions in (dict(coast=0), dict(ALTITUDE=64999), dict(THRUST=1),
+                       dict(Q=0.002), dict(VERTICALSPEED=-10)):
+        assert release(**conditions) == [2, 'next']
+    assert release(STATUS='ORBITING', ALTITUDE=71500, PERIAPSIS=71000) == [0, 'next']
+    assert release(change=lambda t, s, stage, env: env.update(ABORT=True)) == []
+
+    def interrupted(t, ship, stage, env):
+        ship.CONTROL.MAINTHROTTLE = int(t == 0.4)
+        if t == 0.8:
+            stage.NUMBER -= 1
+
+    assert release(change=interrupted) == [1.3, 'next']
+    print('PASS: fairing coast, staging, normal altitude, stable orbit and abort')
+
+
 def launch_geometry():
     eta = body(WINDOW, 'launchPlaneEta')
     reachable = capture(r'RETURN (.*?)\.', body(WINDOW, 'launchPlaneReachable'))
@@ -327,6 +376,7 @@ def integration():
 
 
 if __name__ == '__main__':
+    fairing_release()
     launch_geometry()
     staged_burn()
     integration()

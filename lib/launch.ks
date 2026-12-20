@@ -10,6 +10,7 @@ GLOBAL LAUNCH_STAGE_LIMIT IS 0.
 GLOBAL LAUNCH_SOLID_STAGE_FRAC IS 0.
 GLOBAL ASCENT_STAGED IS FALSE.
 GLOBAL FAIRING_ALT IS 72000.
+GLOBAL FAIRING_COAST_ALT IS 0.
 GLOBAL EXTEND_ALT IS 73500.
 GLOBAL RECOVERY_PE IS -1.
 GLOBAL ORBIT_STAY_TIME IS 0.
@@ -237,14 +238,32 @@ GLOBAL FUNCTION phaseFairing {
         SET fairingAlt TO 71500.
     }
     IF SHIP:ALTITUDE < fairingAlt {
-        mLog("Waiting for fairing alt " + ROUND(fairingAlt/1000,0) + "km...").
-        // A stable orbit above the atmosphere is deploy-safe even
-        // below the altitude line (flight-found: a 74km parking
-        // target can leave Ap under the default threshold and the
-        // wait never completes).
-        WAIT UNTIL SHIP:ALTITUDE >= fairingAlt OR ABORT
-            OR (SHIP:STATUS = "ORBITING"
-                AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT).
+        LOCAL early IS FAIRING_COAST_ALT >= 10000 AND FAIRING_COAST_ALT < fairingAlt.
+        LOCAL quietSince IS -1.
+        LOCAL quietStage IS -1.
+        IF early {
+            mLog("FAIR: waiting for coast from " + FAIRING_COAST_ALT/1000
+                + "km or release at " + fairingAlt/1000 + "km.").
+        } ELSE {
+            mLog("Waiting for fairing alt " + fairingAlt/1000 + "km...").
+        }
+        // Keep the normal release and stable-orbit exit even on a continuous burn.
+        UNTIL ABORT OR SHIP:ALTITUDE >= fairingAlt
+                OR (SHIP:STATUS = "ORBITING" AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT) {
+            // Ignore brief throttle cuts and the pause between stages.
+            IF early AND SHIP:ALTITUDE >= FAIRING_COAST_ALT AND SHIP:VERTICALSPEED >= 0
+                    AND SHIP:Q >= 0 AND SHIP:Q <= 0.001 AND STAGE:READY
+                    AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
+                    AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001 {
+                IF quietSince < 0 OR STAGE:NUMBER <> quietStage {
+                    SET quietSince TO TIME:SECONDS.
+                    SET quietStage TO STAGE:NUMBER.
+                } ELSE IF TIME:SECONDS - quietSince >= 0.5 { BREAK. }
+            } ELSE {
+                SET quietSince TO -1.
+            }
+            WAIT 0.1.
+        }
     }
     IF ABORT { RETURN. }
     _deployFairing().
@@ -516,7 +535,8 @@ LOCAL FUNCTION _deployFairing {
     IF myMod:HASEVENT("Deploy") {
         myMod:DOEVENT("Deploy").
         stateSet("fairing_deployed", "true").
-        mLog("Fairing deployed at " + ROUND(SHIP:ALTITUDE/1000,1) + "km.").
+        mLog("Fairing deployed at " + ROUND(SHIP:ALTITUDE/1000,1) + "km."
+            + " qAtm=" + ROUND(SHIP:Q,6) + " thrustKN=" + ROUND(SHIP:THRUST,3)).
     } ELSE {
         mLogWarn("Fairing Deploy event not available.").
     }

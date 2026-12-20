@@ -3,6 +3,8 @@
 // Hardware is a new build, not the RO9 staging/decoupler layout.
 // ============================================================
 
+// The launch library is absent from later flight bands.
+IF DEFINED FAIRING_COAST_ALT { SET FAIRING_COAST_ALT TO 65000. }
 applyKnownMissionState().
 bootLibLoad("rocket_craft").
 
