@@ -1825,8 +1825,21 @@ its matching recovery command before changing that attempt.
 At `LANDING_REVIEW`, select the first surveyed
 waypoint and run `RUNPATH("0:/cmd/landsite.ks").` then `REBOOT.`. Coordinates
 are deliberately unset until you select them; sunlight, radio, terrain and
-native powered-descent checks still apply. After ten minutes of surface
-science with a KAC timer, `SURFACE_REVIEW` brakes and returns to the prompt.
+native powered-descent checks still apply.
+
+Fit one stock ScienceBox on the same retained section as the kOS core.
+On both visits the return profile keeps **all** readings aboard, including
+those with partial radio value. After ten minutes of surface science with a
+KAC timer, the computer collects the readings and checks that the box holds
+every distinct title and the earlier manifest. Missing or unverified storage
+holds the phase for review. A linked reboot resumes the original deadline
+and retries collection even if the timer has elapsed. Look for
+`storeOnly=True` and the capsule storage confirmation before departure.
+The separate `minmus_lander` profile still sends useful surface science.
+Automatic surface transmission skips the entire instrument if any reading
+has zero or invalid radio value.
+
+After verification, `SURFACE_REVIEW` brakes and returns to the prompt.
 Select the second waypoint, run `RUNPATH("0:/cmd/visit.ks").` and `REBOOT.`.
 This local orbital excursion returns to the same science/review stop and
 preserves the Kerbin return. After the second site, run:

@@ -122,6 +122,9 @@ SET RELOAD_AFTER_LAND_ASSIST TO 0.
 SET RELOAD_AFTER_LAND TO 0.
 SET SCIENCE_SURFACE_DWELL TO 600.
 SET SCIENCE_SURFACE_MIN_EC TO 0.80.
+// Both visits return physical samples, including readings with partial radio value.
+SET SCIENCE_SURFACE_STORE TO 1.
+SET AUTO_TRANSMIT TO 0.
 SET COAST_AUTO_WARP TO 0.
 
 // Surface review selects this leg explicitly after the second site (or early

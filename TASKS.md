@@ -6,6 +6,11 @@ record remaining uncertainty before closing a task.
 
 ## Compact working handoff
 
+- Espoir-Minmus-Lander-C1, boots 017 and 018 under Espoir-Minmus-Lander-C.
+  The return profile requested Slopes readings over radio, including zero-value
+  data. Verify `storeOnly=True`, no new radio requests, and ScienceBox storage
+  on each visit. The original Minmus return plan still retains the whole stack.
+
 - Check `STATS landing-diag solar` on the next airless landing. Compare
   measured flow, axis error and charge against the surface science session.
   The new roll geometry has controller tests and needs in-game validation.

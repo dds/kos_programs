@@ -286,14 +286,13 @@ def check_excursion_block_reasons():
 
 
 def check_per_visit_surface_science():
-    for profile in ('minmus_lander','minmus_contract_lander_return'):
-        threshold=fleet.profile(profile)['SCIENCE_SURFACE_MIN_EC']
-        assert threshold==.8
-        env,_,events=fleet.surface_fixture()
-        env.update(SCIENCE_SURFACE_MIN_EC=threshold,
-                   shipPowerFraction=lambda:.127 if env['TIME'].SECONDS<105 else .8)
-        fleet.surface_run(env)
-        assert [e[2] for e in events if isinstance(e,tuple) and e[0]=='sample']==[False]*5+[True]*5
+    lander=fleet.profile('minmus_lander')
+    assert lander['SCIENCE_SURFACE_MIN_EC']==.8 and not lander.get('SCIENCE_SURFACE_STORE',0)
+    env,_,events=fleet.surface_fixture()
+    env.update(SCIENCE_SURFACE_MIN_EC=lander['SCIENCE_SURFACE_MIN_EC'],
+               shipPowerFraction=lambda:.127 if env['TIME'].SECONDS<105 else .8)
+    fleet.surface_run(env)
+    assert [e[2] for e in events if isinstance(e,tuple) and e[0]=='sample']==[False]*5+[True]*5
     env,saved,events=fleet.surface_fixture()
     saved['surface_visit']=fleet.native(1)
     fleet.surface_run(env)
@@ -315,6 +314,31 @@ def check_per_visit_surface_science():
     assert events3.index(('alarm',130))<events3.index(samples[0])
     assert 'advance' in events3 and not any('launch' in str(e).lower() for e in events3)
     print('PASS: each explicit landing visit gets a distinct science context and KAC dwell before returning to prompt; rebooting the same visit preserves its deadline and samples ledger')
+
+
+def check_minmus_sample_return():
+    cfg=fleet.profile('minmus_contract_lander_return')
+    assert cfg['AUTO_TRANSMIT']==0 and cfg['SCIENCE_SURFACE_STORE']==1
+    # Replay C1 across the update, including a saved radio request and
+    # the expired-dwell case. A second landing must retain the same policy.
+    saved=dict(mission_id=cfg['MISSION_ID'],phase='SURFACE_SCIENCE',
+               surface_science_id=cfg['MISSION_ID']+':Minmus:LANDED:123',
+               surface_science_deadline=103,surface_science_requests={'p:0':True})
+    for start,visit,stored in ((100,0,False),(110,0,True),(120,1,True)):
+        env,_,events=fleet.surface_fixture(saved)
+        env['SHIP'].BODY.NAME='Minmus'
+        saved['surface_visit']=fleet.native(visit)
+        env.update(cfg)
+        env.update(scienceFlightPulse=lambda ctx,tx,*args:events.append(('pulse',tx,args)),
+                   sampleSurfaceStored=lambda collect:events.append(('verify',collect)) or stored)
+        env['TIME'].SECONDS=start
+        fleet.surface_run(env)
+        pulses=[e for e in events if isinstance(e,tuple) and e[0]=='pulse']
+        assert len(pulses)=={100:4,110:1,120:601}[start] and not any(e[1] for e in pulses)
+        assert pulses[-1][2]==('',True) and ('verify',True) in events
+        assert ('advance' in events)==stored and ('held' in events)!=stored
+        if visit==0:assert saved['surface_science_requests']=={'p:0':True}
+    print('PASS: Minmus C1 preserves samples through a linked reboot, expired dwell, failed storage and second visit')
 
 
 def check_contract_two_sites_return():
@@ -523,6 +547,7 @@ if __name__=='__main__':
     check_command_and_checkpoint_guards()
     check_excursion_block_reasons()
     check_per_visit_surface_science()
+    check_minmus_sample_return()
     check_contract_two_sites_return()
     check_home_command()
     check_surface_review_stop()

@@ -42,6 +42,13 @@ LOCAL FUNCTION _scienceFlightStep {
             LOCAL requests IS stateGet("surface_science_requests",LEXICON()).
             IF requests:HASKEY(instrumentId) { RETURN. }
             IF requests:HASKEY("nextUt") AND TIME:SECONDS < requests["nextUt"] { RETURN. }
+            // TRANSMIT consumes the whole module. Keep a mixed batch intact
+            // if any reading has no radio value. Do not consume a queue slot.
+            LOCAL records IS experiment:DATA.
+            IF records:LENGTH = 0 { RETURN. }
+            FOR reading IN records {
+                IF NOT (reading:TRANSMITVALUE > 0) { RETURN. }
+            }
             SET requests TO requests:COPY.
             SET requests[instrumentId] TO TRUE.
             SET requests["nextUt"] TO TIME:SECONDS+30.

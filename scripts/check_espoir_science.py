@@ -202,6 +202,23 @@ def check_surface_transmissions():
     print('PASS: one landed request per instrument per visit, with 30s shared spacing across reboots and retained data')
 
 
+def check_surface_value():
+    for values in ([], [0], [-1], [float('nan')], [6.12,0]):
+        env,saved,exp,step=instrument_fixture()
+        saved['phase']='SURFACE_SCIENCE'
+        exp.HASDATA=True
+        exp.DATA=KList([NS(TRANSMITVALUE=v) for v in values])
+        step()
+        assert exp.HASDATA and not exp.events and 'surface_science_requests' not in saved
+        # A retained module must not block a useful reading on the same tick.
+        other=Experiment()
+        other.reading()
+        env.update(experiment=other,instrumentId='other')
+        step()
+        assert other.events==['request'] and saved['surface_science_requests']['other']
+    print('PASS: landed radio skips zero, invalid, empty and mixed batches without taking a radio slot')
+
+
 def check_module_enumeration():
     calls=[]
     class Module:
@@ -439,6 +456,7 @@ if __name__=='__main__':
     check_data_lifecycle()
     check_retry_and_one_shot()
     check_surface_transmissions()
+    check_surface_value()
     check_module_enumeration()
     check_wakes_and_moon_geometry()
     check_resident_wait()

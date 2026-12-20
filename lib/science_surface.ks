@@ -44,23 +44,28 @@ GLOBAL FUNCTION phaseSurfaceScience {
         yieldToPrompt(). RETURN.
     }
     LOCAL alarm IS "".
+    LOCAL storeOnly IS SCIENCE_SURFACE_STORE > 0.
+    IF storeOnly { PRINT "Sample return active. Keeping all readings aboard for ScienceBox collection.". }
     IF deadline > TIME:SECONDS {
         SET alarm TO kacEnsureAlarm("Surface science review: " + groundBody:NAME,deadline,
             "Landed science session; review stored/transmitted science. No automatic ascent.",1).
     }
     mLog("STATS surface-science setup body=" + groundBody:NAME
-        + " deadline=" + deadline + " alarm=" + alarm + " resident=True minTxEC=" + SCIENCE_SURFACE_MIN_EC).
+        + " deadline=" + deadline + " alarm=" + alarm + " resident=True storeOnly=" + storeOnly
+        + " minTxEC=" + SCIENCE_SURFACE_MIN_EC).
     LOCAL txPaused IS FALSE.
     UNTIL ABORT OR TIME:SECONDS >= deadline OR SHIP:BODY <> groundBody OR SHIP:STATUS <> groundStatus {
         // Remain at1x so native data gathering and transmission can progress.
         // Never turn the landed probe to search for solar power.
-        LOCAL charge IS shipPowerFraction().
-        LOCAL lowPower IS NOT (charge >= SCIENCE_SURFACE_MIN_EC).
-        IF lowPower <> txPaused {
-            SET txPaused TO lowPower.
-            mLog("STATS surface-science txPowerHold=" + txPaused + " ec=" + ROUND(charge,3)).
+        IF NOT storeOnly {
+            LOCAL charge IS shipPowerFraction().
+            LOCAL lowPower IS NOT (charge >= SCIENCE_SURFACE_MIN_EC).
+            IF lowPower <> txPaused {
+                SET txPaused TO lowPower.
+                mLog("STATS surface-science txPowerHold=" + txPaused + " ec=" + ROUND(charge,3)).
+            }
         }
-        scienceFlightPulse(context,SCIENCE_SURFACE_STORE <= 0 AND NOT txPaused).
+        scienceFlightPulse(context,NOT storeOnly AND NOT txPaused).
         WAIT MIN(1,MAX(0.1,deadline-TIME:SECONDS)).
     }
     SET WARP TO 0.
@@ -70,7 +75,7 @@ GLOBAL FUNCTION phaseSurfaceScience {
         mLogError("Surface science interrupted: craft left its settled surface state.").
         yieldToPrompt(). RETURN.
     }
-    IF SCIENCE_SURFACE_STORE > 0 {
+    IF storeOnly {
         scienceFlightPulse(context,FALSE,"",TRUE).
         IF NOT sampleSurfaceStored(TRUE) {
             WAIT 1.
@@ -80,9 +85,10 @@ GLOBAL FUNCTION phaseSurfaceScience {
             }
         }
         PRINT "Capsule storage verified for each distinct science title.".
+    } ELSE {
+        PRINT "Surface science session ended. Review received science and retained data. No automatic ascent.".
     }
     mLog("STATS surface-science result=session-ended homeLink=" + HOMECONNECTION:ISCONNECTED
-        + " deliveryConfirmed=False").
-    PRINT "Surface science session ended. Review received science and retained data; no automatic ascent.".
+        + " storeOnly=" + storeOnly + " deliveryConfirmed=False").
     nextPhase(launchSeq).
 }
