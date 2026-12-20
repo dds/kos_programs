@@ -101,6 +101,13 @@ GLOBAL FUNCTION phaseVacuumLaunch {
 }
 
 GLOBAL FUNCTION phaseLaunch {
+    IF MISSION_TYPE = "surface_rdv" {
+        IF _launchHasAtmosphere() OR SHIP:BODY:NAME:TOUPPER <> TARGET_ {
+            mLogError("Surface rendezvous on wrong body."). yieldToPrompt(). RETURN.
+        }
+        SET ASCENT_STAGED TO FALSE.
+        SET LAUNCH_STAGE_LIMIT TO STAGE:NUMBER.
+    }
     IF NOT _launchHasAtmosphere() {
         phaseVacuumLaunch().
         RETURN.

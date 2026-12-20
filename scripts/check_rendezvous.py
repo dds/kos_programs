@@ -58,7 +58,7 @@ def fixture():
     radius=800000;speed=math.sqrt(bdy.MU/radius)
     env=dict(TIME=NS(SECONDS=1000.),KUNIVERSE=NS(REALTIME=0.,TIMEWARP=NS(ISSETTLED=True)),
         ABORT=False,WARP=0,HASNODE=False,HASTARGET=False,ALLNODES=KItems(),NEXTNODE=0,
-        RDV_MAX_CA=5000,RDV_MAX_RADIUS_ERR=2000,STAGE=NS(NUMBER=1,DELTAV=NS(VACUUM=2000)))
+        MISSION_TYPE='',RDV_MAX_CA=5000,RDV_MAX_RADIUS_ERR=2000,STAGE=NS(NUMBER=1,DELTAV=NS(VACUUM=2000)))
     env.update(ks.EVAL_GLOBALS)
     saved={};env.update(stateGet=saved.get,stateSet=saved.__setitem__,stateRemove=lambda key:saved.pop(str(key),None))
     for name,phase in [('SHIP',0),('other',.3)]:
@@ -169,7 +169,7 @@ def check_lko_pair():
         assert cfg['MISSION_CACHE_NEXT_BAND']==1
         for phase in cfg['SEQUENCE']:assert closure(phases[phase.lower()],deps)
     assert 'lambert' in closure(phases['rdv'],deps) and 'match' in bands['rendezvous']
-    pre=(ROOT/'lib/prelaunch.ks').read_text().replace('LIST TARGETS IN vs.', 'LOCAL vs IS fixture_targets().')
+    pre=((ROOT/'lib/prelaunch.ks').read_text()+(ROOT/'lib/launch_window.ks').read_text()).replace('LIST TARGETS IN vs.', 'LOCAL vs IS fixture_targets().')
     env,state=fixture()
     ship,peer=env['SHIP'],env['other']
     ship.BODY.NAME='Kerbin';ship.BODY.ROTATIONPERIOD=21600

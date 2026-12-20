@@ -1,9 +1,82 @@
-# Rendezvous and endpoint alignment
+# Rendezvous and docking
 
 This is a staged flight test. Source fixtures pass; the replacement planner,
 finite braking burn, attitude control and docking-part APIs still need native
 validation. Start with a preview and a quicksave. The current two oppositely
 orbiting surveyors are **not** the test pair; leave them mapping.
+
+## Minmus surface to orbit docking test
+
+The intercept requires both vessels to orbit the same body. To meet a vessel
+around another body, fly a transfer and capture there first. Automatic
+cross-body routing, undocking and post-docking mission selection are still open.
+
+1. Fit each craft with an awake kOS core, power, reaction wheels, communications
+   and one compatible, unobstructed port tagged `docking_port`. Use axial ports
+   for this test. Leave room for both hulls and arrays. The code checks the
+   ports and approach geometry but cannot predict collisions between parts.
+2. Launch **Espoir-Minmus-Target** from Kerbin with `minmus_rdv_target`.
+   Leave it at DONE in its 35 km polar orbit. An existing uniquely named target
+   can also work if its plane crosses the landing latitude and its Minmus
+   periapsis is at least 17.5 km. Keep the target passive.
+3. Land **Espoir-Minmus-Chaser** with `minmus_lander` or use an equipped
+   Espoir already on Minmus. The active restartable stage must lift the
+   chaser on Minmus and cover ascent, intercept, braking and 100 m/s reserve.
+   Bring balanced RCS translation in both directions on all three axes and
+   propellant. Verify the jet directions in the editor. Use wheels for attitude.
+4. Quicksave. At a settled DONE, SURFACE_REVIEW or SCIENCE_OPS prompt, open
+   the port, activate the engine at zero throttle and leave RCS and Abort off.
+   Use 1x with a link, no node and no interrupted burn. **This command replaces
+   the previous mission and overrides. It has no automatic return leg.**
+
+   ```kerboscript
+   RUNPATH("0:/cmd/minmusrdv.ks").
+   ```
+
+   For another target pass its vessel name as the second argument. Check the
+   printed name. Run `REBOOT.` when ready. PRELAUNCH arms after 30 seconds.
+   Use Space to accept the prompts or H to hold. The planner ranks plane
+   crossings using the actual launch site, a 600 s ascent estimate and a
+   90° target lead. Keep the chaser active. Watch the KAC reminder at T−30 s
+   and return to 1x. The countdown owns liftoff. The chaser parks at 15 km,
+   then RDV and MATCH fly automatically. Allow archive access for the solver.
+5. At DONE confirm matched flight within 150 m and below 0.2 m/s relative
+   speed. **Quicksave again.** The craft can drift. Stay at 1x with both cores
+   running, RCS off, both ports ready and a link to load the commands.
+   Switch to the target and run
+
+   ```kerboscript
+   RUNPATH("0:/cmd/dock.ks","receive","Espoir-Minmus-Chaser").
+   ```
+
+   It holds the initial line to the chaser for up to 15 minutes. Switch back
+   to the chaser, let the target settle and inspect the geometry with
+
+   ```kerboscript
+   RUNPATH("0:/cmd/dock.ks","check","Espoir-Minmus-Target").
+   ```
+
+   Start only with a clear path, port separation 40–240 m, relative speed
+   at most 0.2 m/s, receiver pointing within 10° and turning at most 0.2°/s.
+   **This next command flies to contact.**
+
+   ```kerboscript
+   RUNPATH("0:/cmd/dock.ks","approach","Espoir-Minmus-Target").
+   ```
+
+   Watch the approach on the chaser. It uses RCS to center on the target
+   axis, limits commanded closing speed to 0.5 m/s and slows to 0.04 m/s
+   near contact. Abort stops commanding translation. Momentum remains, so
+   monitor drift and take over if necessary. No automatic retry or retreat.
+   Confirm the joined vessel in KSP. Magnetic attachment alone does not
+   count. A logged `result=docked` requires both ports to report docked states
+   and reciprocal partners. A vessel merge can interrupt the scripts.
+
+Save both boot logs and `0:/logs/archive/_diagnostics/dock_<craft>_<UT>.log`
+from each core. The source tests cover propagation and simulated translation.
+The first flight still needs to verify port axes, control authority, drift and
+native capture. See [port states](https://ksp-kos.github.io/KOS/structures/vessels/dockingport.html)
+and [RCS translation](https://ksp-kos.github.io/KOS/commands/flight/raw.html).
 
 ## Two-launch Espoir rehearsal in low Kerbin orbit
 
@@ -166,9 +239,8 @@ remaining gap. Sideways endpoint error is reported independently.
 
 With real ports, `docked=True` requires reciprocal native PARTNER links.
 For a bow fallback, even a zero bounds gap does **not** establish contact or
-force transfer. Closing to contact, verifying coupled acceleration and a
-separate operator-authorized pushing deorbit are future test stages; no such
-burn is armed by these commands.
+force transfer. The rehearsal never commands contact. Use the separate
+`dock.ks` procedure above with compatible ports for a physical attempt.
 
 Reports go directly to `0:/logs/archive/_diagnostics/` as
 `rendezvous_<craft>_<UT>.log` and `docktest_<craft>_<UT>.log`. Normal maneuver

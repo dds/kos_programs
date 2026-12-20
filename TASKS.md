@@ -58,6 +58,12 @@ record remaining uncertainty before closing a task.
   The Moho flyby profile now checks actual Lambert geometry for an immediate
   departure. Regression covers both epochs and a poor window. NEXT compare
   `STATS prelaunch flyby` with the XING departure from measured parking.
+- Minmus surface docking test ready for native validation. Follow
+  docs/RENDEZVOUS.md from `minmus_rdv_target` through `cmd/minmusrdv` and
+  `cmd/dock`. Check launch timing, parking plane, MATCH separation and drift,
+  both port states, RCS direction and authority, and both cores after merger.
+  Save both boot logs and `dock_*.log`. Cross-body routing and automatic
+  undocking remain future work.
 - Espoir LKO rehearsal. Launch `kerbin_rdv_target` as Espoir-Kerbin-Target
   first, then `kerbin_rdv_chaser` as Espoir-Kerbin-Chaser. Source tests
   cover window selection and the 100 to 130 km intercept. NEXT check actual

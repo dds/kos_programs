@@ -16,7 +16,7 @@ LOCAL FUNCTION _matchLive {
         AND ves:THRUST >= 0 AND ves:THRUST <= 0.001
         AND ((ves:POSITION-SHIP:POSITION):MAG > 2000 OR (ves:LOADED AND ves:UNPACKED))
         AND rendezvousSafeOrbit(SHIP:ORBIT) AND rendezvousSafeOrbit(ves:ORBIT)
-        AND SHIP:DELTAV:VACUUM >= guard["RESERVE"]
+        AND rendezvousFuel() >= guard["RESERVE"]
         AND TIME:SECONDS < guard["DEADLINE"] AND SHIP:MASS > 0
         AND (ves:POSITION-SHIP:POSITION):MAG > 50
         AND stateGet("burn_pending","false") <> "true"
@@ -116,7 +116,7 @@ GLOBAL FUNCTION matchRendezvous {
         LOCAL burnUt IS ca["time"]-MAX(60,estimatedDv/acc+30).
         IF burnUt < TIME:SECONDS+180 OR ca["distance"] > 5000 { RETURN FALSE. }
         LOCAL dvVec IS rendezvousVelocity(ves,burnUt)-rendezvousVelocity(SHIP,burnUt).
-        IF dvVec:MAG+20 > cap OR SHIP:DELTAV:VACUUM < dvVec:MAG+20+reserve
+        IF dvVec:MAG+20 > cap OR rendezvousFuel() < dvVec:MAG+20+reserve
                 OR STAGE:DELTAV:VACUUM < dvVec:MAG+1 { RETURN FALSE. }
         LOCAL nd IS rendezvousNode(burnUt,dvVec,ves).
         IF nd = 0 { RETURN FALSE. }

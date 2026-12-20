@@ -32,6 +32,12 @@ GLOBAL FUNCTION rendezvousFloor {
     RETURN floor_.
 }
 
+// Surface chasers keep the docking stack intact through both burns.
+GLOBAL FUNCTION rendezvousFuel {
+    IF MISSION_TYPE = "surface_rdv" { RETURN MIN(SHIP:DELTAV:VACUUM,STAGE:DELTAV:VACUUM). }
+    RETURN SHIP:DELTAV:VACUUM.
+}
+
 GLOBAL FUNCTION rendezvousSafeOrbit {
     PARAMETER obt_.
     RETURN obt_:BODY = SHIP:BODY AND NOT obt_:HASNEXTPATCH

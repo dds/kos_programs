@@ -23,7 +23,7 @@ GLOBAL FUNCTION rendezvousAffordable {
     PARAMETER departDv, brakeDv, cap, reserve.
     RETURN departDv >= 0.3 AND departDv < 1e30 AND brakeDv >= 0 AND brakeDv < 1e30
         AND departDv+brakeDv+10 <= cap
-        AND SHIP:DELTAV:VACUUM >= departDv+brakeDv+10+reserve
+        AND rendezvousFuel() >= departDv+brakeDv+10+reserve
         AND STAGE:DELTAV:VACUUM >= departDv+1
         AND SHIP:AVAILABLETHRUST > 0 AND SHIP:MASS > 0.
 }

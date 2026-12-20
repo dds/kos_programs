@@ -11,6 +11,62 @@ GLOBAL PRELAUNCH_PLANE_LEAD IS 0.
 GLOBAL LAUNCH_PLANE_LEAD IS -1.
 GLOBAL LAUNCH_WINDOW_TOLERANCE IS 2.
 
+GLOBAL FUNCTION _vesselNamed {
+    PARAMETER nm.
+    LOCAL vs IS LIST().
+    LIST TARGETS IN vs.
+    LOCAL found IS 0.
+    FOR tv IN vs {
+        IF tv:NAME = nm AND tv <> SHIP {
+            IF found <> 0 { RETURN 0. }
+            SET found TO tv.
+        }
+    }
+    RETURN found.
+}
+
+// Surface-only profiles must never launch from a pad, replay a landing
+// route, or stage through a dock/return stack. Recheck after the long wait.
+GLOBAL FUNCTION surfaceRdvReady {
+    PARAMETER atLiftoff IS FALSE, peerName IS "".
+    IF peerName = "" { SET peerName TO RENDEZVOUS_TARGET. }
+    IF SHIP:STATUS <> "LANDED" OR SHIP:BODY:ATM:EXISTS OR SHIP:BODY:NAME:TOUPPER <> TARGET_
+            OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR WARP <> 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED
+            OR ABORT OR HASNODE OR RCS OR SHIP:VELOCITY:SURFACE:MAG > 0.5 OR SHIP:THRUST > 0.001
+            OR SHIP:CONTROL:MAINTHROTTLE > 0 OR SHIP:CONTROL:PILOTMAINTHROTTLE > 0
+            OR stateGet("burn_pending","false") = "true" OR stateGet("burn_started","false") = "true"
+            OR stateGet("deorbit_burn_started","false") = "true"
+            OR stateGet("hop_route_active",FALSE) OR stateGet("rendezvous_active",FALSE) {
+        mLogError("Surface rendezvous requires settled contact on "+TARGET_+" at 1x, RCS off, no node, hop or interrupted burn.").
+        RETURN FALSE.
+    }
+    LOCAL peer IS _vesselNamed(peerName).
+    IF peer = 0 OR peer:BODY <> SHIP:BODY OR peer:STATUS <> "ORBITING" OR peer:ORBIT:HASNEXTPATCH
+            OR peer:ORBIT:PERIAPSIS < MAX(10000,1.1*PARKING_ALT+1000)
+            OR NOT launchPlaneReachable(SHIP:LATITUDE,peer:ORBIT:INCLINATION) {
+        mLogError("Check target "+peerName+" name, reachable plane and clearance above parking.").
+        RETURN FALSE.
+    }
+    IF atLiftoff {
+        LOCAL inc IS peer:ORBIT:INCLINATION.
+        LOCAL crossingEta IS launchPlaneEta(LAUNCH_INCLINATION >= 0,peer:ORBIT:LAN,inc).
+        LOCAL period_ IS SHIP:BODY:ROTATIONPERIOD.
+        LOCAL delta IS ABS(crossingEta-launchPlaneLead()).
+        IF ABS(ABS(LAUNCH_INCLINATION)-inc) > 0.5
+                OR (inc >= 0.01 AND inc <= 179.99 AND MIN(delta,ABS(period_-delta)) > period_/720) {
+            mLogError("Target plane changed. Replan the rendezvous from PRELAUNCH.").
+            RETURN FALSE.
+        }
+    }
+    LOCAL ports IS SHIP:PARTSTAGGED("docking_port").
+    IF ports:LENGTH <> 1 OR NOT ports[0]:ISTYPE("DockingPort") OR ports[0]:STATE <> "Ready"
+            OR SHIP:RCS:LENGTH = 0 OR SHIP:AVAILABLETHRUST <= SHIP:MASS*SHIP:BODY:MU/(SHIP:BODY:RADIUS+SHIP:ALTITUDE)^2 {
+        mLogError("Need one ready docking_port, RCS hardware and active engines with liftoff TWR > 1.").
+        RETURN FALSE.
+    }
+    RETURN TRUE.
+}
+
 LOCAL FUNCTION _windowNorm360 {
     PARAMETER angle.
     RETURN MOD(MOD(angle, 360) + 360, 360).
@@ -70,6 +126,10 @@ GLOBAL FUNCTION launchPlaneLead {
 GLOBAL FUNCTION launchWaitForLiftoff {
     LOCAL plan IS stateGet("launch_window", 0).
     LOCAL timed IS plan <> 0.
+    IF MISSION_TYPE = "surface_rdv" AND (NOT timed OR plan["kind"] <> "FIXED") {
+        mLogWarn("Missing rendezvous window. Returning to PRELAUNCH.").
+        stateSet("phase","PRELAUNCH"). RETURN FALSE.
+    }
     LOCAL launchUt IS TIME:SECONDS + 8.
     IF timed {
         IF plan["body"] <> SHIP:BODY:NAME {
@@ -139,6 +199,9 @@ GLOBAL FUNCTION launchWaitForLiftoff {
         SET WARP TO 0.
         IF alarmId <> "" { DELETEALARM(alarmId). }
         IF NOT ABORT AND TIME:SECONDS <= launchUt + MAX(0, LAUNCH_WINDOW_TOLERANCE) {
+            IF MISSION_TYPE = "surface_rdv" AND NOT surfaceRdvReady(TRUE) {
+                yieldToPrompt(). RETURN FALSE.
+            }
             RETURN TRUE.
         }
         IF NOT timed { SET launchUt TO TIME:SECONDS + 8. }

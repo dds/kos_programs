@@ -208,7 +208,11 @@ LOCAL FUNCTION _confirmPrelaunchWindow {
     }
 
     PRINT " ".
-    uiPrompt("SPACE wait / N launch east now / H hold / 30s auto-wait").
+    IF MISSION_TYPE = "surface_rdv" {
+        uiPrompt("SPACE wait for target plane / H hold / 30s auto-wait").
+    } ELSE {
+        uiPrompt("SPACE wait / N launch east now / H hold / 30s auto-wait").
+    }
     PRINT "  " + label + " in " + ROUND(waitSeconds, 0) + "s.".
     LOCAL deadline IS TIME:SECONDS + 30.
     LOCAL choice IS "".
@@ -224,7 +228,7 @@ LOCAL FUNCTION _confirmPrelaunchWindow {
         }
         LOCAL statusLine IS "  [" + bar + "] "
             + ("" + remaining):PADLEFT(2)
-            + "s  wait / now?      ".
+            + "s  window choice   ".
         PRINT statusLine AT (0, TERMINAL:HEIGHT - 1).
         IF TERMINAL:INPUT:HASCHAR {
             LOCAL ch IS UNCHAR(TERMINAL:INPUT:GETCHAR()).
@@ -236,6 +240,7 @@ LOCAL FUNCTION _confirmPrelaunchWindow {
                 SET choice TO "WAIT".
             } ELSE IF ch = 78 OR ch = 110 OR ch = 76 OR ch = 108 {
                 SET choice TO "NOW".
+                IF MISSION_TYPE = "surface_rdv" { SET choice TO "HOLD". }
             }
         }
         WAIT 0.2.
@@ -292,20 +297,6 @@ LOCAL FUNCTION _prelaunchWindowGate {
 // estimate), LAUNCH_RDV_LEAD (30 deg ahead of the launch-site
 // direction at insertion), LAUNCH_RDV_MAX_WINDOWS (16 plane
 // crossings ~ 2 Kerbin days).
-
-LOCAL FUNCTION _vesselNamed {
-    PARAMETER nm.
-    LOCAL vs IS LIST().
-    LIST TARGETS IN vs.
-    LOCAL found IS 0.
-    FOR tv IN vs {
-        IF tv:NAME = nm AND tv <> SHIP {
-            IF found <> 0 { RETURN 0. }
-            SET found TO tv.
-        }
-    }
-    RETURN found.
-}
 
 LOCAL FUNCTION _norm180 {
     PARAMETER angle.
@@ -626,7 +617,7 @@ LOCAL FUNCTION _prelaunchRdvTarget {
 LOCAL FUNCTION _prelaunchToVessel {
     PARAMETER rdvName.
     LOCAL ves IS _vesselNamed(rdvName).
-    IF NOT ves:ISTYPE("Vessel") {
+    IF ves = 0 OR NOT ves:ISTYPE("Vessel") {
         mLogError("PRELAUNCH: rendezvous target '" + rdvName
             + "' missing or ambiguous — holding.").
         yieldToPrompt().
@@ -808,6 +799,9 @@ GLOBAL FUNCTION confirmLaunch {
 }
 
 GLOBAL FUNCTION phasePrelaunch {
+    IF MISSION_TYPE = "surface_rdv" AND NOT surfaceRdvReady() {
+        yieldToPrompt(). RETURN.
+    }
     IF NOT confirmLaunch() {
         yieldToPrompt().
         RETURN.
