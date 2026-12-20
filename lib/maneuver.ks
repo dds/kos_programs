@@ -95,6 +95,7 @@ LOCAL FUNCTION _burnWaitAbort {
 }
 
 GLOBAL FUNCTION executeManeuver {
+    PARAMETER parkingTrimLimit IS 0.
     LOCAL resumeRequested IS BURN_RESUME_REQUESTED.
     SET BURN_RESUME_REQUESTED TO FALSE.
     // A throttle lock does not clear the pilot setting it overrides.
@@ -233,6 +234,7 @@ GLOBAL FUNCTION executeManeuver {
         LOCK STEERING TO nd:BURNVECTOR.
         mLog("STATS burn relock checkpoint=T-60 angle="
             + ROUND(VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR), 1)
+            + " remainingDv=" + ROUND(nd:DELTAV:MAG,4)
             + " timeToBurn=" + ROUND(st - TIME:SECONDS, 1)).
 
         LOCAL adl IS st - 5.
@@ -247,6 +249,7 @@ GLOBAL FUNCTION executeManeuver {
         LOCK STEERING TO nd:BURNVECTOR.
         mLog("STATS burn relock checkpoint=T-10 angle="
             + ROUND(VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR), 1)
+            + " remainingDv=" + ROUND(nd:DELTAV:MAG,4)
             + " timeToBurn=" + ROUND(st - TIME:SECONDS, 1)).
 
         UNTIL VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR) < ATOL
@@ -350,6 +353,13 @@ GLOBAL FUNCTION executeManeuver {
     LOCAL prevVel IS SHIP:VELOCITY:ORBIT.
     LOCAL prevGravity IS _gacc().
     LOCAL lastNodeRem IS nd:DELTAV:MAG.
+    // Only an operational SHAPE apsis trim can request this earlier stop.
+    // The planned impulse and the independent hard ceiling never grow.
+    LOCAL ignitionDrift IS lastNodeRem - bdv.
+    LOCAL parkingTrim IS NOT resuming AND NOT fixedBurnVector
+        AND parkingTrimLimit > 0 AND parkingTrimLimit <= 0.25
+        AND bdv <= 1 AND ignitionDrift > BURN_TRIM_ABS_COMPLETE_DV
+        AND ignitionDrift <= MIN(parkingTrimLimit, bdv*0.25).
     LOCAL nodeUnstableLogged IS FALSE.
 
     UNTIL burnDone OR burnAbort <> "" {
@@ -461,6 +471,15 @@ GLOBAL FUNCTION executeManeuver {
                 SET burnDone TO TRUE.
                 BREAK.
             }
+        }
+        // Stop before creeping into the watchdog limit chasing drift from
+        // the coast. Physical cutoff and strict residual checks still follow.
+        IF parkingTrim AND bvOk AND pauseCount = 0
+                AND _burnParkingTrimReached(bdv,ignitionDrift,parkingTrimLimit,
+                    remNow,appliedDv,liveCutoff["impulse"]) {
+            SET throttleCmd TO 0.
+            SET burnCompleteReason TO "planned-parking-trim".
+            BREAK.
         }
         SET prevBV TO curBV.
         SET prevBVTime TO now.
@@ -873,7 +892,7 @@ GLOBAL FUNCTION executeManeuver {
         + " sampledResidual=" + _fs(res,9)
         + " trimTolerance=" + _fs(BURN_TRIM_ABS_COMPLETE_DV,9)
         + " residualLimit=" + _fs(finalResidualLimit,9)
-        + " fixed=" + fixedBurnVector).
+        + " fixed=" + fixedBurnVector + " ignitionDrift=" + _fs(ignitionDrift,6)).
     IF burnAbort <> "" {
         burnThrustRestore().
         stateSet("burn_status", "interrupted").
@@ -924,6 +943,14 @@ GLOBAL FUNCTION executeManeuver {
         + " inc=" + ROUND(SHIP:ORBIT:INCLINATION,2)).
     HUDTEXT("Burn complete", 3, 2, 15, GREEN, FALSE).
     RETURN TRUE.
+}
+
+LOCAL FUNCTION _burnParkingTrimReached {
+    PARAMETER planned, drift, limit, residual, applied, impulse.
+    RETURN impulse >= planned AND impulse <= planned+0.02
+        AND ABS(applied-impulse) <= 0.02
+        AND residual > 0 AND residual <= limit
+        AND ABS(residual-drift) <= 0.02.
 }
 
 // The governor's full-vector trim sample precedes physical cutoff verification.

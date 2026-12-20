@@ -944,6 +944,16 @@ tolerance by at most 0.001 m/s or half the tolerance, whichever is smaller.
 It must stay within 5% of the burn and the configured recovery ceiling.
 All other checks still apply, including on reboot.
 
+Operational SHAPE profiles with an explicit burn tolerance can also stop
+an apsis trim of 1 m/s or less at its original impulse if the node grew
+during the wait. Look for `ignitionDrift` and `planned-parking-trim`.
+The two impulse estimates must agree within 0.02 m/s and the remaining
+node must match the pre-ignition increase within 0.02 m/s. Both the
+increase and the final residual must fit within 25% of the plan and the
+0.25 m/s recovery ceiling. SHAPE only reconciles this stop after verifying
+all requested elements, the fuel reserve, engine limit restoration and
+physical cutoff. An actual impulse watchdog trip still requires review.
+
 The raw `last_burn_report` keeps the original residual failure.
 `last_burn_handoff` separately records acceptance of the achieved orbit.
 A compact recovery intent saved before cleanup lets CAPTURE resume after a

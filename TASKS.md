@@ -7,10 +7,14 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
-- [ ] **Mun C1.3** — Confirm XING replans from parking orbit after the
-  unflown attempt at UT 6495450. Abort was already active during coast.
-  On a test save verify a pre-ignition Abort preserves the node, cancels
-  the burn alarm and leaves the departure unflown.
+- [ ] **Operational parking trim** — C1.3 recovered XING, captured and
+  reached LANDING_REVIEW with 2,886.5 m/s. At UT 6537913.7 the 0.887 m/s
+  trim had grown to 1.101 m/s before ignition. After the watchdog hold
+  and manual retry, SHAPE and LAND_PREP accepted 14.671 × 15.189 km at
+  90.33° without another burn. Check the next comparable trim for
+  `ignitionDrift`, `planned-parking-trim` and `parkingTrim=True`.
+- [ ] **XING** — On a test save verify a pre-ignition Abort preserves the
+  node, cancels the burn alarm and leaves the departure unflown.
 - [ ] **Moho B2** — Check the live encounter at the flyby review, four
   Kerbin days (86,400 s) before SOI entry. Check the actual alarm against
   the current patch. Earlier estimate was UT 8637371. Compare the unchanged

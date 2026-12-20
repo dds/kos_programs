@@ -276,7 +276,110 @@ def check_achieved_shape_axis_trim():
     print('PASS: Minmus Lander3 axis trim at 0.050056509 m/s reconciles only on an achieved SHAPE orbit, including reboot and receipt replay')
 
 
+def check_mun_parking_trim():
+    from check_burn_watchdog import fixture as governor
+    import check_landing_guidance as ks
+    planned=.886823
+    initial=1.1013
+    drift=initial-planned
+    acc=planned/2
+    executor=function_body(BURN,'executeManeuver')
+    init=executor[executor.index('LOCAL ignitionDrift'):executor.index('LOCAL nodeUnstableLogged')]
+    for limit,dv,resume,fixed,delta,allowed in (
+            (.25,planned,False,False,drift,True),(.25,planned,True,False,drift,False),
+            (.25,planned,False,True,drift,False),(0,planned,False,False,drift,False),
+            (.25,planned,False,False,.23,False),(.25,planned,False,False,-.1,False),
+            (.25,planned,False,False,.01,False),(.25,2,False,False,.15,False)):
+        args=dict(resuming=resume,fixedBurnVector=fixed,parkingTrimLimit=limit,bdv=dv,
+                  lastNodeRem=dv+delta,MIN=min,BURN_TRIM_ABS_COMPLETE_DV=.05)
+        ks.run(ks.parse(init),args)
+        assert args['parkingTrim']==allowed,args
+    # Reproduce the elevated residual at ignition with the actual live
+    # throttle lock, one tick of command latency and a constant thrust axis.
+    for early in (False,True):
+        env,control,nd,command=governor(acc=acc,cap=planned+.05)
+        applied=output=0.
+        for tick in range(500):
+            now=tick*.02
+            env['TIME'].SECONDS=control['heartbeat']=now
+            env['SHIP'].THRUST=output*acc
+            applied+=output*acc*.02
+            nd.DELTAV=ks.Vec((initial-applied,0,0))
+            output=command(1)
+            if control['reason']:break
+            if early and harness.invoke(BURN,'_burnParkingTrimReached',env,planned,drift,.25,
+                                        nd.DELTAV.MAG,applied,control['impulse']):break
+        if not early:
+            assert control['reason']=='live-impulse-limit' and abs(nd.DELTAV.MAG-.165228)<.003
+        else:
+            assert not control['reason'] and planned<=applied<planned+.005
+            assert abs(nd.DELTAV.MAG-drift)<.005
+    for residual,applied,impulse in ((drift,.8,.89),(.3,.89,.89),(drift,.88,.88),(drift,.91,.91)):
+        assert not harness.invoke(BURN,'_burnParkingTrimReached',env,planned,drift,.25,residual,applied,impulse)
+
+    # Only the planner's small, operational apsis corrections opt in.
+    from check_shape_precision import phase_fixture, execute
+    from check_shape_minimum import Lex
+    for label,operational,dv,expected in (('set-pe',1,planned,(.25,)),('set-ap',1,planned,(.25,)),
+                                          ('plane',1,planned,()),('set-ap',0,planned,()),('set-pe',1,2,())):
+        env,_,_,_=phase_fixture()
+        calls=[]
+        def plan(_):
+            env.update(HASNODE=True,NEXTNODE=NS(ETA=1208,DELTAV=NS(MAG=dv)))
+            return Lex(node=env['NEXTNODE'],label=label)
+        env.update(SHAPE_OPERATIONAL_TOLERANCE=operational,SHAPE_BURN_TOLERANCE=.05,
+                   ORBIT_RESIDUAL_RECOVERY_DV=.25,shapeNextBurn=plan,
+                   shapeErrors=lambda _:Lex(PE=0),shapeConverged=lambda _:bool(calls),
+                   _shapeReserveBurn=lambda _:True,executeManeuver=lambda *args:calls.append(args) or True)
+        execute('_runShapePhase',env)
+        assert calls==[expected],(label,operational,dv,calls)
+
+    for fault in ('none','watchdog','stale','plane','altitude','reserve','foreign','unrestored',
+                  'strict','shutdown','excess','disabled','abort','mismatch','thrust'):
+        env,ship,state,node,events,_=lander()
+        mission=Text('mun_lander_return')
+        env.update(profile(mission))
+        ship.BODY.NAME=Text('Mun');ship.BODY.RADIUS=200000;ship.BODY.SOIRADIUS=2429559
+        ship.PERIAPSIS=14671;ship.APOAPSIS=15189;ship.ORBIT.INCLINATION=90.33
+        ship.DELTAV.VACUUM=2886.54
+        node.DELTAV.MAG=.214
+        state.update(mission_id=mission,burn_mission_id=mission,burn_body=ship.BODY.NAME,
+            burn_dv=planned,burn_abort_residual=.214,shape_budget_spent=planned,
+            last_burn_report=Text('STATS last-burn phase=SHAPE body=Mun ut=6007638.62 '
+                'plannedDv=0.886823 thrustDv=0.8873 impulseCap=0.937 residual=0.214 '
+                'residualLimit=0.05 reason=planned-parking-trim cutoffFault=residual-outside-tolerance '
+                'shutdownAttempted=False thrustStopped=True'))
+        if fault in ('watchdog','stale'):
+            reason='live-impulse-limit' if fault=='watchdog' else 'live-command-stale'
+            state['burn_abort_reason']=Text(reason)
+            state['last_burn_report']=Text(state['last_burn_report'].replace('planned-parking-trim',reason)
+                                           .replace('residual-outside-tolerance',reason))
+        if fault=='plane':ship.ORBIT.INCLINATION=90.6
+        if fault=='altitude':ship.PERIAPSIS=13999
+        if fault=='reserve':ship.DELTAV.VACUUM=1899
+        if fault=='foreign':node.TIME+=2
+        if fault=='unrestored':state['engine_thrust_restore']=Items([1])
+        if fault=='strict':env['SHAPE_OPERATIONAL_TOLERANCE']=0
+        if fault=='shutdown':state['last_burn_report']=Text(state['last_burn_report'].replace('Attempted=False','Attempted=True'))
+        if fault=='excess':node.DELTAV.MAG=.23
+        if fault=='disabled':env['ORBIT_RESIDUAL_RECOVERY_DV']=0
+        if fault=='abort':env['ABORT']=True
+        if fault=='mismatch':state['burn_abort_residual']=.23
+        if fault=='thrust':ship.THRUST=.1
+        before=state.copy()
+        if fault=='none':
+            env['_runShapePhase'](Text('SHAPE'),Text('SHAPE_'))
+            assert events[-1]=='advance' and events.count('remove')==1 and not env['HASNODE']
+            assert state['orbit_burn_recovery']['PARKING_TRIM']
+            assert state['last_burn_report']==before['last_burn_report'] and state['shape_budget_spent']==planned
+        else:
+            assert not env['_shapeRecoverResidual'](Text('SHAPE')),fault
+            assert env['HASNODE'] and before==state and not events,fault
+    print('PASS: C1.3 coast drift reproduces the impulse trip, an earlier planned trim reconciles only in a verified operational parking orbit')
+
+
 if __name__=='__main__':
+    check_mun_parking_trim()
     check_reported_capture_reboot_and_immediate_handoff()
     check_guard_matrix()
     check_cleanup_crash_receipt_and_context()

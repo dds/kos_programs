@@ -1334,7 +1334,9 @@ LOCAL FUNCTION _shapeRecoverResidual {
             SET achievedTrim TO MIN(BURN_TRIM_ABS_COMPLETE_DV, MAX(0.001, SHAPE_BURN_TOLERANCE)).
         }
     }
-    RETURN orbitBurnRecover(phaseLabel,_peFloor(),-1,achievedTrim).
+    LOCAL parkingTrim IS achievedTrim > 0 AND SHAPE_OPERATIONAL_TOLERANCE > 0
+        AND stateGet("engine_thrust_restore",LIST()):LENGTH = 0.
+    RETURN orbitBurnRecover(phaseLabel,_peFloor(),-1,achievedTrim,parkingTrim).
 }
 
 LOCAL FUNCTION _shapeInterruptedHold {
@@ -1419,7 +1421,14 @@ LOCAL FUNCTION _runShapePhase {
                 SET BURN_TRIM_ABS_COMPLETE_DV TO MIN(savedAbsTol, MAX(0.001, SHAPE_BURN_TOLERANCE)).
                 SET BURN_TRIM_COMPLETE_MAX_DV TO MIN(savedMaxTol, BURN_TRIM_ABS_COMPLETE_DV).
             }
-            SET success TO executeManeuver().
+            IF phaseLabel = "SHAPE" AND SHAPE_BURN_TOLERANCE > 0 AND SHAPE_BURN_TOLERANCE <= 0.05
+                    AND SHAPE_OPERATIONAL_TOLERANCE > 0
+                    AND (planned["label"] = "set-pe" OR planned["label"] = "set-ap")
+                    AND NEXTNODE:DELTAV:MAG <= 1 {
+                SET success TO executeManeuver(ORBIT_RESIDUAL_RECOVERY_DV).
+            } ELSE {
+                SET success TO executeManeuver().
+            }
             SET BURN_TRIM_ABS_COMPLETE_DV TO savedAbsTol.
             SET BURN_TRIM_COMPLETE_MAX_DV TO savedMaxTol.
             IF NOT success { SET success TO _shapeRecoverResidual(phaseLabel). }

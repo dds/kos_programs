@@ -39,6 +39,7 @@ GLOBAL FUNCTION orbitBurnRecover {
     PARAMETER floorAlt.
     PARAMETER ceilingAlt.
     PARAMETER achievedTrim IS 0.
+    PARAMETER parkingTrim IS FALSE.
     IF NOT _orbitRecoverySafe(phaseLabel,floorAlt,ceilingAlt)
             OR NOT (ORBIT_RESIDUAL_RECOVERY_DV > 0 AND ORBIT_RESIDUAL_RECOVERY_DV <= 0.25) { RETURN FALSE. }
     LOCAL receipt IS stateGet("orbit_burn_recovery",LEXICON()).
@@ -50,6 +51,7 @@ GLOBAL FUNCTION orbitBurnRecover {
             AND receipt["LAUNCH"] = stateGetNum("launch_time",0) AND receipt["BODY"] = SHIP:BODY:NAME.
     }
     IF receipt:LENGTH > 0 AND NOT replay { RETURN FALSE. }
+    IF replay AND receipt:HASKEY("PARKING_TRIM") AND NOT parkingTrim { RETURN FALSE. }
     IF replay AND receipt:HASKEY("ACHIEVED_TRIM") AND NOT (phaseLabel = "SHAPE"
             AND achievedTrim > 0 AND achievedTrim = receipt["ACHIEVED_TRIM"]) { RETURN FALSE. }
     IF NOT replay {
@@ -73,6 +75,14 @@ GLOBAL FUNCTION orbitBurnRecover {
             SET recoveryLimit TO MIN(ORBIT_RESIDUAL_RECOVERY_DV,
                 MIN(planned*0.05,achievedTrim+MIN(0.001,achievedTrim*0.5))).
         }
+        // This is an intentional early stop, never a watchdog trip. The
+        // executor verified the two impulse estimates and the coast drift.
+        LOCAL achievedParking IS parkingTrim AND phaseLabel = "SHAPE"
+            AND achievedTrim > 0 AND achievedTrim <= 0.05 AND planned <= 1
+            AND report:CONTAINS("residualLimit="+ROUND(achievedTrim,9)+" reason=planned-parking-trim ").
+        IF achievedParking {
+            SET recoveryLimit TO MIN(ORBIT_RESIDUAL_RECOVERY_DV,planned*0.25).
+        }
         IF NOT (planned > 0 AND planned < 1e30 AND ORBIT_RESIDUAL_RECOVERY_DV > 0
                     AND ORBIT_RESIDUAL_RECOVERY_DV <= 0.25
                     AND residual >= 0 AND residual <= recoveryLimit
@@ -84,14 +94,15 @@ GLOBAL FUNCTION orbitBurnRecover {
                     AND report:CONTAINS("body="+SHIP:BODY:NAME+" ")
                     AND report:CONTAINS("cutoffFault=residual-outside-tolerance ")
                     AND report:CONTAINS("shutdownAttempted=False thrustStopped=True")
-                    AND (report:CONTAINS("reason=live-node-trim ")
+                    AND (achievedParking OR report:CONTAINS("reason=live-node-trim ")
                         OR report:CONTAINS("reason=live-thrust-axis-trim ")
                         OR report:CONTAINS("reason=live-vector-passed-target "))) { RETURN FALSE. }
         SET receipt TO LEXICON("PHASE",phaseLabel,"MISSION",stateGet("mission_id",""),
             "LAUNCH",stateGetNum("launch_time",0),"BODY",SHIP:BODY:NAME,
             "NODE_UT",stateGetNum("burn_node_time",-1),"RESIDUAL",residual,
             "LIMIT",recoveryLimit).
-        IF achievedAxis { receipt:ADD("ACHIEVED_TRIM",achievedTrim). }
+        IF achievedAxis OR achievedParking { receipt:ADD("ACHIEVED_TRIM",achievedTrim). }
+        IF achievedParking { receipt:ADD("PARKING_TRIM",TRUE). }
     }
     // A manual deletion of the old tail is fine. An unrelated/future node
     // is not ours to discard. Recheck the live residual as well as the log.
@@ -108,7 +119,8 @@ GLOBAL FUNCTION orbitBurnRecover {
     }
     mLogSummary("STATS orbit-burn recovery phase="+phaseLabel+" residual="+receipt["RESIDUAL"]
         +" replay="+replay+" Pe="+SHIP:PERIAPSIS+" Ap="+SHIP:APOAPSIS
-        +" limit="+receipt["LIMIT"]+" achievedAxis="+receipt:HASKEY("ACHIEVED_TRIM")
+        +" limit="+receipt["LIMIT"]+" parkingTrim="+receipt:HASKEY("PARKING_TRIM")
+        +" achievedAxis="+(receipt:HASKEY("ACHIEVED_TRIM") AND NOT receipt:HASKEY("PARKING_TRIM"))
         +" finalGoalDeferred="+(NOT receipt:HASKEY("ACHIEVED_TRIM"))).
     RETURN TRUE.
 }
