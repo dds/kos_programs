@@ -129,6 +129,10 @@ def _vessel_summary(node):
     for child in node['children']:
         if child['kind'] == 'ORBIT':
             result['orbit'] = child['values']
+        if child['kind'] == 'ACTIONGROUPS':
+            for key, value in child['values'].items():
+                if key.lower() == 'abort':
+                    result['abort_group'] = value[:80]
         if child['kind'] != 'PART':
             continue
         part = child['values']

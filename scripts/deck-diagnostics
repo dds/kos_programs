@@ -67,6 +67,8 @@ def summary(report, directory):
     for snapshot in report.get('vessels', []):
         print('Saved vessel: ' + snapshot['name'] + '  UT=' + snapshot.get('ut', '?')
             + '  save=' + snapshot['save'])
+        if 'abort_group' in snapshot:
+            print('  Saved Abort action group = ' + snapshot['abort_group'])
         for part in snapshot['parts']:
             if any(m.get('name') in ('ModuleDecouple', 'ModuleAnchoredDecoupler')
                    and m.get('isDecoupled') == 'False' for m in part['modules']):

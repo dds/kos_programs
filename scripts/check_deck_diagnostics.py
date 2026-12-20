@@ -120,6 +120,10 @@ name = {name}
 pid = vessel-id
 sit = ORBITING
 stg = 1
+ACTIONGROUPS
+{{
+Abort = True, 6495450
+}}
 ORBIT
 {{
 SMA = 75142
@@ -213,6 +217,7 @@ def check_saved_vessel_capture():
         assert path.read_bytes()==before and len(report['vessels'])==1
         vessel=report['vessels'][0]
         assert vessel['ut']=='5826741' and vessel['orbit']==dict(SMA='75142',INC='90.25')
+        assert vessel['abort_group']=='True, 6495450'
         assert vessel['parts'][1]['tags']==[dict(nameTag='lander_decoupler')]
         assert vessel['parts'][0]['science']==['mysteryGoo@MunInSpaceLow']
         assert vessel['cores'][0]['state']==dict(vehicle='Espoir',mission_id='minmus_lander',phase='LAND_DEORBIT',

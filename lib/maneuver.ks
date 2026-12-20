@@ -74,6 +74,26 @@ LOCAL FUNCTION _burnCoastSolar {
     RETURN aimed.
 }
 
+// The Abort action group can latch during a long coast. It does not
+// identify who set it. Keep any prior flown markers on explicit resumes.
+LOCAL FUNCTION _burnWaitAbort {
+    PARAMETER alarmId, checkpoint.
+    SET WARP TO 0.
+    UNLOCK STEERING.
+    LOCAL stopped IS thrustCutoffOk().
+    LOCAL restored IS burnThrustRestore().
+    IF alarmId <> "" { DELETEALARM(alarmId). }
+    mLogWarn("STATS burn hold reason=abort-action-group checkpoint="+checkpoint
+        +" previousStarted="+stateGet("burn_started","false")+" stopped="+stopped+" limitsRestored="+restored).
+    PRINT "Abort action group active before ignition. Node retained.".
+    IF stopped AND restored AND stateGet("phase","") = "XING" AND NOT maneuverDepartureFlown() {
+        PRINT "For a new unflown Kerbin transfer, verify no thrust and delete the old departure node.".
+        PRINT "SET ABORT TO FALSE. Then RUNPATH("+CHAR(34)+"0:/cmd/transferretry.ks"+CHAR(34)+"). Then REBOOT.".
+    }
+    yieldToPrompt().
+    RETURN FALSE.
+}
+
 GLOBAL FUNCTION executeManeuver {
     LOCAL resumeRequested IS BURN_RESUME_REQUESTED.
     SET BURN_RESUME_REQUESTED TO FALSE.
@@ -96,7 +116,7 @@ GLOBAL FUNCTION executeManeuver {
     LOCAL ntm IS nd:TIME.
     LOCAL bdv  IS nd:DELTAV:MAG.
     LOCAL resuming IS maneuverBurnInterrupted().
-    IF ABORT { RETURN FALSE. }
+    IF ABORT { RETURN _burnWaitAbort("","setup"). }
     IF resuming {
         IF NOT resumeRequested {
             mLogError("Interrupted burn retained; use cmd/resumeburn.ks after inspecting the remaining node.").
@@ -127,6 +147,7 @@ GLOBAL FUNCTION executeManeuver {
         _mpb(nd, bdv, st).
     }
 
+    IF ABORT { RETURN _burnWaitAbort("","limits"). }
     IF NOT resuming AND st < TIME:SECONDS {
         mLogWarn("Burn window already passed by " + ROUND(TIME:SECONDS - st, 0) + "s — removing node.").
         HUDTEXT("Burn window missed — replanning", 5, 2, 15, YELLOW, FALSE).
@@ -162,7 +183,7 @@ GLOBAL FUNCTION executeManeuver {
         LOCAL resumeDeadline IS TIME:SECONDS + BURN_ALIGN_REACQUIRE_TIMEOUT.
         WAIT UNTIL VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR) < ATOL
             OR TIME:SECONDS >= resumeDeadline OR ABORT.
-        IF ABORT { RETURN FALSE. }
+        IF ABORT { RETURN _burnWaitAbort(aid,"resume"). }
     } ELSE {
         SET aid TO maneuverEnsureBurnAlarm(st, bdv, "Burn").
 
@@ -184,14 +205,16 @@ GLOBAL FUNCTION executeManeuver {
             // re-locks below reacquire the burn vector before ignition.
             // XING, SHAPE and ESCAPE bring solar. Other bands may shed it.
             _burnCoastSolar(rt).
+            IF ABORT { RETURN _burnWaitAbort(aid,"solar"). }
             mLog("Long coast wait (" + ROUND(rt - TIME:SECONDS, 0) + "s).").
             HUDTEXT("Coasting. Burn in " + ROUND(st - TIME:SECONDS, 0) + "s", 5, 2, 13, CYAN, FALSE).
             coastAutoWarp(rt, "Burn coast", aid).
             LOCAL sr IS -1.
-            UNTIL TIME:SECONDS >= rt {
+            UNTIL TIME:SECONDS >= rt OR ABORT {
                 SET sr TO trySolarHoldTick(sr,rt).
                 WAIT MIN(10, MAX(0.5, rt - TIME:SECONDS)).
             }
+            IF ABORT { RETURN _burnWaitAbort(aid,"coast"). }
             SET WARP TO 0.
             SET SAS TO FALSE.
             WAIT 0.1.
@@ -204,7 +227,8 @@ GLOBAL FUNCTION executeManeuver {
         IF TIME:SECONDS < apt {
             coastAutoWarp(apt, "Burn approach", aid).
         }
-        WAIT UNTIL TIME:SECONDS >= apt.
+        WAIT UNTIL TIME:SECONDS >= apt OR ABORT.
+        IF ABORT { RETURN _burnWaitAbort(aid,"approach"). }
         mLog("Burn in T-60").
         LOCK STEERING TO nd:BURNVECTOR.
         mLog("STATS burn relock checkpoint=T-60 angle="
@@ -214,18 +238,19 @@ GLOBAL FUNCTION executeManeuver {
         LOCAL adl IS st - 5.
         LOCAL t10 IS st - 10.
         UNTIL VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR) < ATOL
-                OR TIME:SECONDS >= t10 {
+                OR TIME:SECONDS >= t10 OR ABORT {
             LOCK STEERING TO nd:BURNVECTOR.
             WAIT 0.1.
         }
-        IF TIME:SECONDS < t10 { WAIT UNTIL TIME:SECONDS >= t10. }
+        WAIT UNTIL TIME:SECONDS >= t10 OR ABORT.
+        IF ABORT { RETURN _burnWaitAbort(aid,"alignment"). }
         LOCK STEERING TO nd:BURNVECTOR.
         mLog("STATS burn relock checkpoint=T-10 angle="
             + ROUND(VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR), 1)
             + " timeToBurn=" + ROUND(st - TIME:SECONDS, 1)).
 
         UNTIL VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR) < ATOL
-                OR TIME:SECONDS >= adl {
+                OR TIME:SECONDS >= adl OR ABORT {
             LOCK STEERING TO nd:BURNVECTOR.
             WAIT 0.1.
         }
@@ -240,11 +265,13 @@ GLOBAL FUNCTION executeManeuver {
             mLog("Aligned. Waiting for burn window...").
         }
 
-        WAIT UNTIL TIME:SECONDS >= adl.
+        WAIT UNTIL TIME:SECONDS >= adl OR ABORT.
+        IF ABORT { RETURN _burnWaitAbort(aid,"countdown"). }
         HUDTEXT("Burn in T-4", 3, 2, 15, WHITE, FALSE).
         countdown(4).
 
-        WAIT UNTIL TIME:SECONDS >= st.
+        WAIT UNTIL TIME:SECONDS >= st OR ABORT.
+        IF ABORT { RETURN _burnWaitAbort(aid,"ignition"). }
         LOCK STEERING TO nd:BURNVECTOR.
         mLog("STATS burn relock checkpoint=T-0 angle="
             + ROUND(VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR), 1)
@@ -265,6 +292,7 @@ GLOBAL FUNCTION executeManeuver {
         SET SAS TO FALSE.
         RETURN FALSE.
     }
+    IF ABORT { RETURN _burnWaitAbort(aid,"precommit"). }
     mLog("Burn start. dV=" + ROUND(bdv,3) + " m/s remaining=" + ROUND(nd:DELTAV:MAG,4)).
     stateSet("burn_status", "burning").
     // Persist before ignition so a reboot cannot turn a partially flown
@@ -328,7 +356,7 @@ GLOBAL FUNCTION executeManeuver {
         IF ABORT {
             SET throttleCmd TO 0.0.
             SET burnAbort TO "operator-abort".
-            SET burnAbortDetail TO "Operator aborted the maneuver.".
+            SET burnAbortDetail TO "Abort action group active during maneuver.".
             BREAK.
         }
         LOCAL now IS TIME:SECONDS.

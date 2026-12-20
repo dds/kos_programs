@@ -171,7 +171,45 @@ def check_real_saved_node_phase():
     print('PASS: real XING saved-node phase polishes before exactly one executor call and preserves normal phase handoff; no full departure replanning or tolerance widening')
 
 
+def check_preignition_abort():
+    source=(ROOT/'lib/maneuver.ks').read_text()
+    body=function_body(source,'executeManeuver')
+    for checkpoint in ('apt','t10','adl','st'):
+        assert f'WAIT UNTIL TIME:SECONDS >= {checkpoint} OR ABORT.' in body
+    guard=body.index('IF ABORT { RETURN _burnWaitAbort(aid,"precommit")')
+    assert guard < body.index('stateSet("burn_started"') < body.index('stateSet("burn_departure_time"')
+    source=re.sub(r'PRINT (.*)\.$',r'notice(\1).',source,flags=re.M)
+    for case in ('existing','planned','resuming'):
+        env,nd,target,saved,events=fixture(lambda _:15000)
+        if case=='planned':
+            saved.pop('burn_pending')
+            env.update(HASNODE=False,CAPTURE_LAN=-1,CAPTURE_AOP=-1,
+                       planTransfer=lambda *_:NS(ISTYPE=lambda _:True),
+                       _postBurnTransferHandoffOk=lambda *_:False)
+        if case=='resuming':
+            saved['burn_started']=Text('true')
+            env.update(maneuverDepartureFlown=lambda:True,BURN_RESUME_REQUESTED=True,
+                       _postBurnTransferHandoffOk=lambda *_:False)
+        before=saved.copy()
+        messages=[]
+        def abort():
+            env.update(HASNODE=True,ABORT=True,WARP=2)
+            return harness.invoke(source.replace('UNLOCK STEERING.','fixture_unlock().'),
+                                  '_burnWaitAbort',env,Text('alarm'),Text('approach'))
+        env.update(executeManeuver=abort,CHAR=chr,notice=messages.append,mLogWarn=messages.append,
+                   fixture_unlock=lambda:events.append('unlock'),
+                   thrustCutoffOk=lambda:events.append('stop') or True,
+                   burnThrustRestore=lambda:events.append('restore') or True,
+                   DELETEALARM=events.append,yieldToPrompt=lambda:env.update(phaseShouldYield=True))
+        harness.invoke(CONTROL,'phaseTransfer',env)
+        assert saved==before and env['HASNODE'] and env['ABORT'] and env['phaseShouldYield']
+        assert env['WARP']==0 and events==['unlock','stop','restore','alarm'],events
+        assert any('transferretry' in line for line in messages)==(case!='resuming'),messages
+    print('PASS: Abort before ignition stops XING, preserves the node and prior flight state and cancels its alarm')
+
+
 if __name__=='__main__':
+    check_preignition_abort()
     check_reported_boundary_drift()
     check_failed_probe_restores_and_guards()
     check_moho_saved_departure()

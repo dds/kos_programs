@@ -261,6 +261,7 @@ GLOBAL FUNCTION phaseTransfer {
     orbitSummary().
     LOCAL success IS FALSE.
     LOCAL retries IS 0.
+    IF ABORT { mLogError("XING held. Abort action group active."). yieldToPrompt(). RETURN. }
 
     IF (NOT HASNODE OR maneuverDepartureFlown())
             AND _postBurnTransferHandoffOk(target, "phase-entry") {
@@ -301,6 +302,7 @@ GLOBAL FUNCTION phaseTransfer {
             _advanceTransfer(target).
             RETURN.
         }
+        IF ABORT OR phaseShouldYield { yieldToPrompt(). RETURN. }
         IF _postBurnTransferHandoffOk(target, "existing-node-failed") {
             orbitSummary().
             _advanceTransfer(target).
@@ -323,11 +325,13 @@ GLOBAL FUNCTION phaseTransfer {
     }
 
     UNTIL success {
+        IF ABORT { yieldToPrompt(). RETURN. }
         LOCAL xLan IS -1.
         LOCAL xAoP IS -1.
         SET xLan TO CAPTURE_LAN.
         SET xAoP TO CAPTURE_AOP.
         LOCAL transferNode IS planTransfer(target, CAPTURE_PE, xLan, xAoP).
+        IF ABORT OR phaseShouldYield { yieldToPrompt(). RETURN. }
         IF transferNode = 0 OR NOT transferNode:ISTYPE("Node") {
             SET retries TO retries + 1.
             mLogError("Transfer planning failed; yielding for manual control.").
@@ -341,6 +345,7 @@ GLOBAL FUNCTION phaseTransfer {
             mLog("Transfer planned.").
             SET success TO executeManeuver().
             IF NOT success {
+                IF ABORT OR phaseShouldYield { yieldToPrompt(). RETURN. }
                 IF _postBurnTransferHandoffOk(target, "planned-node-failed") {
                     orbitSummary().
                     _advanceTransfer(target).
