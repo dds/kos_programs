@@ -1933,10 +1933,15 @@ discardable propulsion and science section to the decoupler's far side.
 The Minmus return protects stage 1 and targets **44 km**. SAMPLE_ENTRY
 verifies the stored science and a 43.5–44.5 km periapsis. About five
 minutes before atmospheric entry it checks whether the active engine can
-lower apoapsis while keeping Pe in the corridor. It retains at least 10 m/s
-of planned reserve and commands cutoff by **80 km ASL**. The burn is optional.
-Keep this craft active at 1× through entry.
+lower apoapsis while keeping Pe in the corridor. It stows deployable hardware
+before ignition and retains at least 10 m/s of planned reserve. As it nears
+the atmosphere the stack turns toward surface retrograde and tapers thrust
+to protect Pe. Braking can continue below 70 km while alignment, pressure,
+fuel and trajectory allow. Keep this craft active at 1× through entry.
 
+Cutoff depends on descent speed and the angle left to turn. The controller
+budgets 3°/s for steering and six seconds for cutoff and handoff, with a
+minimum of 500 m above the release point. The burn is optional.
 The stack tracks surface retrograde and tries to separate at **58 km ASL**
 on descent at any airspeed, even if the assist was skipped. Separation
 requires verified throttle cutoff, alignment within 5°, safe pressure,
@@ -1952,7 +1957,7 @@ interrupted burn, Abort clear and 1×. Run during the Minmus escape coast
 or inbound at Kerbin outside the atmosphere with at least 900 s to Pe.
 Use **one** command, then `REBOOT.` after the armed message.
 
-- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry with vacuum assist and 58 km release.
+- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry with braking assistance and 58 km release.
 - `RUNPATH("0:/cmd/capsulereturn.ks","brake").` selects experimental vacuum
   braking. MCC first raises Pe to 100 km. A retrograde burn there targets
   550 km Ap. A second burn at Ap lowers Pe to 44 km, with separation

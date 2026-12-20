@@ -66,8 +66,8 @@ original investigations, completed changes and superseded plans. Use the
 - [ ] Verify stable touchdown after warp, science box retention through
   release, no transmission of protected records and explicit rendezvous
   target selection. Check solar cache reuse after four panels become two.
-- [ ] Fly a shielded Minmus return to 44 km Pe. Check vacuum assist impulse,
-  cutoff by 80 km, retrograde tracking, 58 km release and capsule survival
+- [ ] Fly a shielded Minmus return to 44 km Pe. Check assist impulse,
+  retrograde transition, cutoff margin, 58 km release and capsule survival
   against the `ENTRY` records in KSP.log. Verify an older C1 route with
   `cmd/capsulereturn.ks` before entry.
 - [ ] Check shielded Mun 44 km entry with separation at 56 km above 2,700 m/s

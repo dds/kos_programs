@@ -15,6 +15,15 @@ GLOBAL FUNCTION aeroApOrbit {
     RETURN LEXICON("PE",h2/(mu*(1+ecc)),"AP",apo,"E",energy,"ECC",ecc,"H2",h2).
 }
 
+LOCAL FUNCTION _aeroPeGradient {
+    PARAMETER pos.
+    PARAMETER vel.
+    PARAMETER mu.
+    PARAMETER info.
+    LOCAL rp IS info["PE"].
+    RETURN rp^3/(mu*rp-info["H2"])*(vel-(pos:MAG/rp)^2*VXCL(pos,vel)).
+}
+
 // Project the energy-reducing direction onto the constant-periapsis plane.
 // A small gradient component corrects Pe drift toward the entry target.
 GLOBAL FUNCTION aeroApDirection {
@@ -24,15 +33,10 @@ GLOBAL FUNCTION aeroApDirection {
     PARAMETER targetRadius.
     PARAMETER acceleration.
     LOCAL orbitInfo IS aeroApOrbit(pos,vel,mu).
-    LOCAL radiusMag IS pos:MAG.
-    LOCAL radial IS pos/radiusMag.
-    LOCAL vr IS VDOT(vel,radial).
-    LOCAL transverse IS vel-vr*radial.
+    LOCAL transverse IS VXCL(pos,vel).
     LOCAL rp IS orbitInfo["PE"].
-    LOCAL denominator IS mu*rp-orbitInfo["H2"].
-    IF ABS(denominator) < 1 OR transverse:MAG < 1 { RETURN -vel:NORMALIZED. }
-    LOCAL gradient IS rp^3/denominator
-        * (vr*radial+(1-radiusMag^2/rp^2)*transverse).
+    IF ABS(mu*rp-orbitInfo["H2"]) < 1 OR transverse:MAG < 1 { RETURN -vel:NORMALIZED. }
+    LOCAL gradient IS _aeroPeGradient(pos,vel,mu,orbitInfo).
     IF gradient:MAG < 0.05 { RETURN -transverse:NORMALIZED. }
     LOCAL normal IS gradient:NORMALIZED.
     LOCAL along IS -vel+normal*VDOT(vel,normal).
@@ -44,6 +48,48 @@ GLOBAL FUNCTION aeroApDirection {
     LOCAL correction IS MAX(-0.25,MIN(0.25,
         peError/(30*MAX(0.01,acceleration)*gradient:MAG))).
     RETURN along:NORMALIZED*SQRT(1-correction^2)+normal*correction.
+}
+
+// Reserve time for steering, physical cutoff verification and release.
+// Estimate the last turn at 3 deg/s, with six seconds for handoff.
+// Use at least 500 m of clearance even at low vertical speed.
+GLOBAL FUNCTION aeroCapsuleClearance {
+    PARAMETER down.
+    PARAMETER angle.
+    LOCAL secondsLeft IS 6+angle/3.
+    RETURN MAX(500,MAX(0,down)*secondsLeft+5*secondsLeft^2).
+}
+
+// Return a thrust vector whose magnitude is the permitted throttle.
+// Follow the Pe-preserving direction until the final turn to retrograde.
+// The live controller uses surface velocity. The planar forecast uses
+// orbital velocity with a conservative margin for body rotation.
+GLOBAL FUNCTION aeroCapsuleThrust {
+    PARAMETER pos.
+    PARAMETER vel.
+    PARAMETER mu.
+    PARAMETER direction.
+    PARAMETER retro.
+    PARAMETER interfaceRadius.
+    PARAMETER lowRadius.
+    PARAMETER acceleration.
+    IF direction:MAG < 0.5 { RETURN V(0,0,0). }
+    LOCAL down IS MAX(1,-VDOT(pos,vel)/pos:MAG).
+    LOCAL turn IS VANG(direction,retro).
+    LOCAL lead IS (pos:MAG-interfaceRadius)/down.
+    IF lead >= 2+turn/3 { RETURN direction. }
+    LOCAL blend IS MAX(0,(lead-2)*3/MAX(0.01,turn)).
+    LOCAL aim IS (direction*blend+retro*(1-blend)):NORMALIZED.
+    // Limit the rate at which turning consumes the remaining Pe margin.
+    // Use the same osculating Pe derivative as aeroApDirection.
+    LOCAL info IS aeroApOrbit(pos,vel,mu).
+    LOCAL rp IS info["PE"].
+    LOCAL denom IS mu*rp-info["H2"].
+    IF ABS(denom) < 1 { RETURN V(0,0,0). }
+    LOCAL gradient IS _aeroPeGradient(pos,vel,mu,info).
+    LOCAL loss IS -VDOT(gradient,aim)*acceleration.
+    IF loss <= 0 { RETURN aim. }
+    RETURN aim*MAX(0,MIN(1,(rp-lowRadius-120)/(5*loss))).
 }
 
 // Positive time from Pe to an outbound radius; inbound is its negative.
@@ -88,42 +134,71 @@ GLOBAL FUNCTION aeroApPredict {
         SET elapsed TO elapsed+dt.
     }
     LOCAL burnTime IS 0.
-    LOCAL applied IS 0.
+    // Only full-throttle-equivalent seconds consume mass during taper.
+    LOCAL fullSeconds IS 0.
+    LOCAL capsule IS ctx["RELEASE_RADIUS"] > 0.
     LOCAL duration IS ctx["VE"]/ctx["ACC"]*(1-CONSTANT:E^(-ctx["BUDGET"]/ctx["VE"])).
     LOCAL info IS aeroApOrbit(pos,vel,ctx["MU"]).
     LOCAL reason IS "available-fuel".
-    UNTIL burnTime >= duration OR ABORT {
-        SET info TO aeroApOrbit(pos,vel,ctx["MU"]).
-        IF pos:MAG <= ctx["STOP_RADIUS"] { SET reason TO "capsule-cutoff". BREAK. }
+    UNTIL fullSeconds >= duration OR ABORT {
+        IF capsule AND burnTime >= 600 { SET reason TO "prediction-time-limit". BREAK. }
         IF info["PE"] < ctx["LOW"]+100 OR info["PE"] > ctx["HIGH"]-100 {
             SET reason TO "periapsis-corridor". BREAK.
         }
         IF info["AP"] <= ctx["TARGET_AP"] { SET reason TO "apoapsis-target". BREAK. }
-        LOCAL acc IS ctx["ACC"]/(1-ctx["ACC"]*burnTime/ctx["VE"]).
+        LOCAL acc IS ctx["ACC"]/(1-ctx["ACC"]*fullSeconds/ctx["VE"]).
         LOCAL direction IS aeroApDirection(pos,vel,ctx["MU"],ctx["TARGET_PE"],acc).
         IF direction:MAG < 0.5 OR VDOT(direction,vel) >= -0.01*vel:MAG {
             SET reason TO "no-useful-direction". BREAK.
+        }
+        LOCAL fraction IS 1.
+        IF capsule {
+            LOCAL request IS aeroCapsuleThrust(pos,vel,ctx["MU"],direction,-vel:NORMALIZED,
+                ctx["ATMO"],ctx["LOW"],acc).
+            SET fraction TO request:MAG.
+            IF fraction < 0.01 { SET reason TO "capsule-pe-margin". BREAK. }
+            SET direction TO request:NORMALIZED.
+            IF pos:MAG-ctx["RELEASE_RADIUS"] <= aeroCapsuleClearance(-VDOT(pos,vel)/pos:MAG,VANG(direction,-vel)) {
+                SET reason TO "capsule-cutoff". BREAK.
+            }
         }
         IF pos:MAG <= ctx["ATMO"] AND VANG(direction,-vel) > ctx["ANGLE"] {
             SET reason TO "entry-attitude-window". BREAK.
         }
         LOCAL energyLeft IS info["E"]+ctx["MU"]/(ctx["TARGET_PE"]+ctx["TARGET_AP"]).
         IF energyLeft <= 1 { SET reason TO "apoapsis-target". BREAK. }
-        LOCAL dt IS MIN(stepSec,duration-burnTime).
+        LOCAL dt IS MIN(stepSec,(duration-fullSeconds)/fraction).
+        IF capsule AND pos:MAG < ctx["ATMO"]+20000 { SET dt TO MIN(dt,0.5). }
+        SET acc TO acc*fraction.
         SET dt TO MIN(dt,0.8*energyLeft/(acc*MAX(1,-VDOT(direction,vel)))).
         IF dt < 0.001 { SET reason TO "apoapsis-target". BREAK. }
         LOCAL acc1 IS acc*direction-ctx["MU"]*pos/pos:MAG^3.
         LOCAL midpoint IS pos+vel*dt/2.
         LOCAL midvel IS vel+acc1*dt/2.
-        LOCAL midacc IS ctx["ACC"]/(1-ctx["ACC"]*(burnTime+dt/2)/ctx["VE"]).
+        LOCAL midacc IS ctx["ACC"]/(1-ctx["ACC"]*(fullSeconds+fraction*dt/2)/ctx["VE"]).
         LOCAL middir IS aeroApDirection(midpoint,midvel,ctx["MU"],ctx["TARGET_PE"],midacc).
         IF middir:MAG < 0.5 { SET reason TO "no-useful-direction". BREAK. }
-        SET pos TO pos+midvel*dt.
-        SET vel TO vel+(midacc*middir-ctx["MU"]*midpoint/midpoint:MAG^3)*dt.
+        IF capsule {
+            LOCAL midRequest IS aeroCapsuleThrust(midpoint,midvel,ctx["MU"],middir,-midvel:NORMALIZED,
+                ctx["ATMO"],ctx["LOW"],midacc).
+            IF midRequest:MAG < 0.01 { SET reason TO "capsule-pe-margin". BREAK. }
+            SET middir TO midRequest:NORMALIZED.
+            SET fraction TO MIN(fraction,midRequest:MAG).
+            SET midacc TO midacc*fraction.
+        }
+        LOCAL nextPos IS pos+midvel*dt.
+        LOCAL nextVel IS vel+(midacc*middir-ctx["MU"]*midpoint/midpoint:MAG^3)*dt.
+        LOCAL projected IS aeroApOrbit(nextPos,nextVel,ctx["MU"]).
+        IF capsule AND (projected["PE"] < ctx["LOW"]+100 OR projected["PE"] > ctx["HIGH"]-100) {
+            SET reason TO "capsule-pe-margin". BREAK.
+        }
+        SET info TO projected.
+        SET pos TO nextPos.
+        SET vel TO nextVel.
+        SET fullSeconds TO fullSeconds+dt*fraction.
         SET burnTime TO burnTime+dt.
     }
-    SET applied TO -ctx["VE"]*LN(1-ctx["ACC"]*burnTime/ctx["VE"]).
-    SET info TO aeroApOrbit(pos,vel,ctx["MU"]).
+    LOCAL applied IS -ctx["VE"]*LN(1-ctx["ACC"]*fullSeconds/ctx["VE"]).
     LOCAL valid IS NOT ABORT AND applied > 0.1
         AND info["PE"] >= ctx["LOW"]+100 AND info["PE"] <= ctx["HIGH"]-100
         AND info["E"] < ctx["ENERGY"].

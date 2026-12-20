@@ -90,6 +90,7 @@ def check_release(preentry, first=False, early=False):
         faults += ('fast','slow','restart','delayed','lost-inventory','out-of-band')
     elif preentry:
         faults += ('too-early','low-pe','high-pe','skip','active','post-save-pe','entered','trim')
+    if early:faults+=('powered-crossing','changed-while-stowing')
     for fault in faults:
         env, saved, _ = solar_fixture()
         # source_call keeps scalar assignments local. Apply this helper's
@@ -143,11 +144,16 @@ def check_release(preentry, first=False, early=False):
                 assert not ready()
             env.update(RETURN_DESCENT_RELEASE_ALT=45000,AEROBRAKE_AP_BURN=1)
             assert not ready()
+            def stow():
+                events.append('stow')
+                if fault=='changed-while-stowing':env['HASNODE']=True
             def assist(*args):
-                assert args==(70000,43500,44500,44000,True)
+                assert args==(70000,43500,44500,44000,58000)
+                if fault=='powered-crossing':ship.ALTITUDE=61000
                 events.append('assist')
                 return Record(OK=fault!='slow',REASON='forecast')
             env.update(RETURN_DESCENT_RELEASE_ALT=gate,AEROBRAKE_AP_BURN=int(early),
+                       LOG_ARCHIVE_DEFERRED=0,aerobrakeStow=stow,
                        aerobrakeApAssist=assist,aerobrakeApRecover=lambda:True,
                        AEROBRAKE_AP_STAGE_TAGS=fleet.Items(),_aerobrakeSolarWait=lambda _:events.append('wait'),
                        _aerobrakeOrient=lambda:events.append('aim'),aerobrakeApEntryEta=lambda _:300)
@@ -155,12 +161,25 @@ def check_release(preentry, first=False, early=False):
             ship.ALTITUDE,ship.PERIAPSIS=404167,44501 if fault=='out-of-band' else 44000
             if fault=='restart':ship.ALTITUDE,ship.PERIAPSIS=53000,38000
             if fault=='cutoff':env['thrustCutoffOk']=lambda:True
+            if fault=='powered-crossing':
+                def coast(dt):
+                    if 'release' not in events:
+                        assert dt==.1 and ship.ALTITUDE>58000
+                        ship.ALTITUDE-=50
+                env['fixture_wait']=coast
             env['phaseSampleEntry']()
+            if fault=='powered-crossing':
+                assert events==['wait','stow','aim','assist','release',()] and ship.ALTITUDE==58000
+                assert saved['sample_capsule_attempt'] and not env['AEROBRAKE_AP_BURN']
+                continue
+            if fault=='changed-while-stowing':
+                assert events==['wait','stow','hold']
+                continue
             if fault in ('storage','out-of-band'):
                 assert events==['hold']
                 continue
             callback,=events.pop()
-            expected=['wait','aim']+(['assist'] if early else [])
+            expected=['wait','stow','aim','assist'] if early else ['wait','aim']
             assert events==([] if fault=='restart' else expected), (fault,events)
             assert not env['AEROBRAKE_AP_BURN']
             assert 'sample_capsule_attempt' not in saved

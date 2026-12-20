@@ -238,6 +238,7 @@ GLOBAL FUNCTION phaseSampleEntry {
     mLog("STATS sample-entry prepare wakeUt="+wakeUt+" Pe="+SHIP:PERIAPSIS
         +" minPe="+peLow+" maxPe="+peHigh+" firstPass="+firstPass).
     _aerobrakeSolarWait(wakeUt).
+    IF earlyRelease AND _sampleEntryReady(plan,peLow,peHigh) { aerobrakeStow(). }
     IF plan:HASKEY("releaseAlt") AND _sampleEntryReady(plan,peLow,peHigh) {
         // Turn while the propulsion stack can still contribute torque.
         _aerobrakeOrient().
@@ -253,11 +254,22 @@ GLOBAL FUNCTION phaseSampleEntry {
     }
     IF firstPass {
         // The ordinary assist centers on Pe, far below the release gate.
-        // Finish the only powered arc in vacuum before handing off attitude.
         IF earlyRelease AND AEROBRAKE_AP_BURN > 0 AND NOT aerobrakeEntryOnly()
                 AND STAGE:NUMBER = 1 AND dc:STAGE = 0 AND AEROBRAKE_AP_STAGE_TAGS:LENGTH = 0 {
-            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,TRUE).
-            IF ABORT OR phaseShouldYield OR NOT thrustCutoffOk() { RETURN. }
+            LOCAL priorDeferral IS LOG_ARCHIVE_DEFERRED.
+            SET LOG_ARCHIVE_DEFERRED TO 1.
+            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,plan["releaseAlt"]).
+            IF NOT thrustCutoffOk() { RETURN. }
+            // A late cutoff can leave seconds before separation. Keep the
+            // retrograde lock and check the gate before archive or alarm I/O.
+            UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:ALTITUDE <= plan["releaseAlt"]
+                    OR SHIP:VERTICALSPEED >= 0 OR ABORT OR phaseShouldYield {
+                WAIT 0.1.
+            }
+            LOCAL released IS _sampleReleaseOnDescent().
+            SET LOG_ARCHIVE_DEFERRED TO priorDeferral.
+            IF ABORT OR phaseShouldYield { RETURN. }
+            IF released { phaseAerobrake(). RETURN. }
             mLog("STATS sample-entry forecastOk="+assist["OK"]+" reason="+assist["REASON"]
                 +" altitude="+SHIP:ALTITUDE+" Pe="+SHIP:PERIAPSIS+" Ap="+SHIP:APOAPSIS).
         }

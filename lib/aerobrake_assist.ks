@@ -87,7 +87,7 @@ LOCAL FUNCTION _aeroApPlan {
     PARAMETER peLow.
     PARAMETER peHigh.
     PARAMETER targetPe.
-    PARAMETER vacuumOnly IS FALSE.
+    PARAMETER releaseAlt IS 0.
     LOCAL skipped IS LEXICON("OK",FALSE,"REASON","disabled-node-or-prior-attempt").
     IF AEROBRAKE_AP_BURN <= 0 OR ABORT OR HASNODE
             OR AEROBRAKE_REENTRY_DIR = "PROGRADE"
@@ -101,7 +101,7 @@ LOCAL FUNCTION _aeroApPlan {
     LOCAL entryEta IS aerobrakeApEntryEta(atmHeight).
     SET skipped["REASON"] TO "outside-planning-window".
     LOCAL window IS AEROBRAKE_AP_PLAN_LEAD+30.
-    IF vacuumOnly { SET window TO 335. }
+    IF releaseAlt > 0 { SET window TO 335. }
     IF NOT (entryEta > 0 AND entryEta <= window) { RETURN skipped. }
     LOCAL fuelPolicy IS aerobrakeApFuelPolicy().
     LOCAL reserveDv IS fuelPolicy["RESERVE"].
@@ -123,14 +123,13 @@ LOCAL FUNCTION _aeroApPlan {
         SET rotationAngle TO ARCSIN(MIN(1,2*CONSTANT:PI*(bodyRadius+atmHeight)
             /ABS(SHIP:BODY:ROTATIONPERIOD)/SQRT(SHIP:BODY:MU/(bodyRadius+atmHeight)))).
     }
-    // Capsule propulsion must be idle before the shield release routine.
-    // Forecast through 80 km only. The throttle lock independently enforces it.
-    LOCAL stopAlt IS 0.
-    IF vacuumOnly {
+    LOCAL releaseRadius IS 0.
+    IF releaseAlt > 0 {
         IF SHIP:VERTICALSPEED >= 0 OR entryEta < 60 OR reserveDv < aerobrakeApReserveDv() { RETURN skipped. }
-        SET stopAlt TO atmHeight+10000.
+        IF releaseAlt <> 58000 OR releaseAlt >= atmHeight OR SHIP:BODY:NAME <> "Kerbin" { RETURN skipped. }
+        SET releaseRadius TO bodyRadius+releaseAlt.
     }
-    LOCAL ctx IS LEXICON("STOP_RADIUS",bodyRadius+stopAlt,"POS",V(rMag,0,0),"VEL",V(vr,vt,0),"MU",SHIP:BODY:MU,
+    LOCAL ctx IS LEXICON("RELEASE_RADIUS",releaseRadius,"POS",V(rMag,0,0),"VEL",V(vr,vt,0),"MU",SHIP:BODY:MU,
         "ACC",acc,"VE",engine["VE"],"BUDGET",budget,"TARGET_PE",bodyRadius+targetPe,
         "LOW",bodyRadius+peLow,"HIGH",bodyRadius+peHigh,"TARGET_AP",bodyRadius+targetAp,
         "ATMO",bodyRadius+atmHeight,"ANGLE",MAX(0,AEROBRAKE_AP_MAX_OFF_RETRO-rotationAngle),
@@ -147,10 +146,12 @@ LOCAL FUNCTION _aeroApPlan {
     LOCAL peEta IS ETA:PERIAPSIS.
     LOCAL best IS skipped.
     LOCAL delays IS LIST(MAX(15,peEta-usefulTime/2),MAX(15,peEta),MAX(15,peEta-fullTime)).
-    IF vacuumOnly {
+    IF releaseAlt > 0 {
         // Start early enough to spend the useful budget and turn back
         // to surface retrograde. Do not wait for a submerged periapsis.
-        SET delays TO LIST(MAX(35,entryEta-usefulTime-35),35).
+        LOCAL startDelay IS MAX(35,entryEta-usefulTime-35).
+        SET delays TO LIST(35).
+        IF startDelay > 35 { SET delays TO LIST(startDelay,35). }
     }
     aerobrakeBurnCpuBegin().
     FOR delay IN delays {
@@ -171,7 +172,7 @@ LOCAL FUNCTION _aeroApPlan {
         + " fuelPolicy=" + fuelPolicy["REASON"]
         + " computeSec=" + (TIME:SECONDS-epoch)).
     IF NOT best["OK"] { RETURN best. }
-    SET best["STOP_ALT"] TO stopAlt.
+    SET best["RELEASE_ALT"] TO releaseAlt.
     SET best["IGNITE"] TO epoch+best["DELAY"].
     SET best["BODY"] TO SHIP:BODY:NAME.
     SET best["STAGE"] TO STAGE:NUMBER.
@@ -200,9 +201,12 @@ LOCAL FUNCTION _aeroApSafeThrottle {
     IF control["REASON"] <> "" { RETURN 0. }
     SET control["REASON"] TO aerobrakeBurnFrameReason(control).
     IF control["REASON"] <> "" { RETURN 0. }
-    IF control["STOP_ALT"] > 0 AND NOT (SHIP:ALTITUDE > control["STOP_ALT"]
-            AND SHIP:VERTICALSPEED < 0 AND SHIP = KUNIVERSE:ACTIVEVESSEL) {
-        SET control["REASON"] TO "capsule-cutoff".
+    IF control["RELEASE_ALT"] > 0 {
+        LOCAL offset IS VANG(SHIP:FACING:FOREVECTOR,-SHIP:VELOCITY:SURFACE).
+        IF NOT (SHIP:VERTICALSPEED < 0 AND SHIP = KUNIVERSE:ACTIVEVESSEL AND offset >= 0
+                AND SHIP:ALTITUDE-control["RELEASE_ALT"] > aeroCapsuleClearance(-SHIP:VERTICALSPEED,offset)) {
+            SET control["REASON"] TO "capsule-cutoff". RETURN 0.
+        }
     }
     IF NOT (ABS(command) < 1e30) { SET control["REASON"] TO "invalid-command". }
     IF ABORT OR AEROBRAKE_AP_BURN <= 0 { SET control["REASON"] TO "disabled-or-abort". }
@@ -232,13 +236,33 @@ LOCAL FUNCTION _aeroApSafeThrottle {
     RETURN MAX(0,MIN(1,command)).
 }
 
+LOCAL FUNCTION _aeroApAim {
+    PARAMETER control.
+    PARAMETER targetPe.
+    PARAMETER acc.
+    LOCAL pos IS SHIP:POSITION-SHIP:BODY:POSITION.
+    LOCAL vel IS SHIP:VELOCITY:ORBIT.
+    LOCAL direction IS aeroApDirection(pos,vel,SHIP:BODY:MU,SHIP:BODY:RADIUS+targetPe,acc).
+    IF control["RELEASE_ALT"] > 0 {
+        LOCAL request IS aeroCapsuleThrust(pos,vel,SHIP:BODY:MU,direction,-SHIP:VELOCITY:SURFACE:NORMALIZED,
+            SHIP:BODY:RADIUS+control["ATMO"],SHIP:BODY:RADIUS+control["LOW"],acc).
+        SET control["LIMIT"] TO request:MAG.
+        IF request:MAG < 0.01 {
+            SET control["REASON"] TO "capsule-pe-margin".
+            RETURN -SHIP:VELOCITY:SURFACE:NORMALIZED.
+        }
+        RETURN request:NORMALIZED.
+    }
+    RETURN direction.
+}
+
 GLOBAL FUNCTION aerobrakeApAssist {
     PARAMETER atmHeight.
     PARAMETER peLow.
     PARAMETER peHigh.
     PARAMETER targetPe.
-    PARAMETER vacuumOnly IS FALSE.
-    LOCAL plan IS _aeroApPlan(atmHeight,peLow,peHigh,targetPe,vacuumOnly).
+    PARAMETER releaseAlt IS 0.
+    LOCAL plan IS _aeroApPlan(atmHeight,peLow,peHigh,targetPe,releaseAlt).
     IF NOT plan["OK"] {
         mLog("STATS aerobrake-assist skipped reason=" + plan["REASON"]
             + " Pe=" + SHIP:PERIAPSIS + " Ap=" + SHIP:APOAPSIS
@@ -273,15 +297,13 @@ GLOBAL FUNCTION aerobrakeApAssist {
     stateSet("aerobrake_ap_pass_used",TRUE).
     stateSet("aerobrake_ap_entered",FALSE).
     stateSet("aerobrake_ap_active",TRUE).
-    LOCAL control IS LEXICON("STOP_ALT",plan["STOP_ALT"],"REASON","","DV",plan["DV"],"APPLIED",0,"PEAK_FACING_ERR",0,
+    LOCAL control IS LEXICON("LIMIT",1,"RELEASE_ALT",plan["RELEASE_ALT"],"REASON","","DV",plan["DV"],"APPLIED",0,"PEAK_FACING_ERR",0,
         "LOW",peLow,"HIGH",peHigh,"TARGET_AP",plan["TARGET_AP"],"ATMO",atmHeight,
         "RESERVE",plan["RESERVE"],
         "BODY",plan["BODY"],"STAGE",plan["STAGE"],"UPDATED",TIME:SECONDS,
         "DEADLINE",plan["IGNITE"]+plan["DURATION"]+plan["SETTLE"],"DIR",V(0,0,0)).
     SAS OFF.
-    SET control["DIR"] TO aeroApDirection(SHIP:POSITION-SHIP:BODY:POSITION,
-        SHIP:VELOCITY:ORBIT,SHIP:BODY:MU,SHIP:BODY:RADIUS+targetPe,
-        SHIP:AVAILABLETHRUST/MAX(0.01,SHIP:MASS)).
+    SET control["DIR"] TO _aeroApAim(control,targetPe,SHIP:AVAILABLETHRUST/MAX(0.01,SHIP:MASS)).
     IF control["DIR"]:MAG < 0.5 { SET control["DIR"] TO -SHIP:VELOCITY:ORBIT. }
     LOCK STEERING TO control["DIR"].
     LOCAL angles IS _aeroApAttitude(control["DIR"]).
@@ -291,10 +313,8 @@ GLOBAL FUNCTION aerobrakeApAssist {
     LOCAL alignDeadline IS plan["IGNITE"]+5.
     UNTIL (TIME:SECONDS >= plan["IGNITE"] AND control["DIR"]:MAG > 0.5
             AND VANG(SHIP:FACING:FOREVECTOR,control["DIR"]) <= 5)
-            OR TIME:SECONDS >= alignDeadline OR ABORT OR HASNODE {
-        SET control["DIR"] TO aeroApDirection(SHIP:POSITION-SHIP:BODY:POSITION,
-            SHIP:VELOCITY:ORBIT,SHIP:BODY:MU,SHIP:BODY:RADIUS+targetPe,
-            SHIP:AVAILABLETHRUST/MAX(0.01,SHIP:MASS)).
+            OR TIME:SECONDS >= alignDeadline OR ABORT OR HASNODE OR control["REASON"] <> "" {
+        SET control["DIR"] TO _aeroApAim(control,targetPe,SHIP:AVAILABLETHRUST/MAX(0.01,SHIP:MASS)).
         IF control["DIR"]:MAG < 0.5 { SET control["DIR"] TO -SHIP:VELOCITY:ORBIT. }
         WAIT 0.05.
     }
@@ -323,8 +343,7 @@ GLOBAL FUNCTION aerobrakeApAssist {
         SET control["UPDATED"] TO TIME:SECONDS.
         IF SHIP:ALTITUDE <= atmHeight { SET plan["ENTERED"] TO TRUE. }
         LOCAL acceleration IS SHIP:AVAILABLETHRUST/MAX(0.01,SHIP:MASS).
-        SET control["DIR"] TO aeroApDirection(SHIP:POSITION-SHIP:BODY:POSITION,
-            SHIP:VELOCITY:ORBIT,SHIP:BODY:MU,SHIP:BODY:RADIUS+targetPe,acceleration).
+        SET control["DIR"] TO _aeroApAim(control,targetPe,acceleration).
         IF TIME:SECONDS >= nextAnglesUt {
             SET angles TO _aeroApAttitude(control["DIR"]).
             SET peakOrbitOffset TO MAX(peakOrbitOffset,angles["ORBIT_OFFSET"]).
@@ -336,7 +355,7 @@ GLOBAL FUNCTION aerobrakeApAssist {
             +SHIP:BODY:MU/(2*SHIP:BODY:RADIUS+targetPe+control["TARGET_AP"]).
         LOCAL remaining IS MIN(control["DV"]-control["APPLIED"],
             energyLeft/MAX(1,-VDOT(control["DIR"],SHIP:VELOCITY:ORBIT))).
-        SET command TO MAX(0,MIN(1,remaining
+        SET command TO MAX(0,MIN(control["LIMIT"],remaining
             /(MAX(0.01,acceleration)*MAX(1,2*dt)))).
         IF remaining <= 0.01 { SET control["REASON"] TO "forecast-or-energy-target". }
         IF NOT (ABS(control["APPLIED"]) < 1e30 AND acceleration > 0) {
@@ -356,6 +375,7 @@ GLOBAL FUNCTION aerobrakeApAssist {
     LOCK STEERING TO SHIP:SRFRETROGRADE.
     SET LOG_ARCHIVE_DEFERRED TO priorDeferral.
     mLog("STATS aerobrake-assist result reason=" + control["REASON"]
+        + " cutoffAlt="+SHIP:ALTITUDE+" releaseAlt="+releaseAlt
         + " appliedDv=" + control["APPLIED"] + " forecastDv=" + plan["DV"]
         + " peakFacingErr=" + control["PEAK_FACING_ERR"]
         + " peakOrbitRetroOffset=" + peakOrbitOffset + " peakSurfaceRetroOffset=" + peakSurfaceOffset

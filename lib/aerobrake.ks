@@ -99,6 +99,12 @@ LOCAL FUNCTION _aerobrakeProtectEntry {
     RETURN TRUE.
 }
 
+GLOBAL FUNCTION aerobrakeStow {
+    _aerobrakeRetractSolarPanels().
+    _aerobrakeRetractAntennas().
+    _aerobrakeCloseExtendBays().
+}
+
 GLOBAL FUNCTION phaseAerobrake {
     PARAMETER releaseCapsule IS "".
     IF NOT _aerobrakeProtectEntry() { RETURN. }
@@ -183,9 +189,7 @@ GLOBAL FUNCTION phaseAerobrake {
     // Deployable antennas/panels break in the airstream and open bays add
     // unwanted torque; stow everything now. (Fixed panels, e.g. FTSV1's,
     // ride through fine.) DESCENT re-extends them once it's slow enough.
-    _aerobrakeRetractSolarPanels().
-    _aerobrakeRetractAntennas().
-    _aerobrakeCloseExtendBays().
+    aerobrakeStow().
     // Entry timing may have changed during Pe/site correction burns.
     SET entryUt TO _aerobrakeSetEntryAlarm().
 

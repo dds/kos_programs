@@ -165,7 +165,7 @@ def run_assist(env, target=53000, high=54000, low=52000):
 
 
 def control(env):
-    return dict(STOP_ALT=0,REASON='',DEADLINE=1000,UPDATED=0,ATMO=70000,LOW=52000,HIGH=54000,
+    return dict(RELEASE_ALT=0,REASON='',DEADLINE=1000,UPDATED=0,ATMO=70000,LOW=52000,HIGH=54000,
                 BODY='Kerbin',STAGE=1,DV=869,APPLIED=0,TARGET_AP=71000,PEAK_FACING_ERR=0,
                 RESERVE=env['aerobrakeApReserveDv'](),
                 DIR=-env['SHIP'].VELOCITY.ORBIT.NORMALIZED)
@@ -302,25 +302,63 @@ def check_mun_entry():
 
 
 def check_capsule_braking():
-    # C1-like apoapsis, new 44 km corridor. A weaker stage reaches the
-    # altitude cutoff before using all the spare fuel.
-    for accel in (4.5,2.5):
+    # C1-like apoapsis and reserve, then weaker stages that approach
+    # the Pe limit and the release deadline respectively.
+    for accel in (4.5,2.5,.75):
         env,sim,data,_=fixture(before_entry=295,pe=644000,ap=47272895,available=1330,thrust=accel)
         sim['turn_rate']=5
-        env.update(vacuumOnly=True)
-        plan=run_assist(env,44000,44500,43500)
         ship=env['SHIP']
-        assert plan['OK'] and 900<sim['actual_dv']<=1320
+        advance=env['fixture_wait']
+        atmospheric=[]
+        def tick(dt):
+            advance(dt)
+            if ship.ALTITUDE<=70000 and ship.THRUST>0:
+                offset=env['VANG'](ship.FACING.FOREVECTOR,-ship.VELOCITY.SURFACE)
+                assert offset<=env['AEROBRAKE_AP_MAX_OFF_RETRO']
+                atmospheric.append(sim['actual_dv'])
+        env.update(releaseAlt=58000,fixture_wait=tick)
+        plan=run_assist(env,44000,44500,43500)
+        assert plan['OK'] and 0<sim['actual_dv']<=1320
         assert ship.THRUST==0 and ship.DELTAV.VACUUM>=10 and not data['aerobrake_ap_active']
         assert 43500<=sim['min_pe']<=sim['max_pe']<=44500
-        assert ship.ALTITUDE>79900 and data['aerobrake_ap_pass_used']
-        if accel==2.5:assert env['control']['REASON']=='capsule-cutoff'
+        assert ship.ALTITUDE>58500 and data['aerobrake_ap_pass_used']
+        if accel==.75:
+            assert env['control']['REASON']=='capsule-cutoff'
+            assert atmospheric[-1]-atmospheric[0]>10 and ship.ALTITUDE<62000
+            cutoff=env['TIME'].SECONDS
+            for _ in range(500):
+                if ship.ALTITUDE<=58000:break
+                tick(.05)
+                assert ship.THRUST==0
+            assert ship.ALTITUDE<=58000 and env['TIME'].SECONDS-cutoff>=6
+            assert env['VANG'](ship.FACING.FOREVECTOR,-ship.VELOCITY.SURFACE)<5
+        elif accel==2.5:
+            assert 70000<ship.ALTITUDE<80000 and sim['actual_dv']>1050
+            assert plan['REASON']=='capsule-pe-margin'
         else:assert sim['actual_dv']>1319
-        assert not env['_aeroApPlan'](70000,43500,44500,44000,True)['OK']
+        assert not env['_aeroApPlan'](70000,43500,44500,44000,58000)['OK']
     env,sim,_,_=fixture(before_entry=55,pe=644000,ap=47272895,available=1330,thrust=4.5)
-    env.update(vacuumOnly=True)
+    env.update(releaseAlt=58000)
     assert not run_assist(env,44000,44500,43500)['OK'] and sim['actual_dv']==0
-    print('PASS: Minmus capsule brakes in vacuum once, protects the entry corridor and declines late ignition')
+    print('PASS: capsule assist spends surplus, turns to retrograde, tapers for Pe, cuts off before release and declines late ignition')
+
+
+def check_capsule_clearance():
+    for down,err,altitude,ok in ((100,0,59000,True),(100,4,59000,False),
+                                 (200,0,59000,False),(10,0,58500,False),(10,0,58501,True)):
+        env,_,_,_=fixture()
+        ship=env['SHIP']
+        ship.ALTITUDE,ship.VERTICALSPEED=altitude,-down
+        owner=control(env)
+        owner.update(RELEASE_ALT=58000,DIR=-ship.VELOCITY.SURFACE.NORMALIZED)
+        ship.FACING.FOREVECTOR=slew(owner['DIR'],Vec((1,0,0)),err)
+        actual=env['_aeroApSafeThrottle'](.5,owner)
+        assert actual==(.5 if ok else 0),(owner,down,err,altitude)
+        if not ok:
+            assert owner['REASON']=='capsule-cutoff'
+            ship.ALTITUDE=90000
+            assert env['_aeroApSafeThrottle'](1,owner)==0
+    print('PASS: remaining turn, descent speed and 500 m floor independently latch zero before capsule release')
 
 
 def check_powered_alignment(turn_rate):
@@ -519,6 +557,7 @@ if __name__=='__main__':
     for mode in ('RETROGRADE','PROGRADE'):check_live_entry_orientation(mode)
     check_finite_plan()
     check_mun_entry()
+    check_capsule_clearance()
     check_capsule_braking()
     for turn_rate in (0,5):check_powered_alignment(turn_rate)
     check_source_execution()

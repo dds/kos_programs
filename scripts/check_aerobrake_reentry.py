@@ -38,6 +38,7 @@ def execute(source, env):
 
 def alarm_fixture(env):
     alarms, events = {}, []
+    env['aerobrakeStow']=lambda:execute(function_body(AERO,'aerobrakeStow'),env)
     serial = [0]
     def add(kind, ut, name, note):
         serial[0] += 1
