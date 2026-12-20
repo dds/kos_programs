@@ -1869,6 +1869,11 @@ own pass time. The subsequent surface hops use their separate suborbital path.
 The contract lander ascends into 15 km parking, then aims for a 52.5 km
 Kerbin periapsis. Like the Mun C lander it needs a stage-0
 `return_decoupler` below a core, ScienceBox, charged shield and parachute.
+Optionally tag that heat shield `lander_heatshield` or use C1.1’s existing
+`reentry_heatshield`. Use only one tag on one shield. The shield must
+be unique, retain ablator and have the tagged decoupler as a direct child.
+Keep the shield and core on the root side of that joint. Attach the entire
+discardable propulsion and science section to the decoupler's far side.
 The return protects stage 1. SAMPLE_ENTRY verifies the stored science and
 a 52–53 km periapsis, points retrograde, then separates in vacuum about
 five minutes before first entry. The capsule coasts through any skips

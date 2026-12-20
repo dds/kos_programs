@@ -197,6 +197,54 @@ def check_dock():
     print('PASS: two RCS authorities, sideways correction, reciprocal ports, cancellation, faults and zero translation cleanup')
 
 
+
+def check_undock():
+    source=(ROOT/'cmd/undock.ks').read_text()
+    assert not command_entrypoint_errors(source)
+    class PortState(Text):
+        STARTSWITH=str.startswith
+    class Port:
+        HASPARTNER=True
+        def ISTYPE(self,kind):return kind=='DockingPort'
+        def UNDOCK(self):
+            calls.append(self.UID)
+            if case!='stuck':
+                self.HASPARTNER=False
+                ports.pop()
+    for case in ('check','release','reverse','stuck','wrong','duplicate','third','magnetic','abort',
+                 'peer','throttle','drift','spin','pending','rcs','node','phase','warp','link','lost','replaced'):
+        env,state=fixture()
+        state.update(phase='MCC' if case=='phase' else 'DONE',burn_pending='true' if case=='pending' else 'false')
+        a,b=Port(),Port()
+        a.UID,b.UID=100,200
+        a.PARTNER,b.PARTNER=b,a
+        a.STATE,b.STATE=PortState('Docked (docker)'),PortState('Docked (dockee)')
+        ports=KItems([a,b])
+        if case=='third':ports.append(Port())
+        if case=='magnetic':a.STATE=PortState('PreAttached')
+        if case=='peer':b.PARTNER=b
+        ship=env['SHIP']
+        ship.PARTSTAGGED=lambda tag:ports
+        ship.CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=int(case=='throttle'),
+                        PILOTTRANSLATION=V((0,0,0)),TRANSLATION=V((int(case=='drift'),0,0)))
+        ship.ANGULARVEL=V((0,int(case=='spin'),0))
+        calls=[]
+        def wait(dt):
+            if case=='abort':env['ABORT']=True
+            if case=='lost':env['HOMECONNECTION'].ISCONNECTED=False
+            if case=='replaced':a.UID=400
+        env.update(action=Text('check' if case=='check' else 'release'),portTag=Text('docking_port'),
+                   firstUid=200 if case=='reverse' else 100,
+                   secondUid={'reverse':100,'duplicate':100,'wrong':300}.get(case,200),
+                   RCS=case=='rcs',HASNODE=case=='node',WARP=int(case=='warp'),
+                   HOMECONNECTION=NS(ISCONNECTED=case!='link'),bootPreamble=lambda:None,
+                   RUNPATH=lambda _:None,fixture_wait=wait)
+        bind(env,source)
+        env['_cmdUndock']()
+        assert calls==([100] if case in ('release','reverse','stuck') else []),(case,calls)
+    print('PASS: preview, UID-bound single undock, ambiguous and changed pair, control guards and failed split')
+
 if __name__=='__main__':
+    check_undock()
     check_pair()
     check_dock()

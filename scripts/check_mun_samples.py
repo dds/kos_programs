@@ -196,6 +196,25 @@ def check_release(preentry):
 
 
 
+def check_shield():
+    env, _, _ = solar_fixture()
+    env['CORE'] = NS(PART=NS(DECOUPLEDIN=-1))
+    dc = NS(ISTYPE=lambda t:t=='Separator',ISDECOUPLED=False,STAGE=0,
+            HASMODULE=lambda m:m=='ModuleDecouple',GETMODULE=lambda _:NS(HASEVENT=lambda _:True))
+    for case in ('untagged','valid','existing','both','other','detached','missing','empty','ambiguous','mistag','wrong-stage'):
+        shield = NS(DECOUPLEDIN=0 if case=='detached' else -1,
+                    HASMODULE=lambda m:m=='ModuleAblator' and case!='mistag',
+                    RESOURCES=[NS(NAME='Ablator',AMOUNT=0 if case=='empty' else 25)],
+                    CHILDREN=fleet.Items([] if case=='other' else [dc]))
+        tags = {'reentry_heatshield':fleet.Items([shield] if case in ('existing','both') else []),
+                'lander_heatshield':fleet.Items([] if case in ('untagged','existing') else [shield]*(2 if case=='ambiguous' else 1)),
+                'return_decoupler':fleet.Items([] if case=='missing' else [dc])}
+        dc.STAGE=-1 if case=='wrong-stage' else 0
+        env['SHIP'].PARTSTAGGED=tags.get
+        assert (env['sampleSeparator']('return_decoupler') is dc)==(case in ('valid','untagged','existing')),case
+    print('PASS: optional retained shield tag validates charged shield and exact child separator')
+
+
 def check_retrofit():
     cmd = (ROOT/'cmd/capsulereturn.ks').read_text()
     class Context(str):
@@ -278,6 +297,7 @@ def check_vacuum():
     print('PASS: pre-entry two-burn guards, live orbit mismatch, interruption, restart and no duplicate ignition')
 
 if __name__=='__main__':
+    check_shield()
     check_retrofit()
     check_vacuum()
     check_route()

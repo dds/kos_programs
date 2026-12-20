@@ -11,13 +11,17 @@ record remaining uncertainty before closing a task.
   readings, stage 1 fuel and actual Pe. Optional brake mode requires a
   100 km initial Pe, then 550 km Ap and 52.5 km Pe before release. Check
   native finite-burn results, KAC wakes, release, heating and chute in game.
-  New contract landers use direct shielded return by default.
+  New contract landers use direct shielded return by default. Optional
+  lander_heatshield or reentry_heatshield verifies a charged shield immediately
+  above return_decoupler. C1 already has the correct untagged shield.
 
 - Mun C1.1 boots 015–017 under Espoir-Minmus-Lander-C1_6252001.
   Boot 016 exceeded the prediction time budget. Boot 017 estimated
   38.6 m/s down at 12,715 m ASL, inconsistent with the planned ellipse,
   and moved ignition 113 s earlier. Verify radialModel=ellipse and the
-  full powered footprint after a linked reboot at 1x. Keep the 750 m gate.
+  full powered footprint on further runs. Boot 018 accepted the same
+  node with a predicted 24 m miss inside 750 m and flew the 42.7 m/s
+  deorbit. Boot 019 entered LAND_ASSIST. Verify touchdown separately.
 
 - Verify C1's linked PRELAUNCH reboot after the accidental debris selection.
   Ordinary returns ignore vessel targets. Check that a rescue requires R
@@ -85,8 +89,9 @@ record remaining uncertainty before closing a task.
   docs/RENDEZVOUS.md from `minmus_rdv_target` through `cmd/minmusrdv` and
   `cmd/dock`. Check launch timing, parking plane, MATCH separation and drift,
   both port states, RCS direction and authority, and both cores after merger.
-  Save both boot logs and `dock_*.log`. Cross-body routing and automatic
-  undocking remain future work.
+  Save both boot logs and `dock_*.log`. Test cmd/undock preview and
+  UID-confirmed release, then check both cores and drift manually.
+  Automated retreat and cross-body routing remain future work.
 - Espoir LKO rehearsal. Launch `kerbin_rdv_target` as Espoir-Kerbin-Target
   first, then `kerbin_rdv_chaser` as Espoir-Kerbin-Chaser. Source tests
   cover window selection and the 100 to 130 km intercept. NEXT check actual

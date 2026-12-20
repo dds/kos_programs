@@ -133,6 +133,23 @@ GLOBAL FUNCTION sampleSeparator {
             OR NOT parts[0]:HASMODULE("ModuleDecouple")
             OR parts[0]:STAGE <= CORE:PART:DECOUPLEDIN
             OR NOT parts[0]:GETMODULE("ModuleDecouple"):HASEVENT("Decouple") { RETURN 0. }
+    // Optional assembly cross-check. A shield never authorizes staging
+    // or traversal to some more distant separator.
+    IF tag_ = "return_decoupler" {
+        LOCAL shields IS SHIP:PARTSTAGGED("lander_heatshield").
+        LOCAL existing IS SHIP:PARTSTAGGED("reentry_heatshield").
+        IF shields:LENGTH > 0 AND existing:LENGTH > 0 { RETURN 0. }
+        IF existing:LENGTH > 0 { SET shields TO existing. }
+        IF shields:LENGTH > 0 {
+            IF shields:LENGTH <> 1 OR NOT shields[0]:HASMODULE("ModuleAblator")
+                    OR shields[0]:DECOUPLEDIN <> CORE:PART:DECOUPLEDIN
+                    OR NOT shields[0]:CHILDREN:CONTAINS(parts[0]) { RETURN 0. }
+            FOR res IN shields[0]:RESOURCES {
+                IF res:NAME = "Ablator" AND res:AMOUNT > 0 { RETURN parts[0]. }
+            }
+            RETURN 0.
+        }
+    }
     RETURN parts[0].
 }
 

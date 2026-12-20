@@ -9,7 +9,7 @@ orbiting surveyors are **not** the test pair; leave them mapping.
 
 The intercept requires both vessels to orbit the same body. To meet a vessel
 around another body, fly a transfer and capture there first. Automatic
-cross-body routing, undocking and post-docking mission selection are still open.
+cross-body routing and post-docking mission selection are still open.
 
 1. Fit each craft with an awake kOS core, power, reaction wheels, communications
    and one compatible, unobstructed port tagged `docking_port`. Use axial ports
@@ -77,6 +77,27 @@ from each core. The source tests cover propagation and simulated translation.
 The first flight still needs to verify port axes, control authority, drift and
 native capture. See [port states](https://ksp-kos.github.io/KOS/structures/vessels/dockingport.html)
 and [RCS translation](https://ksp-kos.github.io/KOS/commands/flight/raw.html).
+
+## Attended undocking
+
+Quicksave first. Stop both docking programs and leave the other CPU idle.
+Use one core at DONE, SCIENCE_OPS or SCANSAT_OPS in a stable orbit with
+the combined ship active, a link, 1×, RCS and Abort off, idle controls,
+no maneuver and rotation at or below 0.2°/s.
+
+```ks
+RUNPATH("0:/cmd/undock.ks").
+```
+
+The preview requires exactly two fully docked, reciprocal ports tagged
+`docking_port`. For a custom shared tag use
+`RUNPATH("0:/cmd/undock.ks","check",-1,-1,"my_ports").`
+Verify the vessel and port IDs, then run the printed release command once.
+It checks the pair again after half a second and calls
+[kOS UNDOCK](https://ksp-kos.github.io/KOS/structures/vessels/dockingport.html)
+once. The ship split can interrupt the script. Verify both vessels and
+control drift manually. There is no powered retreat, retry or automatic
+mission change.
 
 ## Two-launch Espoir rehearsal in low Kerbin orbit
 
