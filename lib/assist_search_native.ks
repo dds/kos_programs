@@ -253,6 +253,20 @@ LOCAL FUNCTION _assistSearchAdmissible {
         ctx["BASE_HAS_ROUTE"],ctx["PRICE_GUARD_DV"]).
 }
 
+// Geometry only. No drag estimate or encounter receives a vacuum score.
+LOCAL FUNCTION _assistObservePass {
+    PARAMETER ctx.
+    PARAMETER hit.
+    PARAMETER offsets.
+    LOCAL passRoute IS ctx["LIMITS"]["PASS_ROUTE"].
+    IF passRoute:LENGTH <> 2 OR hit:ECCENTRICITY <= 1 OR NOT assistLegClear(hit,passRoute[1]) { RETURN. }
+    LOCAL trace IS assistTrace(ctx["NODE"],passRoute,ctx["BODIES"],0,"",ctx["BODY"]:NAME).
+    IF NOT trace["OK"] OR arrivalPatchRadiusUt(hit,hit:BODY:ATM:HEIGHT,trace["ENTRY"]) <= trace["ENTRY"] { RETURN. }
+    IF ctx:HASKEY("PASS_SAMPLE") AND trace["NODE_DV"] >= ctx["PASS_SAMPLE"]["nodeDv"] { RETURN. }
+    SET ctx["PASS_SAMPLE"] TO LEXICON("pe",hit:PERIAPSIS,"ecc",hit:ECCENTRICITY,
+        "inc",hit:INCLINATION,"legs",trace["LEGS"],"nodeDv",trace["NODE_DV"],"offsets",offsets:COPY).
+}
+
 GLOBAL FUNCTION assistSearchNativeProbe {
     PARAMETER ctx.
     PARAMETER offsets.
@@ -278,6 +292,9 @@ GLOBAL FUNCTION assistSearchNativeProbe {
                 LOCAL goal IS ctx["GOAL"].
                 LOCAL hit IS path["GOAL"].
                 SET sample["TIER"] TO 2. SET sample["LOSS"] TO _assistSearchGoalLoss(hit,goal).
+                IF ctx["LIMITS"]:HASKEY("PASS_ROUTE") AND assistSearchTimeLeft(budget,1) {
+                    _assistObservePass(ctx,hit,offsets).
+                }
                 IF goal:HASKEY("MAX_PE") {
                     LOCAL width IS MAX(1000,goal["MAX_PE"]-goal["MIN_PE"]).
                     LOCAL incError IS 0.
@@ -392,6 +409,9 @@ GLOBAL FUNCTION searchAssistNode {
     SET ctx["RESTORED"] TO ctx["RESTORED"] AND assistSearchOwns(ctx).
     SET result["RESTORED"] TO ctx["RESTORED"].
     SET result["CANCELLED"] TO ctx["CANCELLED"].
+    IF ctx:HASKEY("PASS_SAMPLE") AND ctx["RESTORED"] AND NOT ctx["CANCELLED"] {
+        SET result["PASS_SAMPLE"] TO ctx["PASS_SAMPLE"].
+    }
     SET result["NEEDS_ADMISSION"] TO TRUE.
     SET result["EPOCH"] TO ctx["UT"].
     SET result["REASON"] TO "no-admissible-assist".

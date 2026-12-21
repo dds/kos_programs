@@ -83,6 +83,7 @@ def python_expression(expr):
     expr = ' '.join(expr.split()).replace(':', '.').replace('^', '**').replace('<>', '!=')
     for old, new in (('TRUE', 'True'), ('FALSE', 'False'), ('AND', 'and'), ('OR', 'or'), ('NOT', 'not')):
         expr = re.sub(rf'\b{old}\b', new, expr)
+    expr = re.sub(r'\bDEFINED (\w+)', r"('\1' in __fixture_locals())", expr)
     expr = re.sub(r'(?<![<>!=])=(?!=)', '==', expr)
     return re.sub(r'\b_ks_literal_\d+\b', lambda m: literals[m[0]], expr)
 

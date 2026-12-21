@@ -155,6 +155,7 @@ def check_capture_recovery_and_separation():
                         THRUST=0,CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)),
             HASNODE=fault=='node',ABORT=False,phaseShouldYield=False,maneuverBurnInterrupted=lambda:fault=='interrupted',
             missionTargetBody=lambda:target,midcourseClearReviewAlarm=lambda:None,
+            stateGet=lambda key,default:default,LEXICON=Map,
             yieldToPrompt=lambda:events.append('held'),fixture_wait=lambda _:None,
             CAPTURE_ACCEPT_BOUND=0,CAPTURE_MIN_PE=75000,CAPTURE_MAX_PE=95000,CAPTURE_RESERVE_DV=100,
             _captureContinueFlyby=lambda _:False,

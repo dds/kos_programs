@@ -2207,6 +2207,7 @@ GLOBAL FUNCTION phaseBplane {
     IF BPLANE_PE_ONLY <> 0 { SET wantLan TO -1. }
     bplaneResetWarnings().
     _bplaneLogBaseline(targetBody, BPLANE_DV_CAP).
+    IF DEFINED DUNA_HAS_PASS_PREVIEW { dunaPassReview("departure-soi",0). }
 
     IF _bplaneDeferPeToMidcourse(targetBody, wantPe) {
         UNTIL NOT HASNODE { REMOVE NEXTNODE. WAIT 0.1. }

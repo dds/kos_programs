@@ -164,10 +164,50 @@ def check_guided_polar_acquisition():
     assert abs(result['NEAR_UT']-14000)<100
     assert (nd.RADIALOUT,nd.NORMAL,nd.PROGRADE)==(0,0,900)
     assert all(math.hypot(x,y,z-900)<=50 for x,y,z in trace)
+    # Same observed derivatives can aim a *separate* Pe comparison
+    # through the atmosphere. The normal polar goal and budget still win.
+    air=route[-1].COPY
+    air.update(MIN_PE=20000,MAX_PE=35000,MODE='ENTRY')
+    air.pop('AP')
+    limits['PASS_ROUTE']=Items([route[0],air])
+    paired=search(env,nd,route,limits,direct)
+    assert paired['OK'] and paired['RESTORED'] and paired['TRIALS']<=14,paired
+    assert 'PASS_SAMPLE' in paired,paired
+    sample=paired['PASS_SAMPLE']
+    assert abs(sample['pe']-27500)<1 and abs(sample['inc']-90)<.2,sample
+    assert sample['legs'][0]['PE']==31000 and paired['LEGS'][-1]['PE']>=68000
+    assert (nd.RADIALOUT,nd.NORMAL,nd.PROGRADE)==(0,0,900)
+    assert paired['AXES']==result['AXES']
+    limits.pop('PASS_ROUTE')
     state['phase']='XING'
     blind=search(env,nd,route,limits,direct)
     assert not blind['OK'] and blind['GUIDED']==0 and blind['RESTORED']
     print('PASS: measured moon miss and Pe/plane response find a synthetic polar capture from 18.85 SOI radii in 14 probes')
+
+
+def check_outbound_ike():
+    env,nd,route,limits,direct,*_=fixture()
+    ike,duna=env['assistRouteBodies'](route)
+    route=Items([Map(BODY='Duna',MIN_PE=80000,MAX_PE=90000),
+                 Map(BODY='Ike',MIN_PE=23000,MAX_PE=25000,AP=25000,INC=90,INC_TOL=.5)])
+    original=type(nd).ORBIT.fget
+    def orbit(node):
+        start=original(node)
+        transit=start.NEXTPATCH
+        transit.ETA=EventEta(env['TIME'],11000)
+        transit.PERIAPSIS=85000
+        if transit.NEXTPATCH.BODY is ike:
+            moon=transit.NEXTPATCH
+            moon.PERIAPSIS=24000
+            moon.INCLINATION=90
+            moon.ECCENTRICITY=1.01
+        return start
+    type(nd).ORBIT=property(orbit)
+    result=env['searchAssistNode'](nd,route,1,direct,limits)
+    assert result['RESTORED'] and result['GUIDED']>0 and result['OK'],result
+    assert [leg['BODY'] for leg in result['LEGS']]==['Duna','Ike']
+    assert (nd.RADIALOUT,nd.NORMAL,nd.PROGRADE)==(0,0,900)
+    print('PASS: outbound Ike search refines a moon encounter after a safe Duna flyby and restores the original node')
 
 
 def check_context_cancellation():
@@ -303,6 +343,7 @@ def check_departure_rule_and_manual_isolation():
 if __name__=='__main__':
     check_acquisition_and_restore()
     check_guided_polar_acquisition()
+    check_outbound_ike()
     check_context_cancellation()
     check_cost_and_final_proof()
     check_entry_science_policy_and_limits()

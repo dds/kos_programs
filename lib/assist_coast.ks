@@ -64,10 +64,15 @@ GLOBAL FUNCTION phaseAssistCoast {
     LOCAL route IS flight["route"].
     LOCAL bodies IS assistRouteBodies(route).
     IF bodies:LENGTH <> route:LENGTH { assistFlightHold("saved-route-invalid"). RETURN. }
+    LOCAL reviewedBody IS "".
     UNTIL ABORT {
         SET flight TO stateGet("assist_flight",LEXICON()).
         IF NOT assistFlightIdle() OR HASNODE { assistFlightHold("coast-controls-or-node"). RETURN. }
         _assistClearArrivedSoi().
+        IF reviewedBody <> SHIP:BODY:NAME {
+            SET reviewedBody TO SHIP:BODY:NAME.
+            IF DEFINED DUNA_HAS_PASS_PREVIEW { dunaPassReview("assist-soi",0). }
+        }
         assistFlightScience().
         LOCAL index IS flight["index"].
         IF NOT (index >= 0 AND index < route:LENGTH) { assistFlightHold("invalid-leg-index"). RETURN. }

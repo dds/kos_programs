@@ -172,7 +172,9 @@ GLOBAL FUNCTION mLog {
     LOCAL line IS l + _fmtTime() + " " + message.
     PRINT line.
     // Keep the entry timeline even if the CPU is lost before log sweep.
-    IF message:STARTSWITH("STATS sample-entry ") OR message:STARTSWITH("STATS aerobrake-assist result ") {
+    IF message:STARTSWITH("STATS sample-entry ") OR message:STARTSWITH("STATS aerobrake-assist result ")
+            OR message:STARTSWITH("STATS science-entry live ") OR message:STARTSWITH("STATS entry-landing ")
+            OR message:STARTSWITH("STATS duna-trial ") {
         KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" "+line).
     }
 

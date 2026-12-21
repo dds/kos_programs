@@ -25,6 +25,18 @@ GLOBAL FUNCTION phaseLandingReview {
     }
     IF NOT thrustCutoffOk() { RETURN. }
     orbitSummary().
+    IF SHIP:BODY:NAME = "Duna" AND SEQUENCE:CONTAINS("ATMO_DEORBIT") {
+        LOCAL ready IS entryLandingPreflight().
+        mLogSummary("STATS duna-landing ready="+ready["OK"]+" reason="+ready["REASON"]
+            +" activeDv="+STAGE:DELTAV:VACUUM+" terminalReserve="+ENTRY_LANDING_RESERVE_DV
+            +" mass="+SHIP:MASS+" thrust="+SHIP:AVAILABLETHRUST).
+        IF NOT ready["OK"] {
+            PRINT "Check landing engine, fuel and parachutes before choosing a site. No automatic stage separation.".
+        } ELSE {
+            PRINT "Active-stage margin before deorbit burn "+ROUND(ready["AVAILABLE"]-ENTRY_LANDING_RESERVE_DV,1)
+                +" m/s, Duna TWR "+ROUND(ready["TWR"],2)+", stock chutes "+ready["CHUTES"]+".".
+        }
+    }
     missionExcursionCommands().
     // No known operator deadline: no fictitious timer or periodic wake.
     orientForSolar(FALSE,TRUE,FALSE,TIME:SECONDS+60).

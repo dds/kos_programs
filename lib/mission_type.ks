@@ -27,6 +27,7 @@ GLOBAL MISSION_ASSIST_SETTINGS IS LEXICON().
 GLOBAL MISSION_ASSIST_SCIENCE IS 0.
 // Diagnostic-only acquisition at the normal interplanetary midpoint.
 GLOBAL ASSIST_MIDCOURSE_PREVIEW IS 0.
+GLOBAL DUNA_PASS_PREVIEW IS LIST().
 GLOBAL FLYBY_RETURN_SEARCH IS 0.
 GLOBAL ENTRY_POWERED_LANDING IS 0.
 GLOBAL LANDING_TARGET_REVIEW_REQUIRED IS 0.
@@ -71,6 +72,14 @@ GLOBAL FUNCTION missionTypeDetect {
 GLOBAL FUNCTION missionTypeConditionalRoots {
     PARAMETER bandKey.
     LOCAL roots IS LIST().
+    IF bandKey = "XFER_BPLANE" OR bandKey = "XFER_ARRIVE" OR bandKey = "ASSIST_COAST" {
+        IF DUNA_PASS_PREVIEW:LENGTH > 0 AND TARGET_ = "DUNA" AND MISSION_TYPE = "interplanetary" {
+            roots:ADD("duna_pass").
+            IF bandKey = "XFER_ARRIVE" AND stateGet("duna_trial",LEXICON()):HASKEY("step") {
+                roots:ADD("duna_trial").
+            }
+        }
+    }
     IF bandKey = "XFER_BPLANE" AND missionTypeDetect() = "interplanetary" {
         IF FLYBY_RETURN_SEARCH > 0 { roots:ADD("flyby_aim"). }
         LOCAL preview IS stateGet("assist_mcc_preview",LEXICON()).

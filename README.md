@@ -2110,8 +2110,8 @@ uses that same deadline. `STATS burn solar` records the aim result. This does
 not enable automatic warp. A linked reboot loads solar into the XING band;
 no installed bootstrap replacement is needed.
 
-Ike launch profiles first target an85km Pe /2880km Ap Duna capture orbit, avoiding
-low Duna circularization and atmospheric capture. `IKE_SETUP` then writes a local
+Ike launch profiles normally target an 85 km Pe / 2,880 km Ap powered Duna
+capture orbit. An approved [pass trial](#espoir-duna-pass-trials) can change the exit Ap. `IKE_SETUP` then writes a local
 `ike_orbital_surveyor_ops` or `ike_lander_ops` profile and reboots into its own
 Ike transfer. Payload identity, polar/capture targets, scan or landing settings,
 fuel reserves and coast automation survive fresh boots. The generated ids have
@@ -2391,8 +2391,7 @@ It also stops 180s before the estimated start of the full modified burn.
 The command issues no warp, attitude, throttle, staging, KAC alarm or phase
 changes.
 The manual command runs its helpers from the archive. Normal flight bands
-exclude them unless midpoint previews are explicitly enabled as described
-below; no bootstrap rebuild is needed.
+load them for enabled midpoint previews. No bootstrap rebuild is needed.
 
 Each probe restores the original vector. The candidate stays in the report,
 with no execution option. The report is written directly to
@@ -2438,7 +2437,8 @@ RUNPATH("0:/cmd/assistmcc.ks",1).
 REBOOT.
 ```
 
-The default is off; use `0` to disable. This enables diagnostics only. At
+The four Espoir Duna and Ike launch profiles enable this diagnostic by default.
+Other profiles opt in. Use `0` to disable the midpoint search. At
 `REFINE_BPLANE`, the mission searches around its planned correction before
 the ordinary fresh admission and burn. If no correction is needed, it creates
 and removes a temporary zero-delta-v node. Even a successful assist candidate
@@ -2466,6 +2466,98 @@ archived original vector and the retained node, explicit
 `RUNPATH("0:/cmd/arrival.ks","replan").` discards that node, clears the attempt
 marker and resumes normal planning. Native midpoint execution remains to be
 flight-tested; source fixtures exercise both node paths and interruption.
+
+### Espoir Duna pass trials
+
+The four Duna and Ike surveyor and lander profiles default to powered capture.
+They compare atmospheric options in BPLANE, at midpoint and at Duna capture,
+including ordered flyby SOI changes on an accepted assist. A cruise preview
+cannot authorize an atmospheric burn. Already flying probes need a linked
+reboot to pick up the new profile and helpers. No boot script rebuild is needed.
+
+Stock [Duna](https://ksp.huijiwiki.com/wiki/Duna) has a 50 km atmosphere.
+For scale, pressure falls from 6,755 Pa at datum to 241 Pa at 20 km and
+about 92 Pa at 25 km. [Ike](https://ksp.huijiwiki.com/wiki/Ike) is airless.
+The preview samples the [live kOS atmosphere](https://ksp-kos.github.io/KOS/structures/celestial_bodies/atmosphere.html)
+at 20, 25, 30, 35 and 40 km ASL. For each hypothetical incoming hyperbola
+it reports the speed loss to bind, the larger loss to reach the requested Ap,
+the Pe repair cost there and the corresponding effective ballistic coefficients
+(mass divided by drag area, kg/m²). The estimate integrates density along an
+unperturbed conic. It omits rotation, lift, changing attitude, trajectory
+feedback and heating. It cannot certify a safe altitude.
+
+The midpoint search can use one probe of its existing budget to compare
+Ike → Duna atmospheric geometry when a post-Ike trajectory is measurable.
+The opposite direction can also seek Ike after a vacuum Duna flyby.
+Any atmospheric pass invalidates downstream vacuum predictions. Ike missions
+that brake at Duna use the actual recovered orbit for a fresh Ike transfer.
+An accepted direct flight to Ike bypasses Duna capture and the trial.
+
+**One trial on one probe**
+
+1. Start with a surveyor and a backup save. At its linked, stopped cruise
+   prompt with no pending maneuver, request a stop before powered capture.
+
+   ```kos
+   RUNPATH("0:/cmd/dunapass.ks","arm").
+   REBOOT.
+   ```
+
+   Stay available at the Duna SOI alarm. Arming leaves CAPTURE waiting
+   for an operator and an archive link while the clock keeps running.
+   Leave the other probes unarmed.
+2. At Duna CAPTURE with at least 600 seconds to periapsis, review a shallow
+   40 km trial. Repeating review with a new altitude replaces the quote.
+
+   ```kos
+   RUNPATH("0:/cmd/dunapass.ks","review",40).
+   ```
+
+   The trial accepts 30–45 km for this first series. Compare direct and
+   no-drag costs, estimated speed and pressure, break-even loss and exit Ap.
+   The active stage must cover the transfer burn, lowering, recovery and
+   estimated final trim with 20 m/s margin. The vessel must also cover
+   the profile reserve. For Ike, trim is an equivalent orbit comparison.
+   The subsequent transfer is replanned and its cost is separate.
+3. Only after reviewing that quote, approve the same altitude within 300
+   seconds and reboot promptly. To decline before the first maneuver use
+   `RUNPATH("0:/cmd/dunapass.ks","cancel").` and `REBOOT.` instead.
+
+   ```kos
+   RUNPATH("0:/cmd/dunapass.ks","approve",40).
+   REBOOT.
+   ```
+
+   Remain with the vessel. The engine first captures above the atmosphere
+   with temporary Ap 600 km for Duna or 4,000 km for Ike. At Ap it lowers
+   Pe for one unpowered surface-retrograde pass. It requests retraction of
+   deployable antennas and solar panels, then restores them after exit.
+   It never stages or deploys chutes during this trial. KAC and solar
+   waits cover the coasts. At the first outbound Ap it raises Pe to 70 km
+   or 85 km respectively. An interrupted burn requires inspection. If the
+   orbit still crosses the atmosphere, **check the next Ap immediately**
+   and raise Pe manually if necessary. A hold cannot prevent reentry.
+4. Compare `0:/logs/archive/_diagnostics/dunapass_<craft>_<UT>.log`.
+   Use `RUNPATH("0:/cmd/dunapass.ks","report").` to export the saved pass
+   after a blackout. Check minimum altitude, peak dynamic pressure in Pa,
+   peak pointing error, speed loss corrected for sample altitude, exit Ap,
+   remaining stage fuel and estimated savings including trim. The effective
+   beta is approximate. Compare similar configurations and use small
+   altitude changes only after checking the previous result. To estimate
+   the next pass, supply the previous report's `effectiveBeta` as an optional
+   third argument after the altitude, for example
+   `RUNPATH("0:/cmd/dunapass.ks","review",39,500).` if the measured value
+   was 500 kg/m². This estimate never adds fuel credit. For the 40 km
+   Duna trials starting at 70 km Pe, break-even is near 26 m/s of drag
+   loss at Pe, roughly 464 km exit Ap. Keeping a surveyor in orbit and
+   preserving the lander's fuel both take priority over further passes.
+
+Duna landers continue through SHAPE to LANDING_REVIEW. Check measured TWR,
+active-stage fuel and chutes there. If necessary configure the landing stage
+in stable orbit before selecting the surveyed site with `cmd/landsite.ks`.
+The eventual descent is a separate targeted maneuver. KSP's game log also
+receives `DUNA PASS` samples and `ENTRY` science and terminal guidance
+lines in case a vehicle is lost before its onboard log is archived.
 
 ### Espoir: surveyed Duna landing and atmospheric science
 

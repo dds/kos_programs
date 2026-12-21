@@ -293,7 +293,8 @@ def check_resident_wait():
                    coastAutoWarp=lambda *args:events.append(('warp',args[-1])),
                    trySolarHoldTick=lambda flow,*_:flow,fixture_wait=wait,
                    fixture_settled=lambda:None,DELETEALARM=lambda value:events.append(('delete',value)))
-        run(ENTRY,'scienceEntryWait',env)
+        env['label']='Science entry'
+        run((ROOT/'lib/entry_wait.ks').read_text(),'scienceEntryWait',env)
         assert (('warp','owned') in events)==(bool(alarm) and healthy)
         assert env['WARP']==0
         assert env['TIME'].SECONDS==(105 if interrupt else 150)

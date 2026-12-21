@@ -80,7 +80,11 @@ def check_hold_and_site_command():
                 assert not env['HASNODE'] and not events
             else:assert state==before and not events
     env,ship,state,events,_,_=fixture()
+    checked=[]
+    preflight=env['entryLandingPreflight']
+    env['entryLandingPreflight']=lambda:checked.append(preflight()) or checked[-1]
     env['phaseLandingReview']()
+    assert checked and checked[0]['OK'] and checked[0]['CHUTES']==4
     assert state['phase']=='LANDING_REVIEW' and events==['cutoff','orbit','solar','hold']
     print('PASS: parking review never advances or creates a node; explicit waypoint/numeric site preserves identity, and unsafe orbit/control/context/hardware/coordinates cannot write landing intent')
 

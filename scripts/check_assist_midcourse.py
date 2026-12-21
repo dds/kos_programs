@@ -191,7 +191,7 @@ def check_phase_order_and_loading():
     for enabled,phase,kind,pending,expected in ((0,'XFER_BPLANE','interplanetary',False,False),
             (1,'XFER_BPLANE','interplanetary',False,True),(1,'XFER_PLAN','interplanetary',False,False),
             (1,'XFER_BPLANE','kerbin_moon',False,False),(0,'XFER_BPLANE','interplanetary',True,True)):
-        env=dict(bandKey=phase,FLYBY_RETURN_SEARCH=enabled,ASSIST_MIDCOURSE_PREVIEW=enabled,MISSION_ASSIST_SCIENCE=0,
+        env=dict(bandKey=phase,DUNA_PASS_PREVIEW=Items(),FLYBY_RETURN_SEARCH=enabled,ASSIST_MIDCOURSE_PREVIEW=enabled,MISSION_ASSIST_SCIENCE=0,
             missionTypeDetect=lambda:kind,stateGet=lambda *_:Map(status='started' if pending else 'done'),
             LIST=lambda *xs:Items(xs),LEXICON=lambda *xs:Map(),SEQUENCE=Items(),RENDEZVOUS_TARGET='',ASTEROID_TARGET='')
         try:ks.run(executable(body),env)

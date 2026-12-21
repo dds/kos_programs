@@ -46,6 +46,10 @@ GLOBAL FUNCTION previewMidcourseAssist {
     // Planetary cruise only, not a late moon-transfer refinement.
     IF NOT targetBody:HASBODY { RETURN TRUE. }
     IF targetBody:BODY:HASBODY OR SHIP:BODY <> targetBody:BODY { RETURN TRUE. }
+    LOCAL passReport IS "".
+    IF DEFINED DUNA_HAS_PASS_PREVIEW {
+        IF assistSearchIdle() { SET passReport TO dunaPassReview("midcourse",nd). }
+    }
     IF NOT HOMECONNECTION:ISCONNECTED {
         mLog("STATS assist-mcc decision=skip reason=no-archive-link"). RETURN TRUE.
     }
@@ -66,6 +70,9 @@ GLOBAL FUNCTION previewMidcourseAssist {
     }
     LOCAL limits IS assistSearchLimits().
     SET limits["CHANGE_DV"] TO 50.
+    IF DEFINED DUNA_HAS_PASS_PREVIEW {
+        SET limits["PASS_ROUTE"] TO dunaPassRoute(MISSION_ASSIST_ROUTE,targetBody).
+    }
     IF DEFINED ASSIST_RESERVE_DV { SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],ASSIST_RESERVE_DV). }
     IF DEFINED CAPTURE_RESERVE_DV { SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],CAPTURE_RESERVE_DV). }
     LOCAL nodeDv IS 0.
@@ -94,6 +101,7 @@ GLOBAL FUNCTION previewMidcourseAssist {
         + " fallback=" + configLiteral(fallback) + " reserve=" + limits["RESERVE_DV"]
         + " changeDv=" + limits["CHANGE_DV"] + " scienceExtraDv=0 stopUt=" + limits["STOP_UT"]
         + " maxTrials=" + limits["TRIALS"] + " maxPositions=" + limits["POSITIONS"]).
+    IF passReport <> "" { diagnosticArchiveLine(reportState,passReport). }
     IF NOT reportState["COMPLETE"] { RETURN TRUE. }
     LOCAL record IS LEXICON("mission",owner["MISSION"],"launch",owner["LAUNCH"],
         "vehicle",stateGet("vehicle",""),"target",targetBody:NAME,"status","started",
@@ -123,6 +131,13 @@ GLOBAL FUNCTION previewMidcourseAssist {
     }
     LOCAL result IS searchAssistNode(nd,MISSION_ASSIST_ROUTE,assistPreviewSeekIndex(nd,MISSION_ASSIST_ROUTE),direct@,limits).
     assistPreviewResult(result,reportState).
+    IF result:HASKEY("PASS_SAMPLE") AND result["RESTORED"] AND NOT result["CANCELLED"] {
+        LOCAL sample IS result["PASS_SAMPLE"].
+        diagnosticArchiveLine(reportState,"STATS assist-mcc atmosphericGeometryOnly=True "
+            + configLiteral(sample) + " noBurn=True").
+        SET passReport TO dunaPassCompare(targetBody,sample["pe"],sample["ecc"],"midcourse-trial","Ike","parking").
+        IF passReport <> "" { diagnosticArchiveLine(reportState,passReport). }
+    }
     diagnosticArchiveLine(reportState,"STATS assist-mcc elapsed gameSeconds=" + (TIME:SECONDS-startedGame)
         + " wallSeconds=" + (KUNIVERSE:REALTIME-startedWall) + " candidateInstalled=False").
     diagnosticArchiveClose(reportState,"ASSIST MCC").

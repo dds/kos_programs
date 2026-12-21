@@ -25,8 +25,11 @@ original investigations, completed changes and superseded plans. Use the
   still needs confirmation in KSP. After Moho exit decline the direct
   plan and run `RUNPATH("0:/cmd/evecheck.ks").` before authorizing return.
   Save the native patch trace and verify the temporary node is gone.
-- [ ] **Duna fleet** — On one linked, stopped probe before heliocentric
-  REFINE_BPLANE, run `RUNPATH("0:/cmd/assistmcc.ks",1).` then `REBOOT.`
+- [ ] **Duna fleet** — Refresh profiles with a linked reboot. Start a
+  [single 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
+  Compare drag, peak pressure, attitude, Ap and actual trim fuel with direct
+  capture before choosing a depth for the next probe. Verify a lander's
+  stage, chutes and reserve at LANDING_REVIEW and check the terminal log.
   Review the archived assistmcc diagnostic and confirm that the existing
   plan, maneuver nodes and arrival alarms survive the preview. The departure
   test at UT 5028809 came no closer than 18.85 Ike SOI radii in 62 probes.
@@ -43,8 +46,8 @@ original investigations, completed changes and superseded plans. Use the
    alarms and post-flyby verification. Keep unpowered turn checks in place.
 2. **Ike → Duna capture.** Check measured miss and guided midpoint trials
    in KSP. Require safe Ike clearance and a cheaper Duna polar capture
-   before adding operator approval and ASSIST_COAST handoff. Keep Duna
-   → Ike capture separate and leave departure dates unchanged.
+   before adding operator approval and ASSIST_COAST handoff. Compare the post-drag Ike
+   transfer cost with a vacuum flyby. Leave departure dates unchanged.
 3. **Ascent and return.** Compare direct departure with parking insertion
    using measured stage thrust, burn timing and fuel. Preserve return and
    entry reserves. Check manual-warp midpoint health during waitForSOI.

@@ -214,6 +214,11 @@ GLOBAL FUNCTION phaseCapture {
         mLogError("CAPTURE: vessel is not inside " + target:NAME + " SOI.").
         RETURN.
     }
+    IF target:NAME = "Duna" AND stateGet("duna_trial",LEXICON()):HASKEY("step") {
+        IF DEFINED DUNA_HAS_TRIAL { dunaTrialHandle(). }
+        ELSE { mLogError("Duna pass pending but controller unavailable. Review before capture."). yieldToPrompt(). }
+        RETURN.
+    }
     LOCAL success IS _captureRecoverResidual(target).
     LOCAL scheduled IS FALSE.
     IF NOT success AND HASNODE { SET scheduled TO _captureUnflownNode(target). }
@@ -222,6 +227,7 @@ GLOBAL FUNCTION phaseCapture {
         yieldToPrompt(). RETURN.
     }
     IF NOT success AND NOT scheduled {
+        IF DEFINED DUNA_HAS_PASS_PREVIEW { dunaPassReview("capture-soi",0). }
         WAIT 2.
         mLog("Planning capture into elliptical orbit at " + target:NAME + ".").
     }

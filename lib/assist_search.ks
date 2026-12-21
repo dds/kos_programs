@@ -102,10 +102,12 @@ LOCAL FUNCTION _assistSearchFit {
     PARAMETER stepDv.
     PARAMETER cap.
     PARAMETER fraction.
+    PARAMETER shift IS 0.
     LOCAL best IS LIST().
     LOCAL loss IS 1e30.
     LOCAL error IS base["ERROR"].
     LOCAL desiredDelta IS -error.
+    IF shift <> 0 { SET desiredDelta TO desiredDelta+V(shift,0,0). }
     IF base["TIER"] = 0 AND error:MAG > 0 {
         // Aim inside the SOI, clear of a centre strike. Try both sides.
         SET desiredDelta TO error:NORMALIZED*fraction-error.
@@ -166,6 +168,21 @@ LOCAL FUNCTION _assistSearchGuide {
             samples:ADD(sample). _assistSearchKeep(beam,sample).
             IF sample["ELIGIBLE"] { SET sample["OK"] TO TRUE. RETURN sample. }
         }
+        // Reuse the measured post-flyby Pe/plane derivatives for one
+        // atmospheric comparison. It cannot displace a vacuum beam member.
+        IF base["TIER"] = 2 AND limits:HASKEY("PASS_ROUTE") AND NOT ctx:HASKEY("PASS_SAMPLE")
+                AND NOT budget:HASKEY("PASS_PROBED") AND assistSearchTimeLeft(budget,2)
+                AND NOT ctx["CANCELLED"] AND limits["PASS_ROUTE"]:LENGTH = 2 {
+            LOCAL goal IS ctx["GOAL"].
+            LOCAL entry IS limits["PASS_ROUTE"][1].
+            LOCAL shift IS (entry["MIN_PE"]+entry["MAX_PE"]-goal["MIN_PE"]-goal["MAX_PE"])
+                / (2*MAX(1000,goal["MAX_PE"]-goal["MIN_PE"])).
+            LOCAL trial IS _assistSearchFit(base,samples,stepDv,limits["CHANGE_DV"],0,shift).
+            IF trial:LENGTH > 0 AND assistSearchMagnitude(trial) <= limits["CHANGE_DV"] {
+                SET budget["PASS_PROBED"] TO TRUE.
+                _assistSearchProbe(ctx,probe,trial,limits,budget).
+            }
+        }
         FOR fraction IN LIST(0.45,-0.45) {
             IF NOT assistSearchTimeLeft(budget,1) OR ctx["CANCELLED"] { RETURN best. }
             LOCAL offsets IS _assistSearchFit(base,samples,stepDv,limits["CHANGE_DV"],fraction).
@@ -198,9 +215,12 @@ GLOBAL FUNCTION assistSearchVectors {
     _assistSearchKeep(beam,zero).
     IF zero["ELIGIBLE"] { SET best TO zero. SET best["OK"] TO TRUE. }
     SET budget["GUIDED"] TO 0.
-    IF NOT best["OK"] AND ctx["PHASE"] = "REFINE_BPLANE" AND ctx["SEEK"] = 0
-            AND ctx["BODIES"]:LENGTH >= 2 AND ctx["BODIES"][0]:HASBODY
-            AND ctx["BODIES"][0]:BODY = ctx["BODIES"][ctx["BODIES"]:LENGTH-1] {
+    // Seek a moon on either side of its parent's vacuum flyby.
+    IF NOT best["OK"] AND ctx["PHASE"] = "REFINE_BPLANE" AND ctx["BODIES"]:LENGTH >= 2
+            AND ((ctx["SEEK"] = 0 AND ctx["BODIES"][0]:HASBODY
+                AND ctx["BODIES"][0]:BODY = ctx["BODIES"][ctx["BODIES"]:LENGTH-1])
+            OR (ctx["SEEK"] = 1 AND ctx["BODIES"]:LENGTH = 2 AND ctx["BODIES"][1]:HASBODY
+                AND ctx["BODIES"][1]:BODY = ctx["BODIES"][0])) {
         SET best TO _assistSearchGuide(ctx,probe,limits,budget,beam,best).
     }
     FOR fraction IN LIST(0.25,1) {

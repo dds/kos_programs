@@ -119,29 +119,6 @@ LOCAL FUNCTION _scienceEntryWakeUt {
     RETURN wakeUt.
 }
 
-GLOBAL FUNCTION scienceEntryWait {
-    PARAMETER wakeUt.
-    LOCAL coastBody IS SHIP:BODY.
-    LOCAL alarm IS kacEnsureAlarm("Science entry wake",wakeUt,
-        "Science/entry checkpoint; the running phase resumes automatically.",1).
-    mLog("STATS science-entry wait wakeUt=" + wakeUt + " alarm=" + alarm + " resident=True").
-    // Alarm first, then bounded solar work. The loop is also the no-KAC
-    // fallback; without our own live alarm coastAutoWarp declines warp.
-    LOCAL solarRef IS enterSolarCoast("Science entry coast",TRUE,TRUE,wakeUt).
-    IF NOT ABORT AND TIME:SECONDS < wakeUt AND alarm <> ""
-            AND solarCoastCanWarp(solarRef,"Science entry coast") {
-        coastAutoWarp(wakeUt,"Science entry coast",alarm).
-    }
-    UNTIL ABORT OR TIME:SECONDS >= wakeUt OR SHIP:BODY <> coastBody {
-        SET solarRef TO trySolarHoldTick(solarRef,wakeUt).
-        IF TIME:SECONDS >= wakeUt { BREAK. }
-        WAIT MIN(5,MAX(0.1,wakeUt-TIME:SECONDS)).
-    }
-    SET WARP TO 0.
-    WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED OR ABORT.
-    IF alarm <> "" { DELETEALARM(alarm). }
-}
-
 GLOBAL FUNCTION phaseScienceEntry {
     SET WARP TO 0.
     WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED OR ABORT.
@@ -259,7 +236,8 @@ GLOBAL FUNCTION phaseScienceEntry {
             IF TIME:SECONDS >= nextReport {
                 mLog("STATS science-entry live body=" + SHIP:BODY:NAME
                     + " altitude=" + ROUND(SHIP:ALTITUDE,1) + " vs=" + ROUND(SHIP:VERTICALSPEED,1)
-                    + " speed=" + ROUND(SHIP:AIRSPEED,1) + " ec=" + ROUND(shipPowerFraction(),3)
+                    + " speed=" + ROUND(SHIP:AIRSPEED,1) + " qAtm=" + SHIP:Q
+                    + " mass=" + SHIP:MASS + " stageDv=" + ROUND(STAGE:DELTAV:VACUUM,1) + " ec=" + ROUND(shipPowerFraction(),3)
                     + " homeLink=" + HOMECONNECTION:ISCONNECTED + " inAtmo=" + inAtmo).
                 SET nextReport TO TIME:SECONDS+10.
             }
