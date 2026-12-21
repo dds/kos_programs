@@ -1,6 +1,6 @@
 # Flight software worklist
 
-Reviewed 2026-12-20. Keep open work and the latest comparison flight here.
+Reviewed 2026-12-21. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
@@ -58,6 +58,13 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Flight validation
 
+- [ ] Verify Ascent Guidance on an existing flight and a new probe after a
+  full KSP restart. The save repair and future-build patch are documented
+  under Development in the README.
+- [ ] Check Espoir Mun LAND_DEORBIT `free=` against 60,000 bytes after
+  refreshing the split launch libraries. Offline compilation estimates
+  about 64 KB free from a previous low of 40,187. Confirm offline PRELAUNCH,
+  LAUNCH, PARK and RETURN_SETUP, plus a normal Kerbin atmospheric ascent.
 - [x] Mun C1.5 released `lander_decoupler` at UT 6811905.1, resumed on
   stage 1 and touched down 3.9 m from target with 1,563.7 m/s remaining.
 - [ ] Verify C1.5 resumes `LAUNCH` from the Mun without binding MechJeb

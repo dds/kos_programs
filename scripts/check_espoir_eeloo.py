@@ -91,7 +91,7 @@ def check_profiles():
 def check_moho_launch_window():
     from check_rendezvous import fixture, V, source_call, L
     from check_survey_orbit import propagate
-    pre=(ROOT/'lib/prelaunch.ks').read_text()
+    pre=(ROOT/'lib/prelaunch.ks').read_text()+(ROOT/'lib/prelaunch_plan.ks').read_text()
     cfg=profile('moho_flyby')
     assert cfg['LIBS_EXTRA']==['lambert@PRELAUNCH']
     env,saved=fixture()

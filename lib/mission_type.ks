@@ -13,6 +13,9 @@ GLOBAL MISSION_TYPE IS "".
 GLOBAL TARGET_ IS "".
 GLOBAL RENDEZVOUS_TARGET IS "".
 GLOBAL ASTEROID_TARGET IS "".
+// Read before PRELAUNCH loads so a configured plane always gets a planner.
+GLOBAL LAUNCH_PLANE_MODE IS "".
+GLOBAL CAPTURE_LAN IS -1.
 // Opt-in disk-only prefetch of the next two distinct phase bands.
 GLOBAL MISSION_CACHE_NEXT_BAND IS 0.
 // Initial phase bands of a profile rewrite, retained before that boot.
@@ -133,6 +136,14 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
     RETURN roots.
 }
 
+// The future profile runs on an airless moon, even when the parent
+// mission is still on Kerbin. Its generated sequence includes RETURN_SETUP.
+GLOBAL FUNCTION surfaceReturnRoots {
+    PARAMETER bandKey.
+    IF bandKey = "PRELAUNCH" { RETURN LIST("core","prelaunch","return_setup"). }
+    RETURN LIST("core","ascent","return_setup","solar").
+}
+
 // Next-band files are cached without executing them in the current program.
 // Retain two distinct bands so coast/refine loops do not hide capture, plus
 // an explicit profile-rewrite handoff. Boot reserves progress/log space; failure is
@@ -159,8 +170,13 @@ GLOBAL FUNCTION missionTypeCacheRoots {
             }
             FOR handoffPhase IN MISSION_CACHE_HANDOFF_PHASES {
                 LOCAL handoffBand IS bootLibBandForPhase(handoffPhase,handoffPhase).
-                missionAppendUnique(roots,bootLibBandRoots(handoffBand)).
-                missionAppendUnique(roots,missionTypeConditionalRoots(handoffBand)).
+                IF (handoffBand = "PRELAUNCH" OR handoffBand = "LAUNCH")
+                        AND SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP") {
+                    missionAppendUnique(roots,surfaceReturnRoots(handoffBand)).
+                } ELSE {
+                    missionAppendUnique(roots,bootLibBandRoots(handoffBand)).
+                    missionAppendUnique(roots,missionTypeConditionalRoots(handoffBand)).
+                }
             }
             LOCAL assistAhead IS FALSE.
             FOR phaseName IN SEQUENCE {

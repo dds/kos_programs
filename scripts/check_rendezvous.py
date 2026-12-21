@@ -155,7 +155,7 @@ def check_budgets_and_native_intercept():
 
 
 def check_launch_target_consent():
-    pre=(ROOT/'lib/prelaunch.ks').read_text()
+    pre=(ROOT/'lib/prelaunch.ks').read_text()+(ROOT/'lib/prelaunch_plan.ks').read_text()
     env,state=fixture()
     peer=env['other']
     peer.NAME=Text('Espoir-Minmus-Lander-C1 Debris')
@@ -165,7 +165,7 @@ def check_launch_target_consent():
         missionOverrideUpdate=updates.update,confirmLaunch=lambda:True,
         nextPhase=lambda seq:events.append('launch'),yieldToPrompt=lambda:events.append('held'),
         _prelaunchToVessel=lambda name:events.append(name))
-    for name in ('_prelaunchRdvTarget','_prelaunchNextPhaseIs','_prelaunchClearPlanState','phasePrelaunch'):
+    for name in ('prelaunchPlanWindow','_prelaunchRdvTarget','_prelaunchNextPhaseIs','_prelaunchClearPlanState','phasePrelaunch'):
         env[name]=lambda *args,name=name:source_call(pre,name,env,*args)
     env['phasePrelaunch']()
     assert not updates and events==['launch']
@@ -230,7 +230,7 @@ def check_lko_pair():
         assert cfg['MISSION_CACHE_NEXT_BAND']==1
         for phase in cfg['SEQUENCE']:assert closure(phases[phase.lower()],deps)
     assert 'lambert' in closure(phases['rdv'],deps) and 'match' in bands['rendezvous']
-    pre=((ROOT/'lib/prelaunch.ks').read_text()+(ROOT/'lib/launch_window.ks').read_text()).replace('LIST TARGETS IN vs.', 'LOCAL vs IS fixture_targets().')
+    pre=((ROOT/'lib/prelaunch.ks').read_text()+(ROOT/'lib/prelaunch_plan.ks').read_text()+(ROOT/'lib/launch_window.ks').read_text()).replace('LIST TARGETS IN vs.', 'LOCAL vs IS fixture_targets().')
     env,state=fixture()
     ship,peer=env['SHIP'],env['other']
     ship.BODY.NAME='Kerbin';ship.BODY.ROTATIONPERIOD=21600
@@ -251,7 +251,7 @@ def check_lko_pair():
         nextPhase=lambda seq:events.append('advance'),yieldToPrompt=lambda:events.append('hold'),
         _norm180=lambda x:(x+180)%360-180,ABS=abs,
         _siteDirAt=lambda ut:V((math.cos((ut-1000)*math.tau/21600),0,math.sin((ut-1000)*math.tau/21600))))
-    for name in ('_vesselNamed','_prelaunchToVessel','_rdvLeadAngle','_tgtDirAt','_prelaunchNextPhaseIs','_prelaunchRdvTarget'):
+    for name in ('prelaunchPlanWindow','_vesselNamed','_prelaunchToVessel','_rdvLeadAngle','_tgtDirAt','_prelaunchNextPhaseIs','_prelaunchRdvTarget'):
         env[name]=lambda *args,name=name:source_call(pre,name,env,*args)
     env.update(target,launchSeq=target['SEQUENCE'],HASTARGET=True,TARGET=peer)
     source_call(pre,'phasePrelaunch',env)

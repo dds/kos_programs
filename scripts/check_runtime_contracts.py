@@ -399,7 +399,7 @@ def check_cutoff_handoffs():
     watchdog=function_body((ROOT/'lib/suborbit.ks').read_text(),'_armDescentWatchdog')
     assert watchdog.index('thrustCutoff(FALSE)')<watchdog.index('stateSet("phase", "DESCENT")')
     assert 'IF NOT thrustCutoffOk()' not in watchdog
-    abort=function_body((ROOT/'lib/launch.ks').read_text(),'launchAbort')
+    abort=function_body((ROOT/'lib/launch_core.ks').read_text(),'launchAbort')
     assert abort.index('ABORT ON.')<abort.index('thrustCutoff(FALSE)')<abort.index('REBOOT.')
     print('PASS: cutoff fault blocks phase advancement; landing verifies zero before rebinding; direct burn families load shared cutoff offline')
 

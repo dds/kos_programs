@@ -1175,6 +1175,23 @@ leg's log, rewinds `phase` to the start of the sequence, stamps a fresh
 
 ## Architecture
 
+### Launch and return storage
+
+Atmospheric LAUNCH uses MechJeb. On airless bodies the loader selects
+`ascent` for climb and circularization. Both paths use `launch_core` for
+staging, abort, thrust cutoff and parking. Direct surface returns keep
+the launch confirmation and skip the plane and transfer planner. Rendezvous
+and configured plane launches retain their window checks. Reboot with
+an archive link once to refresh the split libraries before going offline.
+
+For Espoir Mun returns, check `free=` at LAND_DEORBIT. Below 60,000 free
+bytes the computer warns and continues. To check a complete, freshly
+compiled library set, run
+`python3 -B scripts/check_deorbit_storage.py --compiled-dir /path/to/lib`.
+The estimate uses C1.5's original library footprint and assumes unchanged
+space for logs, mission data and other files. The in-flight reading includes
+those files and is the best measurement of actual space left.
+
 ### Boot chain
 
 `boot/boot.ks` (initially installed in the VAB) syncs only

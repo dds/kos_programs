@@ -1,7 +1,9 @@
 """Execute conditional orbital landing loads and their disabled-search path.
 
-Source fixtures only; native KSM sizes and CPU storage fit require a game boot.
+Pass --compiled-dir to check a complete compiled lib directory against C1.5.
 """
+import argparse
+from pathlib import Path
 import re
 from types import SimpleNamespace as NS
 
@@ -113,7 +115,84 @@ def check_boot_planning_and_cleanup():
     print('PASS: actual boot planner passes conditional closure into actual cleanup; fixed-site boots release unused wait/search libraries while automatic boots retain them, with validation and forecast retained in both')
 
 
+def check_return_cache():
+    from check_espoir_fleet import Map, profile
+    boot = (ROOT/'lib/boot_lib.ks').read_text()
+    deps, phases, bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
+    band_table = Map({k.upper():KList(p.upper() for p in ps) for k,ps in bands.items()})
+    env = flags('')
+    env.update(profile('mun_lander_return'))
+    env.update(SHIP=NS(BODY=NS(ATM=NS(EXISTS=False))), MISSION_ASSIST_ROUTE=KList(),
+               LIST=lambda *xs:KList(xs), dependencyBands=lambda:band_table,
+               bootLibPhaseRoots=lambda pn:KList(phases[pn.lower()]),
+               bootLibBandForPhase=lambda pn,default:next((b for b,ps in band_table.items() if pn in ps),default),
+               bootLibAddUnique=lambda xs,x:None if x in xs else xs.append(x),
+               missionAppendUnique=lambda dest,src:dest.extend(x for x in src if x not in dest),
+               missionHasPayload=lambda _:False)
+    def bind(source,name,key):
+        body = function_body(source,name)
+        env[name] = lambda arg:run(body,dict(env,**{key:arg}))
+    bind(boot,'bootLibBandRoots','band')
+    bind(TYPE,'surfaceReturnRoots','bandKey')
+    bind(TYPE,'missionTypeConditionalRoots','bandKey')
+
+    def loaded(band):
+        return closure(env['bootLibBandRoots'](band)+env['missionTypeConditionalRoots'](band),deps)
+
+    cache = run(function_body(TYPE,'missionTypeCacheRoots'),
+                dict(env,bandKey='LAND_DEORBIT',currentPhase='LAND_DEORBIT'))
+    installed = loaded('LAND_DEORBIT') | closure(cache,deps)
+    assert {'landing_brake','landing_coast','science_surface','return_setup','solar','recovery'} <= installed
+    assert not installed & {'launch','launch_payload','flightplan','ui','prelaunch_plan'}
+    env.update(MISSION_TYPE='surface_return', LAUNCH_PLANE_MODE='', CAPTURE_LAN=-1,
+               SEQUENCE=KList(['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']))
+    for band in ('PRELAUNCH','LAUNCH'):
+        assert loaded(band) <= installed, loaded(band)-installed
+    assert {'launch_core','ascent','thrust_cutoff','launch_window'} <= loaded('LAUNCH')
+    env['SEQUENCE'].append('FAIR')
+    assert 'launch_payload' in loaded('LAUNCH')
+    env['CAPTURE_LAN']=20
+    assert 'prelaunch_plan' in loaded('PRELAUNCH')
+    env.update(MISSION_TYPE='surface_rdv',CAPTURE_LAN=-1)
+    assert 'prelaunch_plan' in loaded('PRELAUNCH')
+    env['SHIP'].BODY.ATM.EXISTS=True
+    assert {'launch','launch_payload','launch_core','recovery'} <= loaded('LAUNCH')
+    assert 'ascent' not in loaded('LAUNCH')
+    print('PASS: Mun return caches vacuum ascent and PARK through landing, preserves plane planning and isolates MJ')
+    return installed | {'boot_lib', 'rocket_craft', 'resume'}
+
+
+def check_compiled_budget(installed, directory):
+    # C1.5 before the split, 327328 bytes of installed libraries and a
+    # low-water reading of 40187 free. Hold the other disk use constant.
+    used = sum((directory / (lib+'.ksm')).stat().st_size for lib in installed)
+    free = 40187 + 327328 - used
+    if free < 60000:
+        raise AssertionError(f'LAND_DEORBIT estimated free {free} below 60000 ({used} library bytes)')
+    print(f'PASS: LAND_DEORBIT {used} library bytes, estimated {free} free at C1.5 baseline')
+
+
+def check_storage_warning():
+    stats = function_body((ROOT/'lib/phases.ks').read_text(), '_logPhaseStats')
+    for phase, free, warn in [('LAND_DEORBIT',59999,True),('LAND_DEORBIT',60000,False),
+                              ('LAND_ASSIST',20000,False)]:
+        warnings = []
+        # The source interpreter normally ignores log calls.
+        run(re.sub(r'mLogWarn\(.*?\)\.', 'warnFixture(TRUE).', stats),
+            dict(phase=phase,CORE=NS(VOLUME=NS(FREESPACE=free)),
+                 warnFixture=warnings.append))
+        assert bool(warnings) == warn
+    print('PASS: deorbit storage warning below 60000 bytes, no change to mission control')
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--compiled-dir',type=Path)
+    args = parser.parse_args()
+    installed = check_return_cache()
+    if args.compiled_dir:
+        check_compiled_budget(installed,args.compiled_dir)
+    check_storage_warning()
     check_optional_dependency_closure()
     check_disabled_picker_and_required_site()
     check_boot_planning_and_cleanup()

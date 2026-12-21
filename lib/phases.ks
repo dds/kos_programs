@@ -174,6 +174,9 @@ LOCAL FUNCTION _logPhaseStats {
         + " ecc=" + ROUND(SHIP:ORBIT:ECCENTRICITY,4)
         + " band=" + stateGet("lib_band", "")
         + " free=" + ROUND(CORE:VOLUME:FREESPACE,0)).
+    IF phase = "LAND_DEORBIT" AND CORE:VOLUME:FREESPACE < 60000 {
+        mLogWarn("STATS deorbit storage below goal free=" + CORE:VOLUME:FREESPACE + " goal=60000").
+    }
 }
 
 GLOBAL FUNCTION nextPhase {

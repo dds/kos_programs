@@ -64,8 +64,8 @@ def capture(pattern, source):
 
 def fairing_release():
     from check_runtime_contracts import run
-    launch = (ROOT / 'lib/launch.ks').read_text()
-    fair = body(launch, 'phaseFairing')
+    launch = (ROOT / 'lib/launch_core.ks').read_text()
+    fair = body((ROOT / 'lib/launch_payload.ks').read_text(), 'phaseFairing')
     assert 'GLOBAL FAIRING_COAST_ALT IS 0.' in launch
     assert 'GLOBAL EXTEND_ALT IS 73500.' in launch
     assert 'SET FAIRING_COAST_ALT TO 65000.' in (ROOT / 'craft/Espoir.ks').read_text()
@@ -167,7 +167,7 @@ def launch_geometry():
                            if crossing + orbit * 21600 - lead >= reboot_delay + 15)
             assert min(candidates) == expected
     # True relative-plane angle: LAN is irrelevant for equatorial orbits.
-    launch = (ROOT / 'lib/launch.ks').read_text()
+    launch = (ROOT / 'lib/launch_core.ks').read_text()
     plane_expr = capture(r'LOCAL planeCos IS (.*?)\.\s*LOCAL planeErr', launch)
     for first, second, lan_error, expected in ((6, 6, 180, 12), (0, 0, 170, 0),
                                                (0, 6, 123, 6), (90, 90, 90, 90)):
@@ -302,7 +302,7 @@ def staged_burn():
 
 
 def integration():
-    prelaunch = (ROOT / 'lib/prelaunch.ks').read_text()
+    prelaunch = (ROOT / 'lib/prelaunch_plan.ks').read_text()
     launch = (ROOT / 'lib/launch.ks').read_text()
     xfer = (ROOT / 'lib/xfer_plan.ks').read_text()
     # Deadlines survive reload; no blocking wait remains before band load.

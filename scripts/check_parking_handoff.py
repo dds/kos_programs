@@ -5,7 +5,7 @@ import check_landing_guidance as ks
 from check_codebase import ROOT, function_body, mask
 
 SOURCE=(ROOT/'lib/launch.ks').read_text()
-ASCENT=(ROOT/'lib/ascent.ks').read_text()
+ASCENT=(ROOT/'lib/launch_core.ks').read_text()
 ks.SOURCES+='\n'+SOURCE+'\n'+ASCENT
 
 
@@ -27,6 +27,9 @@ def fixture(mode='normal'):
              _launchHasAtmosphere=lambda:mode!='airless',
              _isParkingOrbitStable=lambda:env['SHIP'].PERIAPSIS>70200,
              yieldToPrompt=lambda:env.update(phaseShouldYield=True))
+    env['SHIP'].BODY=NS(ATM=NS(EXISTS=mode!='airless'))
+    if mode!='airless':
+        env['atmosphericParkingReady']=lambda:ks.call('atmosphericParkingReady',env)
     def wait(seconds):
         env['TIME'].SECONDS+=seconds
         events.append(('wait',seconds))
@@ -79,9 +82,9 @@ def check_controller_completion():
         if mode in ('normal','foreign-node'):assert env['TIME'].SECONDS>=2
         else:assert env['TIME'].SECONDS==0
         assert env['HASNODE']==(mode!='normal')
-    source=function_body(SOURCE,'phaseParking')
+    source=function_body(ASCENT,'phaseParking')
     assert source.index('_parkingControllerHandoff()')<source.index('nextPhase(launchSeq)')
-    assert 'REMOVE' not in mask(function_body(SOURCE,'_parkingControllerHandoff'))
+    assert 'REMOVE' not in mask(function_body(ASCENT,'_parkingControllerHandoff')+function_body(SOURCE,'atmosphericParkingReady'))
     print('PASS: bridge without NODE waits for MJ ascent completion, verifies cutoff before advancing, preserves foreign nodes, and leaves native airless/no-addon insertion independent')
 
 

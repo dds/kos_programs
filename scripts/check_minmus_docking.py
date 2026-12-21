@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 from check_rendezvous import ROOT, Record, KItems, V, Text, profile, fixture, Orbit, source_call
 from check_codebase import command_entrypoint_errors, closure, dependency_tables, function_body
 
-PRE = (ROOT/'lib/prelaunch.ks').read_text()
+PRE = (ROOT/'lib/prelaunch.ks').read_text()+(ROOT/'lib/prelaunch_plan.ks').read_text()
 WINDOW = (ROOT/'lib/launch_window.ks').read_text().replace('LIST TARGETS IN vs.', 'LOCAL vs IS fixture_targets().')
 GUIDANCE = (ROOT/'lib/dock_rcs.ks').read_text()
 COMMAND = (ROOT/'cmd/dock.ks').read_text()
@@ -33,7 +33,7 @@ def check_pair():
         assert mission['MISSION_CACHE_NEXT_BAND']==1 and mission['DONE_SOLAR_ALIGN']==0
         for phase in mission['SEQUENCE']:assert closure(phases[phase.lower()],deps)
     for phase in ('launch','prelaunch'):assert 'launch_window' in closure(phases[phase],deps)
-    assert 'SET LAUNCH_STAGE_LIMIT TO STAGE:NUMBER.' in function_body((ROOT/'lib/launch.ks').read_text(),'phaseLaunch')
+    assert 'SET LAUNCH_STAGE_LIMIT TO STAGE:NUMBER.' in function_body((ROOT/'lib/launch_core.ks').read_text(),'phaseLaunch')
     assert 'surfaceRdvReady(TRUE)' in function_body(WINDOW,'launchWaitForLiftoff')
     assert not command_entrypoint_errors(SELECT)
     env,state=fixture()

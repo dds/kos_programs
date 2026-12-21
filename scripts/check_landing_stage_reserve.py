@@ -54,7 +54,7 @@ def check_landing_boundary():
     setup=(ROOT/'lib/return_setup.ks').read_text()
     assert 'missionOverrideClear().' in function_body(setup,'_beginLegProfile')
     assert '_beginLegProfile("surface_return")' in function_body(setup,'phaseSurfaceReturnSetup')
-    launch=(ROOT/'lib/launch.ks').read_text()
+    launch=(ROOT/'lib/launch_core.ks').read_text()
     assert 'GLOBAL ASCENT_STAGED IS FALSE.' in launch
     print('PASS: actual 3->2 landing handoff carries return wet mass, consumes transfer fuel first and cannot select/ignite stage1 after stage2 exhaustion; surface-return setup clears the landing-only override and ascent retains its own staging')
 

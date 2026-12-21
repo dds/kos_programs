@@ -983,6 +983,19 @@ GLOBAL FUNCTION bootPreamble {
 
 GLOBAL FUNCTION bootLibBandRoots {
     PARAMETER band.
+    IF band = "PRELAUNCH" AND MISSION_TYPE = "surface_return"
+            AND NOT SEQUENCE:CONTAINS("RDV") AND CAPTURE_LAN < 0
+            AND (LAUNCH_PLANE_MODE = "" OR LAUNCH_PLANE_MODE = "DIRECT") {
+        RETURN surfaceReturnRoots(band).
+    }
+    IF band = "LAUNCH" AND NOT SHIP:BODY:ATM:EXISTS {
+        LOCAL vacuum IS LIST("core","ascent").
+        IF MISSION_TYPE = "surface_return" { SET vacuum TO surfaceReturnRoots(band). }
+        IF SEQUENCE:LENGTH = 0 OR SEQUENCE:CONTAINS("FAIR") OR SEQUENCE:CONTAINS("ANTS") {
+            vacuum:ADD("launch_payload").
+        }
+        RETURN vacuum.
+    }
     LOCAL pr IS LIST("core").
     LOCAL bands IS dependencyBands().
     LOCAL roots IS LIST().
