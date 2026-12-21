@@ -91,7 +91,14 @@ original investigations, completed changes and superseded plans. Use the
   `cmd/capsulereturn.ks` before entry.
 - [ ] Check shielded Mun 44 km entry with the Minmus assist policy. Verify
   KSC targeting, cutoff and release at 58 km above 2,700 m/s or 49.5 km
-  otherwise. For assisted high entries check Pe repair, 10 m/s
+  otherwise. C1.5 flew the previous passive 45/56 km plan. At UT 6847000.6
+  separation was confirmed at 55.90 km and 3,064 m/s. The separator was
+  already at 100%. The Science Jr. exploded just before shield collision
+  warnings and core loss. Cause unconfirmed. Test the assist before changing
+  the separation angle. The C1.5 replay in `check_aerobrake_assist.py`
+  estimates 521 m/s applied and 2,622 m/s at 58 km without drag. Check the
+  real airspeed and clearance, especially on the slower release branch.
+  For assisted high entries check Pe repair, 10 m/s
   reserve and a fresh KAC alarm after each skip out of the atmosphere.
 - [ ] Repeat a 15 km polar relaunch with `cmd/orbit.ks` in low mode and
   a second waypoint via `cmd/visit.ks`. Check the 500 m/s SHAPE reserve.

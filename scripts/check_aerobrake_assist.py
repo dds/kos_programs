@@ -50,7 +50,8 @@ def slew(current,desired,maximum_degrees):
     return Vec((math.cos(angle),math.sin(angle),0))
 
 
-def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000., ap=47600000.):
+def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000., ap=47600000.,
+            isp=315, inclination=0):
     env=ks.environment()
     mu,radius=3.5316e12,600000.
     semi=(pe+ap)/2;ecc=(ap-pe)/(ap+pe);motion=math.sqrt(mu/semi**3)
@@ -67,7 +68,7 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000
                     semi*motion*math.sqrt(1-ecc**2)*math.cos(anomaly)/(1-ecc*math.cos(anomaly))],
                mass=1.,actual_dv=0.,throttle='0',steering='',min_pe=pe-radius,max_pe=pe-radius,
                thrust_history=[],state_history=[],drag=0.,turn_rate=math.inf)
-    dry=math.exp(-available/(315*9.80665))
+    dry=math.exp(-available/(isp*9.80665))
     data={} if saved is None else dict(saved)
     ship=NS(BODY=NS(NAME='Kerbin',RADIUS=radius,MU=mu,POSITION=Vec((0,0,0)),ROTATIONPERIOD=21600),
             STATUS='ORBITING',MASS=1.,THRUST=0.,AVAILABLETHRUST=thrust,Q=.02,
@@ -75,8 +76,10 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000
             ORBIT=NS(ECCENTRICITY=ecc),DELTAV=NS(VACUUM=available),
             CONTROL=NS(MAINTHROTTLE=0.,PILOTMAINTHROTTLE=0.),
             VELOCITY=NS(),FACING=NS(FOREVECTOR=Vec((0,-1,0))),
-            ENGINES=[NS(IGNITION=True,FLAMEOUT=False,AVAILABLETHRUST=thrust,THROTTLELOCK=False,VISP=315)])
+            ENGINES=[NS(IGNITION=True,FLAMEOUT=False,AVAILABLETHRUST=thrust,THROTTLELOCK=False,VISP=isp)])
     stage=NS(NUMBER=1,DELTAV=NS(VACUUM=available))
+    # Project the surface velocity into the two-dimensional orbit model.
+    spin=2*math.pi/ship.BODY.ROTATIONPERIOD*math.cos(math.radians(inclination))
     def refresh():
         x,y=state['pos'];vx,vy=state['vel'];rr=math.hypot(x,y)
         h=x*vy-y*vx;energy=(vx*vx+vy*vy)/2-mu/rr
@@ -86,9 +89,8 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000
         ship.ORBIT.ECCENTRICITY=ecc;ship.ALTITUDE=rr-radius;ship.MASS=state['mass']
         ship.VERTICALSPEED=(x*vx+y*vy)/rr
         ship.POSITION=Vec((x,y,0));ship.VELOCITY.ORBIT=Vec((vx,vy,0))
-        spin=2*math.pi/21600
         ship.VELOCITY.SURFACE=Vec((vx+spin*y,vy-spin*x,0))
-        ship.DELTAV.VACUUM=stage.DELTAV.VACUUM=max(0,315*9.80665*math.log(state['mass']/dry))
+        ship.DELTAV.VACUUM=stage.DELTAV.VACUUM=max(0,isp*9.80665*math.log(state['mass']/dry))
         state['min_pe']=min(state['min_pe'],ship.PERIAPSIS);state['max_pe']=max(state['max_pe'],ship.PERIAPSIS)
         if energy<0 and ecc>1e-8:
             semi=-mu/(2*energy)
@@ -119,7 +121,7 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000
         ship.CONTROL.MAINTHROTTLE=throttle;ship.THRUST=throttle*ship.AVAILABLETHRUST
         state['thrust_history'].append((env['TIME'].SECONDS,ship.THRUST))
         x,y=state['pos'];vx,vy=state['vel'];rr=math.hypot(x,y);vv=math.hypot(vx,vy)
-        mass_before=state['mass'];flow=ship.THRUST/(315*9.80665)
+        mass_before=state['mass'];flow=ship.THRUST/(isp*9.80665)
         accel=ship.THRUST/(mass_before-flow*dt/2);direction=ship.FACING.FOREVECTOR
         # Independent small-step point mass; midpoint gravity/mass and exact
         # propellant accounting avoid a first-order impulse bias at high TWR.
@@ -130,7 +132,7 @@ def fixture(available=869, before_entry=None, saved=None, thrust=2.74, pe=653000
         state['pos']=[x+vx*dt+ax*dt*dt/2,y+vy*dt+ay*dt*dt/2]
         state['vel']=[vx+ax*dt,vy+ay*dt]
         state['mass']-=flow*dt
-        state['actual_dv']+=315*9.80665*math.log(mass_before/state['mass']);env['TIME'].SECONDS+=dt
+        state['actual_dv']+=isp*9.80665*math.log(mass_before/state['mass']);env['TIME'].SECONDS+=dt
         refresh()
     def cutoff(release=True):
         owner=env.get('control')
@@ -299,6 +301,31 @@ def check_mun_entry():
             assert sim['actual_dv']>50 and env['SHIP'].APOAPSIS<5000000
             assert 52000<=sim['min_pe']<=sim['max_pe']<=53000
     print('PASS: Mun-like 52.5 km entry lowers Ap with 10 m/s retained and refuses ignition after excessive drag')
+
+
+def check_mun_c15_entry():
+    # UT 6846012.25. Normalize to one tonne as in fixture(). The 4 Spiders
+    # share one tank. Retain all 50 units of ablator through the burn.
+    dry = 1.011464877 + 50*.001
+    mass = dry + (19.595383 + 23.949908)*.005
+    budget = 290*9.80665*math.log(mass/dry)
+    pe = 644180.1075
+    env,sim,data,_ = fixture(before_entry=285,pe=pe,ap=2*6199102.29187-pe,
+                             available=budget,thrust=8/mass,isp=290,inclination=49.87)
+    sim['turn_rate'] = 5
+    env.update(releaseAlt=58000)
+    plan = run_assist(env,44000,44500,43500)
+    ship = env['SHIP']
+    assert plan['OK'] and 510 < sim['actual_dv'] <= budget-10
+    assert ship.THRUST == 0 and ship.DELTAV.VACUUM >= 10 and not data['aerobrake_ap_active']
+    assert ship.ALTITUDE > 70000 and 43500 <= sim['min_pe'] <= sim['max_pe'] <= 44500
+    # Coast without drag to the speed decision. No debris/thermal model.
+    for _ in range(1000):
+        if ship.ALTITUDE <= 58000:break
+        env['fixture_wait'](.5)
+    assert 57500 < ship.ALTITUDE <= 58000 and ship.VERTICALSPEED < 0
+    assert 2500 < ship.VELOCITY.SURFACE.MAG < 2700
+    print(f'PASS: assisted Mun C1.5 replay at 58 km, projected airspeed {ship.VELOCITY.SURFACE.MAG:.0f} m/s, no heating or collision simulation')
 
 
 def check_capsule_braking():
@@ -557,6 +584,7 @@ if __name__=='__main__':
     for mode in ('RETROGRADE','PROGRADE'):check_live_entry_orientation(mode)
     check_finite_plan()
     check_mun_entry()
+    check_mun_c15_entry()
     check_capsule_clearance()
     check_capsule_braking()
     for turn_rate in (0,5):check_powered_alignment(turn_rate)
