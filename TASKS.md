@@ -58,6 +58,10 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Flight validation
 
+- [ ] Revalidate Mun C1.5's retained 36.2 m/s node after the Rocket Sound
+  Enhancement fix. Check zero thrust before the stage 2 to 1 handoff,
+  four retained engine ignitions, landing legs and intact return hardware.
+
 - [ ] On the held Mun flight, switch active waypoints and repeat
   `landsite.ks` with a radius from `LAND_DEORBIT`. Check the search center.
   Compare `landlight` status before reboot with the new deorbit coordinates

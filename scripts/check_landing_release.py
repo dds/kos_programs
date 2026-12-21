@@ -142,8 +142,11 @@ def check_handoff_and_shared_snapshot():
 
 def check_espoir_release_slot():
     env,ctx,_,pair,separator,events=fixture()
+    # Mun C1.5 boot 023. Rocket Sound Enhancement decorates both live and
+    # spent separators, inert hardware and the retained engine cluster.
+    separator.MODULES.extend(['RSE_Coupler','ShipEffectsCollisions'])
     for engine in pair:
-        engine.MODULES.extend(['ModuleGimbal','FXModuleLookAtConstraint'])
+        engine.MODULES.extend(['ModuleGimbal','FXModuleLookAtConstraint','RSE_Engines','ShipEffectsCollisions'])
     def accessory(name,modules):
         part=NS(UID=name,NAME=name,TAG=name,STAGE=0,DECOUPLEDIN=0,DECOUPLER=separator,
                 MASS=0,RESOURCES=KList(),MODULES=KList(modules),live=None)
@@ -151,9 +154,10 @@ def check_espoir_release_slot():
         part.GETMODULE=lambda mod:NS(HASEVENT=lambda event:part.live==(mod,event))
         env['SHIP'].PARTS.ADD(part)
         return part
-    fairing=accessory('main_fairing',['ModuleProceduralFairing'])
+    adapter=accessory('adapter',['ShipEffectsCollisions'])
+    fairing=accessory('main_fairing',['ModuleProceduralFairing','ShipEffectsCollisions'])
     plate=accessory('EnginePlate5',['ModuleDynamicNodes','ModuleDecouple','KRnDModule','AYPart',
-                                    'ModulePartVariants','ModuleJettison','KOSNameTag'])
+                                    'ModulePartVariants','ModuleJettison','KOSNameTag','RSE_Coupler','ShipEffectsCollisions'])
     plate.ISTYPE=lambda kind:kind=='Separator'
     plate.ISDECOUPLED=True
     audit=env['vesselLandingReleaseInfo']
@@ -162,6 +166,12 @@ def check_espoir_release_slot():
     for staged in (False,True):
         plate.STAGED=staged
         assert audit()['OK'] and env['landingBrakeStack']()['VALID'],audit()
+    for part,module in ((separator,'RSE_Unknown'),(adapter,'RSE_Coupler'),(separator,'RSE_Engines'),
+                        (pair[0],'RSE_Coupler'),(adapter,'ModuleDecouple'),(separator,'ModuleParachute')):
+        part.MODULES.ADD(module)
+        rejected=audit()
+        assert not rejected['OK'] and module in rejected['REASON'] and not env['landingBrakeStack']()['VALID']
+        part.MODULES.pop()
     for part,key,bad in [(fairing,'live',('ModuleProceduralFairing','Deploy')),
                          (fairing,'TAG','other'),(fairing,'DECOUPLEDIN',-1),
                          (plate,'ISDECOUPLED',False),(plate,'DECOUPLEDIN',-1),
@@ -179,7 +189,7 @@ def check_espoir_release_slot():
     env['SHIP'].THRUST=0
     env['landingStageDisposalTick'](ctx)
     assert not ctx['DISCARD_PENDING'] and not events
-    print('PASS: Lander2 spent plate accepts either staged flag only behind the tagged separator. Active events also cancel a pending handoff')
+    print('PASS: C1.5 audio modules match verified roles only. Unknown modules, additional staging actions and live plate events still block handoff')
 
 
 def check_refusals():

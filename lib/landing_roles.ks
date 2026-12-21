@@ -153,12 +153,14 @@ GLOBAL FUNCTION vesselLandingReleaseAudit {
         }
     }
     IF arrivals:LENGTH = 0 { RETURN result. }
+    // Rocket Sound Enhancement observes collisions on any part. Its engine
+    // and coupler audio modules belong only on the roles checked below.
     LOCAL passive IS LIST("ModulePartVariants","ModuleCargoPart","KOSNameTag",
         "KRnDModule","AYPart","GPWSGear","ModuleTestSubject","ModuleColorChanger",
         "FXModuleThrottleEffects","ModuleWheelBase","ModuleWheelSuspension",
         "ModuleWheelDeployment","ModuleWheelLock","ModuleWheelDamage",
         "ModuleCargoBay","ModuleStructuralNode","ModuleStructuralNodeToggle",
-        "ModuleRestockModifyFairingMaterials").
+        "ModuleRestockModifyFairingMaterials","ShipEffectsCollisions").
     FOR part IN SHIP:PARTS {
         SET result["REASON"] TO "landing-legs-not-retained".
         IF (part:HASMODULE("ModuleWheelBase") OR part:HASMODULE("ModuleLandingLeg"))
@@ -169,7 +171,9 @@ GLOBAL FUNCTION vesselLandingReleaseAudit {
                 LOCAL allowed IS passive:CONTAINS(moduleName).
                 IF arrivals:CONTAINS(part:UID) AND (moduleName = "ModuleEngines" OR moduleName = "ModuleEnginesFX"
                         OR moduleName = "ModuleJettison" OR moduleName = "ModuleGimbal"
-                        OR moduleName = "FXModuleLookAtConstraint") { SET allowed TO TRUE. }
+                        OR moduleName = "FXModuleLookAtConstraint" OR moduleName = "RSE_Engines") {
+                    SET allowed TO TRUE.
+                }
                 // Espoir retains the already deployed fairing base and spent
                 // engine plate on the transfer side until this separation.
                 IF NOT allowed AND part:DECOUPLEDIN = nextStage {
@@ -178,12 +182,14 @@ GLOBAL FUNCTION vesselLandingReleaseAudit {
                         SET allowed TO TRUE.
                     }
                     IF spentPlate AND (moduleName = "ModuleDynamicNodes" OR moduleName = "ModuleDecouple"
-                            OR moduleName = "ModuleJettison") {
+                            OR moduleName = "ModuleJettison" OR moduleName = "RSE_Coupler") {
                         SET allowed TO TRUE.
                     }
                 }
                 IF part:UID = separator:UID AND (moduleName = "ModuleDecouple" OR moduleName = "ModuleAnchoredDecoupler"
-                        OR moduleName = "ModuleToggleCrossfeed") { SET allowed TO TRUE. }
+                        OR moduleName = "ModuleToggleCrossfeed" OR moduleName = "RSE_Coupler") {
+                    SET allowed TO TRUE.
+                }
                 IF NOT allowed {
                     SET result["REASON"] TO "unexpected-release-slot-module:"+moduleName+" part="+part:NAME.
                     RETURN result.

@@ -324,7 +324,7 @@ mixed future engine groups remain unsupported; `STATS landing-stack` explains
 why an orbital plan was rejected. Return-stage engines below the landing floor
 remain excluded from descent, while their wet mass is retained.
 
-Espoir's two Minmus lander profiles use `lander_decoupler` and enable
+Espoir's Mun return and both Minmus lander profiles use `lander_decoupler` and enable
 `LANDING_RELEASE_AFTER_BRAKE=1`: brake with the transfer engine, then cut thrust
 and attempt the tagged handoff once horizontal speed reaches `APPROACH_HSPEED`.
 The separator and retained landing engines must share the next staging slot.
@@ -336,6 +336,13 @@ The orbital forecast drops the same unused fuel/dry mass and reserves the
 weaker landing engines' flare height. Other profiles retain their existing
 policy unless explicitly enabled. Old saved numeric floors remain in force;
 review hardware before changing one with `cmd/landingstages`.
+
+The deorbit forecast and live release audit recognize Rocket Sound
+Enhancement collision audio (`ShipEffectsCollisions`), `RSE_Engines` on
+the incoming landing engines and `RSE_Coupler` on the designated separator
+or a verified spent plate. An unknown module still blocks the handoff.
+After a release audit failure in parking orbit, keep the unflown node and
+reboot with a link to revalidate after correcting the cause.
 
 On a fixed site with a tagged two-stage stack, the planner estimates drift
 between separation and the flare. The transfer engine can turn horizontal
