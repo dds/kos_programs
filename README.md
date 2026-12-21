@@ -4743,6 +4743,19 @@ state converter.
 
 ## Development
 
+- To restore MechJeb features on the Deck, quit KSP or return to its main
+  menu. From the KSP installation directory, preview the changes with
+  `python3 Ships/Script/scripts/unlock_mechjeb.py "saves/<career>/persistent.sfs"`.
+  Add `--apply` to back up the original in the career's `Backup` directory
+  and replace the save. The script changes only saved MechJeb module
+  requirements. It leaves research, funds, plugin history and autopilot
+  settings alone. To roll back, quit KSP and copy the printed backup over
+  `persistent.sfs`. This also rolls back any play since the backup.
+  Use `--future --apply` to also install
+  `GameData/MechJebUnlocked/ZZZ-LocalUnlock.cfg` for new builds in **every**
+  career. Restart KSP after installing or removing it. If reverting, remove
+  the generated folder too if otherwise empty, since its name activates a
+  MechJeb patch.
 - `python3 -B scripts/ksp_snapshot.py` — create a private full-game `.tar.gz`
   snapshot locally, plus SHA-256 checksum and embedded mod/source manifest.
   Save and quit KSP first. For the Deck installation and separate kOS repo:
