@@ -317,7 +317,12 @@ GLOBAL FUNCTION phaseAerobrake {
                     IF ABORT OR phaseShouldYield { RETURN. }
                 } ELSE { _aerobrakeOrient(). }
                 aerobrakeApObserve(atmHeight).
-                WAIT 1.
+                // Poll the descending release window closely. A full second
+                // cost C1.2 more than 150 m at the first crossing.
+                IF releaseCapsule <> "" AND SHIP:VERTICALSPEED < 0
+                        AND SHIP:ALTITUDE <= 60000 AND SHIP:ALTITUDE >= 35000 {
+                    WAIT 0.1.
+                } ELSE { WAIT 1. }
             }
             IF ABORT OR phaseShouldYield { thrustCutoffOk(). RETURN. }
         }

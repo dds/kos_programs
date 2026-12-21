@@ -1981,8 +1981,12 @@ fuel and trajectory allow. Keep this craft active at 1× through entry.
 Cutoff depends on descent speed and the angle left to turn. The controller
 budgets 3°/s for steering and six seconds for cutoff and handoff, with a
 minimum of 500 m above the release point. The burn is optional.
-The stack tracks surface retrograde and tries to separate at **58 km ASL**
-on descent at any airspeed, even if the assist was skipped. Separation
+The stack tracks surface retrograde. At **58 km ASL** on descent it
+checks airspeed, even if the assist was skipped. At or below 2,700 m/s
+it keeps the propulsion section until **49.5 km ASL**. Faster entries
+release at 58 km to expose the shield early. The burn still budgets
+cutoff for the earlier crossing. Existing plans saved with a fixed 58 km
+release retain it. Separation
 requires verified throttle cutoff, alignment within 5°, safe pressure,
 the original separator and stored science. The capsule coasts through any
 skips without engine assistance. Check the `ENTRY` lines in KSP.log for
@@ -1996,7 +2000,7 @@ interrupted burn, Abort clear and 1×. Run during the Minmus escape coast
 or inbound at Kerbin outside the atmosphere with at least 900 s to Pe.
 Use **one** command, then `REBOOT.` after the armed message.
 
-- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry with braking assistance and 58 km release.
+- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry with braking assistance and the 49.5 km release policy above.
 - `RUNPATH("0:/cmd/capsulereturn.ks","brake").` selects experimental vacuum
   braking. MCC first raises Pe to 100 km. A retrograde burn there targets
   550 km Ap. A second burn at Ap lowers Pe to 44 km, with separation

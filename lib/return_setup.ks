@@ -110,7 +110,8 @@ LOCAL FUNCTION _returnCapsuleReady {
     ELSE IF stateGet("sample_capsule_attempt",FALSE) { SET reason TO "previous release attempt". }
     ELSE IF NOT RETURN_SEQUENCE:CONTAINS("SAMPLE_DESCENT") { SET reason TO "missing SAMPLE_DESCENT". }
     ELSE IF (RETURN_DESCENT_RELEASE_ALT = 0 OR RETURN_DESCENT_RELEASE_ALT >= RETURN_PE_MIN)
-            AND ((AEROBRAKE_AP_BURN <> 0 AND RETURN_DESCENT_RELEASE_ALT <> 58000)
+            AND ((AEROBRAKE_AP_BURN <> 0 AND RETURN_DESCENT_RELEASE_ALT <> 58000
+                AND RETURN_DESCENT_RELEASE_ALT <> 49500)
                 OR RETURN_REENTRY_DIR <> "RETROGRADE"
                 OR RETURN_PE_MIN <= 0 OR RETURN_PE_TOLERANCE < 0) {
         SET reason TO "check retrograde entry, Pe corridor and capsule braking mode".

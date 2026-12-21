@@ -82,8 +82,8 @@ def check_session():
     print('PASS: store-only dwell has no radio submissions and blocks handoff on unverified collection')
 
 
-def check_release(preentry, first=False, early=False):
-    gate=58000 if early else 45000
+def check_release(preentry, first=False, gate=45000):
+    early=gate in (58000,49500)
     faults = ('valid','abort','identity','storage','engine','node','alignment','pressure','late',
               'wrong-part','cutoff','after-save','unconfirmed')
     if first:
@@ -159,7 +159,9 @@ def check_release(preentry, first=False, early=False):
                        _aerobrakeOrient=lambda:events.append('aim'),aerobrakeApEntryEta=lambda _:300)
             ship.BODY.ATM=NS(HEIGHT=70000)
             ship.ALTITUDE,ship.PERIAPSIS=404167,44501 if fault=='out-of-band' else 44000
-            if fault=='restart':ship.ALTITUDE,ship.PERIAPSIS=53000,38000
+            if fault=='restart':
+                ship.ALTITUDE,ship.PERIAPSIS=53000,38000
+                if gate==49500:ship.AIRSPEED=2272
             if fault=='cutoff':env['thrustCutoffOk']=lambda:True
             if fault=='powered-crossing':
                 def coast(dt):
@@ -188,6 +190,12 @@ def check_release(preentry, first=False, early=False):
                 ship.ALTITUDE=58001 if early else 56001
                 assert not callback()
                 ship.ALTITUDE-=1
+            if gate==49500 and fault in ('slow','valid','restart'):
+                ship.AIRSPEED=2700 if fault=='valid' else 2272
+                assert not callback()
+                ship.ALTITUDE,ship.AIRSPEED=49501,2701
+                assert not callback()
+                ship.ALTITUDE=49500
             if not early and fault in ('slow','valid'):
                 ship.AIRSPEED=2700 if fault=='valid' else 2400
                 assert not callback()
@@ -339,7 +347,7 @@ def check_retrofit():
             assert changes['CAPTURE_PE']==(44000 if case=='direct' else 100000)
             assert changes['REENTRY_PE']==44000
             assert saved['sample_plan']['firstPass']==(case=='direct')
-            assert saved['sample_plan']['releaseAlt']==(58000 if case=='direct' else 0)
+            assert saved['sample_plan']['releaseAlt']==(49500 if case=='direct' else 0)
             assert changes['SEQUENCE'][3:]==['SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
             assert changes['BURN_STAGE_LIMIT']==1 and changes['AEROBRAKE_AP_BURN']==int(case=='direct')
             assert saved['sample_plan']['vacuumBrake']==(case!='direct')
@@ -397,6 +405,7 @@ if __name__=='__main__':
     check_route()
     check_session()
     check_release(True,True)
-    check_release(True,True,True)
+    check_release(True,True,58000)
+    check_release(True,True,49500)
     check_release(True)
     check_release(False)

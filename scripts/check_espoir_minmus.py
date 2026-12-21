@@ -424,7 +424,7 @@ def check_assisted_return(cfg):
     if 'SAMPLE_ENTRY' in cfg.get('RETURN_SEQUENCE',[]):
         assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
         assert returned['BURN_STAGE_LIMIT']==returned['AEROBRAKE_ARM_CHUTES']==1
-        assert returned['AEROBRAKE_AP_BURN']==1 and returned['DESCENT_RELEASE_ALT']==58000
+        assert returned['AEROBRAKE_AP_BURN']==1 and returned['DESCENT_RELEASE_ALT']==49500
         assert returned['ESCAPE_PE']==returned['REENTRY_PE']==44000
         assert returned['MCC_AEROBRAKE_SAFE_PE_MIN']==43500 and returned['MCC_AEROBRAKE_SAFE_PE_MAX']==44500
         return

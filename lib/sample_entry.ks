@@ -55,22 +55,24 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
     LOCAL plan IS stateGet("sample_plan",LEXICON()).
     IF NOT plan:HASKEY("releaseAlt") OR stateGet("sample_capsule_attempt",FALSE) { RETURN FALSE. }
     LOCAL gate IS plan["releaseAlt"].
-    IF plan:HASKEY("firstPass") AND plan["firstPass"] AND gate < 58000 {
-        IF SHIP:ALTITUDE > 56000 OR SHIP:VERTICALSPEED >= 0 {
+    IF plan:HASKEY("firstPass") AND plan["firstPass"] {
+        LOCAL decisionAlt IS 56000.
+        IF gate = 49500 OR gate = 58000 { SET decisionAlt TO 58000. }
+        IF SHIP:ALTITUDE > decisionAlt OR SHIP:VERTICALSPEED >= 0 {
             SET _sampleGate TO 0. RETURN FALSE.
         }
         IF _sampleGate = 0 {
             SET _sampleGate TO gate.
-            IF SHIP:AIRSPEED > 2700 { SET _sampleGate TO 56000. }
-            mLog("STATS sample-entry gate="+_sampleGate+" altitude="+SHIP:ALTITUDE+" airspeed="+SHIP:AIRSPEED).
+            IF SHIP:AIRSPEED > 2700 { SET _sampleGate TO decisionAlt. }
+            IF decisionAlt = 56000 {
+                mLog("STATS sample-entry gate="+_sampleGate+" altitude="+SHIP:ALTITUDE+" airspeed="+SHIP:AIRSPEED).
+            } ELSE {
+                KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" ut="+TIME:SECONDS+" gate="+_sampleGate
+                    +" nominalAlt="+gate+" altitude="+SHIP:ALTITUDE+" airspeed="+SHIP:AIRSPEED+" qAtm="+SHIP:Q
+                    +" err="+VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR)).
+            }
         }
         SET gate TO _sampleGate.
-    }
-    IF gate = 58000 AND _sampleGate = 0 AND SHIP:ALTITUDE <= gate AND SHIP:VERTICALSPEED < 0 {
-        SET _sampleGate TO gate.
-        KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" ut="+TIME:SECONDS+" gate="+gate
-            +" altitude="+SHIP:ALTITUDE+" airspeed="+SHIP:AIRSPEED+" qAtm="+SHIP:Q
-            +" err="+VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR)).
     }
     IF NOT _sampleDescentReleaseSafe(plan,gate) { RETURN FALSE. }
     LOCAL dc IS sampleSeparator("return_decoupler").
@@ -175,15 +177,18 @@ GLOBAL FUNCTION phaseSampleEntry {
     }
     LOCAL dc IS sampleSeparator("return_decoupler").
     LOCAL firstPass IS plan:HASKEY("firstPass") AND plan["firstPass"].
-    LOCAL earlyRelease IS firstPass AND plan:HASKEY("releaseAlt") AND plan["releaseAlt"] = 58000.
+    // Both Minmus policies need a stopped engine by the earliest release.
+    // A saved 58 km plan still separates there regardless of airspeed.
+    LOCAL assistedGate IS firstPass AND plan:HASKEY("releaseAlt")
+        AND (plan["releaseAlt"] = 58000 OR plan["releaseAlt"] = 49500).
     IF firstPass AND (NOT plan:HASKEY("releaseAlt") OR NOT (AEROBRAKE_CORRECTION_PE_MIN > 35000
             AND AEROBRAKE_CORRECTION_PE_MIN <= REENTRY_PE AND REENTRY_PE <= AEROBRAKE_CORRECTION_PE_MAX
-            AND AEROBRAKE_CORRECTION_PE_MAX < plan["releaseAlt"] AND (plan["releaseAlt"] <= 56000 OR earlyRelease))
-            OR (AEROBRAKE_AP_BURN <> 0 AND NOT earlyRelease) OR AEROBRAKE_REENTRY_DIR <> "RETROGRADE") {
+            AND AEROBRAKE_CORRECTION_PE_MAX < plan["releaseAlt"] AND (plan["releaseAlt"] <= 56000 OR assistedGate))
+            OR (AEROBRAKE_AP_BURN <> 0 AND NOT assistedGate) OR AEROBRAKE_REENTRY_DIR <> "RETROGRADE") {
         mLogError("Check first-pass capsule braking, retrograde attitude and release above the Pe corridor.").
         yieldToPrompt(). RETURN.
     }
-    IF earlyRelease AND NOT aerobrakeApRecover() { RETURN. }
+    IF assistedGate AND NOT aerobrakeApRecover() { RETURN. }
     IF NOT firstPass AND plan:HASKEY("releaseAlt") AND plan["releaseAlt"] <> 0 {
         IF dc = 0 OR dc:UID <> plan["capsule"] OR NOT sampleCapsuleOk()
                 OR NOT (plan["releaseAlt"] > 35000 AND plan["releaseAlt"] < REENTRY_PE)
@@ -212,7 +217,7 @@ GLOBAL FUNCTION phaseSampleEntry {
     IF plan:HASKEY("releaseAlt") {
         SET peLow TO MAX(peLow,AEROBRAKE_CORRECTION_PE_MIN).
         SET peHigh TO MIN(peHigh,AEROBRAKE_CORRECTION_PE_MAX).
-        IF (AEROBRAKE_AP_BURN <> 0 AND NOT earlyRelease) OR AEROBRAKE_REENTRY_DIR <> "RETROGRADE"
+        IF (AEROBRAKE_AP_BURN <> 0 AND NOT assistedGate) OR AEROBRAKE_REENTRY_DIR <> "RETROGRADE"
                 OR AEROBRAKE_CORRECTION_PE_MIN <= 0 OR peLow > REENTRY_PE OR peHigh < REENTRY_PE {
             mLogError("Pre-entry separation held. Verify passive retrograde entry and Pe limits.").
             yieldToPrompt(). RETURN.
@@ -238,7 +243,7 @@ GLOBAL FUNCTION phaseSampleEntry {
     mLog("STATS sample-entry prepare wakeUt="+wakeUt+" Pe="+SHIP:PERIAPSIS
         +" minPe="+peLow+" maxPe="+peHigh+" firstPass="+firstPass).
     _aerobrakeSolarWait(wakeUt).
-    IF earlyRelease AND _sampleEntryReady(plan,peLow,peHigh) { aerobrakeStow(). }
+    IF assistedGate AND _sampleEntryReady(plan,peLow,peHigh) { aerobrakeStow(). }
     IF plan:HASKEY("releaseAlt") AND _sampleEntryReady(plan,peLow,peHigh) {
         // Turn while the propulsion stack can still contribute torque.
         _aerobrakeOrient().
@@ -254,15 +259,15 @@ GLOBAL FUNCTION phaseSampleEntry {
     }
     IF firstPass {
         // The ordinary assist centers on Pe, far below the release gate.
-        IF earlyRelease AND AEROBRAKE_AP_BURN > 0 AND NOT aerobrakeEntryOnly()
+        IF assistedGate AND AEROBRAKE_AP_BURN > 0 AND NOT aerobrakeEntryOnly()
                 AND STAGE:NUMBER = 1 AND dc:STAGE = 0 AND AEROBRAKE_AP_STAGE_TAGS:LENGTH = 0 {
             LOCAL priorDeferral IS LOG_ARCHIVE_DEFERRED.
             SET LOG_ARCHIVE_DEFERRED TO 1.
-            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,plan["releaseAlt"]).
+            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,58000).
             IF NOT thrustCutoffOk() { RETURN. }
             // A late cutoff can leave seconds before separation. Keep the
             // retrograde lock and check the gate before archive or alarm I/O.
-            UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:ALTITUDE <= plan["releaseAlt"]
+            UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:ALTITUDE <= 58000
                     OR SHIP:VERTICALSPEED >= 0 OR ABORT OR phaseShouldYield {
                 WAIT 0.1.
             }
@@ -274,7 +279,7 @@ GLOBAL FUNCTION phaseSampleEntry {
                 +" altitude="+SHIP:ALTITUDE+" Pe="+SHIP:PERIAPSIS+" Ap="+SHIP:APOAPSIS).
         }
         _samplePassiveEntry().
-        mLog("STATS sample-entry armed nominalAlt="+plan["releaseAlt"]+" fixed="+earlyRelease).
+        mLog("STATS sample-entry armed nominalAlt="+plan["releaseAlt"]+" fixed="+(plan["releaseAlt"] = 58000)).
         phaseAerobrake(_sampleReleaseOnDescent@). RETURN.
     }
     stateSet("sample_capsule_attempt",TRUE).
