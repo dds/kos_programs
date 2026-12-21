@@ -1896,23 +1896,23 @@ The return uses a 10 km parking orbit. Escape and MCC aim for a **44 km**
 Kerbin Pe with a 43.5–44.5 km corridor. Escape favors KSC longitude.
 Auto-warp is off.
 
-On new shielded Mun and Minmus returns, `SAMPLE_ENTRY` wakes five minutes
-before atmospheric entry to check the trajectory, verify the ScienceBox,
-turn surface retrograde and arm separation. The stack enters under drag
-alone. At the first descending crossing of **56 km ASL**, airspeed above
-**2,700 m/s** calls for immediate release. Otherwise `RETURN_DESCENT_RELEASE_ALT`
-sets the release altitude, normally **45 km ASL**. The higher gate gives
-fast returns more margin after C1 lost the Science Jr. at 52.9 km.
-It is an experimental speed rule. It cannot guarantee thermal survival
-or destruction of the discarded stage.
+Shielded Mun and Minmus returns use the same assisted braking policy.
+`SAMPLE_ENTRY` wakes five minutes before atmospheric entry to verify the
+ScienceBox and plan an optional retrograde burn. It protects 10 m/s of
+reserve and the periapsis corridor. At **58 km ASL** on descent, airspeed
+above **2,700 m/s** calls for immediate release. Otherwise the stack
+separates at **49.5 km ASL**. The higher gate gives fast returns more
+margin after C1 lost the Science Jr. at 52.9 km. This experimental rule
+cannot guarantee thermal survival or destruction of the discarded stage.
 
 Only the verified `return_decoupler` may fire. Checks include descending
 flight, idle thrust, retained samples, shield and chute, dynamic pressure
-and alignment within 5°. Watch `STATS sample-entry gate` and
+and alignment within 5°. Watch the `ENTRY` lines in KSP.log for the gate and
 `STATS sample-entry released`. If release stays unconfirmed, inspect
 the separator and shield immediately. A reboot after confirmed separation
 continues passive entry. Generated returns keep their saved policy,
-including older vacuum separation (0) and powered skip plans (42 km).
+including older passive Mun plans (45/56 km), vacuum separation (0)
+and powered skip plans (42 km).
 
 #### Espoir Minmus landers
 

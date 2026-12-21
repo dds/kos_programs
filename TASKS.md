@@ -89,8 +89,9 @@ original investigations, completed changes and superseded plans. Use the
   Its 1,136 m/s assist ended at 122.25 km. The fixed 58 km plan released
   at 57.83 km and 2,272 m/s with science aboard. Verify an older C1 route with
   `cmd/capsulereturn.ks` before entry.
-- [ ] Check shielded Mun 44 km entry with separation at 56 km above 2,700 m/s
-  or 45 km otherwise. For assisted high entries check Pe repair, 10 m/s
+- [ ] Check shielded Mun 44 km entry with the Minmus assist policy. Verify
+  KSC targeting, cutoff and release at 58 km above 2,700 m/s or 49.5 km
+  otherwise. For assisted high entries check Pe repair, 10 m/s
   reserve and a fresh KAC alarm after each skip out of the atmosphere.
 - [ ] Repeat a 15 km polar relaunch with `cmd/orbit.ks` in low mode and
   a second waypoint via `cmd/visit.ks`. Check the 500 m/s SHAPE reserve.

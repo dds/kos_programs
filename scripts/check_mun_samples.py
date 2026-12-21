@@ -12,6 +12,10 @@ from check_survey_orbit import source_call
 
 def check_route():
     cfg = fleet.profile('mun_lander_return')
+    minmus = fleet.profile('minmus_contract_lander_return')
+    for key in ('RETURN_PE','RETURN_PE_MIN','RETURN_PE_TOLERANCE','RETURN_REENTRY_DIR',
+                'RETURN_DESCENT_RELEASE_ALT','AEROBRAKE_AP_BURN','AEROBRAKE_AP_RESERVE_DV'):
+        assert cfg[key] == minmus[key], key
     assert cfg['TARGET_'] == 'MUN' and cfg['PARKING_ALT'] == 85000
     assert cfg['CAPTURE_INC'] == cfg['SHAPE_INC'] == 90
     assert cfg['CAPTURE_PE'] == cfg['SHAPE_PE'] == cfg['SHAPE_AP'] == 15000
@@ -57,11 +61,11 @@ def check_route():
     assert returned['AEROBRAKE_CORRECTION_PE_MIN'] == returned['MCC_AEROBRAKE_SAFE_PE_MIN'] == 43500
     assert returned['AEROBRAKE_CORRECTION_PE_MAX'] == returned['MCC_AEROBRAKE_SAFE_PE_MAX'] == 44500
     assert returned['AEROBRAKE_PE_TARGETING'] == 1
-    assert ascent['AEROBRAKE_AP_BURN'] == returned['AEROBRAKE_AP_BURN'] == 0
+    assert ascent['AEROBRAKE_AP_BURN'] == returned['AEROBRAKE_AP_BURN'] == 1
     assert returned['TARGET_LOCK'] == returned['ESCAPE_KSC_TARGET'] == returned['AEROBRAKE_TARGETING'] == 1
     assert (returned['TARGET_LAT'],returned['TARGET_LNG']) == (-.0972,-74.5577)
     assert returned['AEROBRAKE_AP_RESERVE_DV'] == 10 and not returned['COAST_AUTO_WARP']
-    assert ascent['RETURN_DESCENT_RELEASE_ALT'] == returned['DESCENT_RELEASE_ALT'] == 45000
+    assert ascent['RETURN_DESCENT_RELEASE_ALT'] == returned['DESCENT_RELEASE_ALT'] == 49500
     assert returned['DESCENT_DECOUPLER_TAG'] == 'none'
     deps, phases, bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     for phase in cfg['SEQUENCE']+ascent['SEQUENCE']+returned['SEQUENCE']:
