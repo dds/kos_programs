@@ -58,9 +58,11 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Flight validation
 
-- [ ] Revalidate Mun C1.5's retained 36.2 m/s node after the Rocket Sound
-  Enhancement fix. Check zero thrust before the stage 2 to 1 handoff,
-  four retained engine ignitions, landing legs and intact return hardware.
+- [x] Mun C1.5 released `lander_decoupler` at UT 6811905.1, resumed on
+  stage 1 and touched down 3.9 m from target with 1,563.7 m/s remaining.
+- [ ] Verify C1.5 resumes `LAUNCH` from the Mun without binding MechJeb
+  `StagingRules`. Check stage 1 stays active through parking and the
+  stage 0 return separator stays attached.
 
 - [ ] On the held Mun flight, switch active waypoints and repeat
   `landsite.ks` with a radius from `LAND_DEORBIT`. Check the search center.

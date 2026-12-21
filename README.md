@@ -3874,6 +3874,14 @@ escape speed. These are optimistic two-body estimates excluding losses,
 rotation and geometry. Keep the existing 10 km return for this probe rather
 than expecting a large fuel saving from skipping a phase.
 
+On the Mun and Minmus, kOS handles liftoff, staging and parking without
+opening MechJeb's ascent interface. After a failed `LAUNCH` boot on the
+surface, reboot with an archive link only when ready to lift off. The
+saved phase can start the countdown. Atmospheric launches still require
+compatible MechJeb and kOS.MechJeb2.Addon versions. If the bridge reports
+an unsupported `StagingRules` member, check the installed addon's README
+for its required MechJeb build.
+
 Airless ascent circularizes with a direct burn, so its countdown has no
 maneuver node. It now creates an owned `Ascent circularize` KAC KillWarp
 alarm at T-60, retains the running clock wait without KAC, and settles warp

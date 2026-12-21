@@ -554,7 +554,10 @@ GLOBAL FUNCTION phasePark {
 }
 
 // ── Reboot recovery ─────────────────────────────────────────
-IF ADDONS:MJ:AVAILABLE AND ADDONS:MJ:ASCENT:ENABLED
-        AND stateGetNum("boot_count", 0) > 1 {
-    armAscentStaging().
+// Resolving MJ:ASCENT binds its staging API even on a read. Vacuum
+// guidance arms its own watcher at liftoff or on in-flight resume.
+IF _launchHasAtmosphere() AND stateGetNum("boot_count", 0) > 1 {
+    IF ADDONS:MJ:AVAILABLE AND ADDONS:MJ:ASCENT:ENABLED {
+        armAscentStaging().
+    }
 }

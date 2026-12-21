@@ -5,13 +5,23 @@ import check_landing_guidance as ks
 from check_codebase import ROOT, function_body, mask
 
 SOURCE=(ROOT/'lib/launch.ks').read_text()
-ks.SOURCES+='\n'+SOURCE
+ASCENT=(ROOT/'lib/ascent.ks').read_text()
+ks.SOURCES+='\n'+SOURCE+'\n'+ASCENT
+
+
+class IncompatibleMJ:
+    AVAILABLE=True
+
+    @property
+    def ASCENT(self):
+        raise AssertionError('Resolving MJ:ASCENT binds unsupported StagingRules')
 
 
 def fixture(mode='normal'):
     events=[]
     # Match the installed bridge: there is no top-level NODE suffix.
     mj=NS(AVAILABLE=mode!='no-addon',ASCENT=NS(ENABLED=True))
+    if mode=='airless':mj=IncompatibleMJ()
     env=dict(ADDONS=NS(MJ=mj),TIME=NS(SECONDS=0),ABORT=False,HASNODE=True,
              SHIP=NS(PERIAPSIS=72700,APOAPSIS=78000),phaseShouldYield=False,
              _launchHasAtmosphere=lambda:mode!='airless',
@@ -34,6 +44,31 @@ def fixture(mode='normal'):
         return True
     env.update(fixture_wait=wait,thrustCutoffOk=cutoff)
     return env,events
+
+
+def check_ascent_reboot():
+    recovery=ks.parse(SOURCE[SOURCE.index('// ── Reboot recovery'):])
+    for mode,boots,enabled,armed in (
+            ('airless',32,False,False),('normal',2,True,True),
+            ('normal',1,True,False),('normal',2,False,False),
+            ('no-addon',2,True,False)):
+        env,events=fixture(mode)
+        if mode!='airless':env['ADDONS'].MJ.ASCENT.ENABLED=enabled
+        env.update(stateGetNum=lambda *_:boots,armAscentStaging=lambda:events.append('armed'))
+        ks.run(recovery,env)
+        assert events==(['armed'] if armed else []),mode
+
+    env,_=fixture('airless')
+    env['SHIP'].BODY=NS(ATM=NS(EXISTS=False))
+    env.update(LAUNCH_STAGE_LIMIT=1,bootLibAscentWatchPhase=lambda:ks.call('bootLibAscentWatchPhase',env))
+    for phase,stage,armed,failed,pending in (
+            ('LAUNCH',2,True,0,True),('PARK',2,True,1,True),
+            ('LAUNCH',1,True,0,False),('LAUNCH',2,True,2,False),
+            ('LAUNCH',2,False,0,False),('DONE',2,True,0,False)):
+        env.update(stateGet=lambda *_:phase,STAGE=NS(NUMBER=stage),
+                   _stagingArmed=armed,_noThrustStages=failed)
+        assert ks.call('ascentStageAttemptPending',env)==pending,(phase,stage,armed,failed)
+    print('PASS: airless reboot and staging avoid MJ ascent binding, respect staging limits and preserve atmospheric reboot recovery')
 
 
 def check_controller_completion():
@@ -62,5 +97,6 @@ def check_controller_failure():
 
 
 if __name__=='__main__':
+    check_ascent_reboot()
     check_controller_completion()
     check_controller_failure()

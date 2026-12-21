@@ -51,6 +51,7 @@ GLOBAL FUNCTION ascentStageAttemptPending {
     IF NOT _stagingArmed { RETURN FALSE. }
     IF STAGE:NUMBER <= MAX(0,LAUNCH_STAGE_LIMIT) { RETURN FALSE. }
     IF _noThrustStages >= 2 { RETURN FALSE. }
+    IF NOT SHIP:BODY:ATM:EXISTS { RETURN bootLibAscentWatchPhase(). }
     IF NOT ADDONS:MJ:AVAILABLE { RETURN FALSE. }
     IF NOT ADDONS:MJ:ASCENT:ENABLED
             AND NOT bootLibAscentWatchPhase() { RETURN FALSE. }
@@ -155,12 +156,11 @@ GLOBAL FUNCTION armAscentStaging {
             // MJ2 may have disabled itself when the booster flamed
             // out — re-enable so it finishes the circularization with
             // the freshly-ignited upper stage.
-            IF SHIP:BODY:ATM:EXISTS
-                    AND ADDONS:MJ:AVAILABLE
-                    AND NOT ADDONS:MJ:ASCENT:ENABLED
-                    AND bootLibAscentWatchPhase() {
-                SET ADDONS:MJ:ASCENT:ENABLED TO TRUE.
-                mLog("MJ2 ascent re-enabled after mid-circ staging.").
+            IF SHIP:BODY:ATM:EXISTS AND bootLibAscentWatchPhase() {
+                IF ADDONS:MJ:AVAILABLE AND NOT ADDONS:MJ:ASCENT:ENABLED {
+                    SET ADDONS:MJ:ASCENT:ENABLED TO TRUE.
+                    mLog("MJ2 ascent re-enabled after mid-circ staging.").
+                }
             }
         } ELSE {
             SET _noThrustStages TO _noThrustStages + 1.
@@ -168,7 +168,7 @@ GLOBAL FUNCTION armAscentStaging {
         PRESERVE.
     }
 
-    IF RECOVERY_PE >= 0 {
+    IF SHIP:BODY:ATM:EXISTS AND RECOVERY_PE >= 0 {
         WHEN SHIP:PERIAPSIS >= RECOVERY_PE
                 AND ADDONS:MJ:AVAILABLE AND ADDONS:MJ:ASCENT:ENABLED THEN {
             mLog("Recovery staging: Pe=" + ROUND(SHIP:PERIAPSIS/1000,1) + "km, ejecting stage.").
