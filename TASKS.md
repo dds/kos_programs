@@ -58,9 +58,9 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Flight validation
 
-- [ ] Verify Ascent Guidance on an existing flight and a new probe after a
-  full KSP restart. The save repair and future-build patch are documented
-  under Development in the README.
+- [x] MechJeb Ascent Guidance restored. After restart, all 1,249 configured
+  tech gates used `start`. Espoir-Minmus-Lander-C1 recorded launch at
+  UT 6828161.0. See README Development for the reusable save repair.
 - [ ] Check Espoir Mun LAND_DEORBIT `free=` against 60,000 bytes after
   refreshing the split launch libraries. Offline compilation estimates
   about 64 KB free from a previous low of 40,187. Confirm offline PRELAUNCH,
