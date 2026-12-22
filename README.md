@@ -1922,11 +1922,18 @@ REBOOT.
 
 The Mun C planner ranks eight passes over up to two Mun rotations. A
 closer ground track on the second rotation can save a large sideways burn,
-so the selected pass can be several days away. When a 50° approach would
-use most of the available sideways correction, the planner also tries a
-quarter-orbit lead. It measures the result at the 40 m/s normal limit if
-zeroing the sideways error would need more. Every candidate must still
-pass the powered forecast, terrain, lighting and fuel checks.
+so the selected pass can be several days away. For a wide miss the planner
+tries turning a quarter orbit ahead. It adjusts retrograde speed as it
+changes the sideways burn to keep the planned speed after the turn. The
+Mun C profile allows up to 80 m/s normal correction. The Trajectories
+cross-track limit remains 2 km. Every candidate must still pass the
+powered forecast, terrain, lighting and fuel checks.
+
+If a fixed waypoint just misses the usual 5° Sun minimum, the following
+optional command sets a 4° minimum for this flight, keeps direct Kerbin
+visibility and preserves the existing radio elevation threshold. Check
+for local shadows first. At a stopped LAND_DEORBIT with no node, run
+`RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",1,-1,4).` then `REBOOT.`
 
 The planner requires 1,250 m/s at predicted approach entry. The Mun C
 profile advances horizontal braking by 350 m and allows up to 350 m more
@@ -4830,6 +4837,61 @@ uses 5, and longer waits cap at 6.
 | `lambertSolve(r1, r2, tof, mu, flip)` | lambert | Izzo Lambert solver |
 | `landingExecute()` / `targetedDeorbit()` | landing, deorbit_targeting | Powered descent / precision deorbit |
 | `droneGoto(geo, agl)` etc. | drone | Drone mode commands |
+
+### Espoir polar SCANsat relay pairs
+
+Each flight places two independent scanner relays around the same body.
+The second plane is relative to the measured longitude of the first
+relay's ascending node. The radii and plane offsets trade sweep overlap
+against the cost of turning the carrier. They do not guarantee continuous
+radio coverage.
+
+| Espoir mission | First and second altitudes | Plane offset | Suggested Δv after parking |
+|---|---|---|---|
+| `minmus_scan_pair` | 76 and 84 km | 90° | 1,550–1,750 m/s |
+| `mun_scan_pair` | 76 and 84 km | 45° | 1,850–2,100 m/s |
+| `kerbin_scan_pair` | 83 and 87 km | 8° | 550–650 m/s |
+
+Moon estimates start in an 85 km Kerbin orbit aligned for transfer and
+assume polar arrival. Kerbin launches directly into polar parking. The
+estimates include carrier disposal and a margin over ideal impulsive
+burns. Keep enough fuel in the active engine stage for both releases
+and disposal. Automatic burn staging is disabled.
+
+1. Use the standard `/boot/boot.ksm` on all three processors. Tag the
+   carrier `main_core` and each relay's command part with its processor
+   `scansat_core1` or `scansat_core2`. Put each under its matching
+   `scansat_decoupler1` or `scansat_decoupler2`. Disable normal staging
+   on both separators. Leave independent power, propulsion and preferably
+   a radio on the carrier.
+2. Boot all three with an archive link on the pad. Check both relay
+   terminals say they are waiting for independent orbit. Select the
+   mission on `main_core`. The launch check inspects both branches.
+   At an idle prompt with both attached, `RUNPATH("0:/cmd/scanpair.ks").`
+   repeats the inventory without releasing anything.
+3. ANTS opens the first relay's panels after fairing release. Both
+   antennas can deploy normally. Leave the second relay's panels folded
+   in the editor and out of any deploy-all action groups.
+4. At the first SCAN_PAIR prompt on the carrier, review clearance and run
+   `RUNPATH("0:/cmd/scanpair.ks",1).` at 1×. Wait for `A released` and
+   use `REBOOT.` to shape the second orbit. At its SCAN_PAIR prompt use
+   `RUNPATH("0:/cmd/scanpair.ks",2).` Wait for `B released`, check the
+   separation path, then `REBOOT.` to dispose of the carrier. The target
+   Pe is −5 km at either moon and 25 km at Kerbin.
+
+With zero force, keep the carrier active and both vessels loaded at 1×.
+Once the separator has fired, gently move the carrier away to at least
+15 m, check that distance is increasing and cut thrust. If verification
+held, repeat the same indexed command or reboot the carrier to verify
+from the saved release record. Neither retries a recorded separation.
+The carrier must verify both payloads before disposal.
+
+Each detached relay checks for an independent orbit and clearance before
+opening any folded panels and aiming for the Sun. For nearby vessels it
+requires at least 10 m between centers and 5 m between projected bounds
+on two checks a second apart. Watch for obstructions along the panel swing.
+The relay requests scanning at 60% charge and stops it at 30%. Check the
+relay terminals and SCANsat status before leaving physics range.
 
 ### Espoir Kerbin Molniya relay pair
 

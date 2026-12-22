@@ -12,11 +12,16 @@ original investigations, completed changes and superseded plans. Use the
   orbit. Check the next capture for `bridgeUt`, recovered live residual,
   final Pe/Ap and confirmed cutoff. The recorded spike has fixture coverage.
 
-- [ ] **Mun Arch** — C1.10 boot 014 reached a sunlit seed for
-  2.23322°, 81.43078° at trial 50. The first preview fell 84.5 km short.
-  The planner now budgets a timing change separately. The replay reaches
-  powered validation at trial 55 on synthetic terrain. Check `powered-time`,
-  capture distance, actual terrain and preburn revalidation in flight.
+- [ ] **Mun Arch** — C1.10 boot 024 missed the 5° light floor at 4.86°.
+  C1.12 boot 015 needed more turn authority to retime the daylight pass.
+  Check the speed-compensated turn and 80 m/s normal limit against live
+  terrain, powered capture, arrival reserve and preburn revalidation. The
+  synthetic replay reaches powered validation but cannot verify shadows.
+
+- [ ] **Espoir scanner pairs** — Flight-test the three processors on the
+  shared boot. Confirm only A opens panels in ANTS, B waits through a
+  zero-force release and both relays scan and point at the Sun once clear.
+  Verify both operator stops, second LAN, carrier link and disposal Pe.
 
 - [ ] **Operational parking trim** — C1.3 recovered XING, captured and
   reached LANDING_REVIEW with 2,886.5 m/s. At UT 6537913.7 the 0.887 m/s

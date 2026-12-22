@@ -199,6 +199,7 @@ def check_c1_pass(lat, mirror, miss, elev, descending=False):
     orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
     nodes=c1_stack(env,orbit,geo,969.2 if descending else 975.8,2856.86 if descending else 2225)
     if descending:
+        env['TARGET_DEORBIT_NORMAL_DV_CAP']=40  # archived profile
         env.update(landingSurfaceOffsetAt=lambda la,lo,t:geo(la,lo+t*360/world.ROTATIONPERIOD).ALTITUDEPOSITION(0))
         if mirror==1:
             # Model the approaching daylight half of each rotation. Let the
@@ -270,6 +271,7 @@ def check_c112_wide_pass():
             return orbit(ut,retro,normal,elevation=height)
         contact.postburn=orbit.postburn
         nodes=c1_stack(env,contact,geo,982.1,2869.78)
+        env['TARGET_DEORBIT_NORMAL_DV_CAP']=40  # archived profile
         env['TIME'].SECONDS=(7283762 if far_height is None else 7289284)-epoch
         first=env['_targetGroundAngleAt'](pass_ut)
         assert abs(math.radians(first['ANGLE'])*world.RADIUS-10988)<5
@@ -305,6 +307,62 @@ def check_c112_wide_pass():
     print('PASS: C1.12 keeps both normal conventions and validates powered capture across a terrain jump that skips the entire 10-20 km seed band')
 
 
+def check_arch_alternate_pass():
+    # C1.10 boot 024 and C1.12 boot 015. The closest pass failed the
+    # sunlight window. Reconstruct the next pass in its own meridian,
+    # with a synthetic ridge and the recorded C1.12 preview residual.
+    for miss,lat,inc,radius in ((5656.7,2.74236,90.31317,214998.86),
+                                 (11168.7,2.734403,90.45479,214994.57)):
+        pass_ut=10000
+        env,orbit,count,trials=fixture(inclination=inc,parking_radius=radius,
+            initial_phase=math.pi-math.radians(lat)-pass_ut*math.sqrt(6.5138398e10/radius**3))
+        world=env['SHIP'].BODY
+        up=orbit.ground(pass_ut)
+        lng=math.degrees(math.atan2(up[1],up[0])+miss/world.RADIUS/math.cos(math.radians(lat)))
+        def geo(la,lo):
+            point=Geo(la,lo,world)
+            point.TERRAINHEIGHT=4350
+            return point
+        orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
+        def contact(ut,retro,normal):
+            height=2540 if ut>pass_ut-450 or retro<14.1 else 4640
+            return orbit(ut,retro,normal,elevation=height)
+        contact.postburn=orbit.postburn
+        nodes=c1_stack(env,contact,geo,982.1,2869.78)
+        env['TIME'].SECONDS=50
+        first=env['_targetGroundAngleAt'](pass_ut)
+        measure=env['_evalGeometricDeorbitNode']
+        def terrain(ut,retro,la,lo,lead,aim,normal=0):
+            row=measure(ut,retro,la,lo,lead,aim,normal)
+            if row['VALID']:
+                row.update(contact(ut,retro,normal))
+                row['ERR']=row['DOWNFIELD']-aim
+            return row
+        forecast=env['landingDeorbitLeadPolicy']
+        predictions=[]
+        def predict(nd,*args):
+            predictions.append(nd)
+            if len(predictions)==1 and miss>10000:
+                return solver.Lex(VALID=False,REASON='range-preview',AIM=269197,MIN=268447,MAX=269947)
+            return forecast(nd,*args)
+        env.update(_targetDeorbitFixedPasses=lambda *a:PassList([first]),
+                   landingSurfaceOffsetAt=lambda la,lo,t:geo(la,lo+t*360/world.ROTATIONPERIOD).ALTITUDEPOSITION(0),
+                   landingDeorbitLeadPolicy=predict,_evalGeometricDeorbitNode=terrain)
+        result=solver.planner_prefix(env,orbit.period,target_lat=lat,target_lng=lng)
+        assert result is None and env['poweredAccepted'] and not nodes
+        assert env['leadPolicy']['CAPTURE_DIST']<=750 and env['solved']['CROSS']<=2000
+        assert count.value==len(trials)+len(predictions)<=16
+        start,end=predictions
+        assert abs(start.TIME-pass_ut+orbit.period/4)<1 and end.TIME>start.TIME
+        speed=math.sqrt(world.MU/radius)
+        assert abs(math.hypot(speed-start.retro,start.normal)-math.hypot(speed-end.retro,end.normal))<.001
+        if miss>10000:
+            assert 70<end.normal<=80 and 415<end.TIME-start.TIME<425
+        else:
+            assert 15<end.normal<40
+    print('PASS: C1.10 and C1.12 alternate passes preserve orbital energy across the turn and validate powered capture')
+
+
 def check_wide_preview_guards():
     env,_,count,trials=fixture()
     env.update(fleet.profile('mun_lander_return'))
@@ -314,7 +372,7 @@ def check_wide_preview_guards():
     seed=solver.impact(7371608.9,13.68,-29.51,54364-15000,20)
     assert preview(seed,10000,20000)
     for changes in (dict(CROSS=251),dict(DOWNFIELD=-3091),dict(DOWNFIELD=320000),
-                    dict(DOWNFIELD=float('nan')),dict(NORMAL=41),dict(DV=2000),
+                    dict(DOWNFIELD=float('nan')),dict(NORMAL=env['TARGET_DEORBIT_NORMAL_DV_CAP']+1),dict(DV=2000),
                     dict(HAS_IMPACT=False),dict(VALID=False)):
         assert not preview({**seed,**changes},10000,20000),changes
     for key,value in (('LANDING_POWERED_LEAD',0),('LANDING_FLEXIBLE_SITE',1),
@@ -615,6 +673,7 @@ if __name__=='__main__':
     check_c1_timing()
     check_arch_pass()
     check_c112_wide_pass()
+    check_arch_alternate_pass()
     check_wide_preview_guards()
     check_arch_late_seed()
     check_timing_refusals()

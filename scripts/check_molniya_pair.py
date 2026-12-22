@@ -40,7 +40,7 @@ def fixture():
     def release(event):
         assert event=='Decouple' and not dc.ISDECOUPLED
         dc.ISDECOUPLED=True
-        child=NS(BODY=bdy,ORBIT=copy.copy(ship.ORBIT),NAME=fleet.Text('North'))
+        child=NS(ISDEAD=False,BODY=bdy,ORBIT=copy.copy(ship.ORBIT),NAME=fleet.Text('North'))
         for part in dc.CHILDREN:ship.PARTS.remove(part);part.SHIP=child
         released.append(child);events.append('release')
     dc.modules['ModuleAnchoredDecoupler'].DOEVENT=release

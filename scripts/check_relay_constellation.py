@@ -153,7 +153,7 @@ def fixture(body='Mun'):
         def release(event,dec=dec,parts=parts,idx=idx):
             assert event=='Decouple' and not dec.ISDECOUPLED
             dec.ISDECOUPLED=True
-            child=NS(BODY=bdy,ORBIT=copy.copy(ship.ORBIT),NAME=Text('Relay'))
+            child=NS(ISDEAD=False,BODY=bdy,ORBIT=copy.copy(ship.ORBIT),NAME=Text('Relay'))
             for p in parts:ship.PARTS.remove(p);p.SHIP=child
             released.append((idx,clock.SECONDS,child));events.append(('release',idx))
         dec.modules['ModuleAnchoredDecoupler'].DOEVENT=release

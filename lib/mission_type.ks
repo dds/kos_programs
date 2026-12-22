@@ -190,6 +190,11 @@ GLOBAL FUNCTION missionTypeCacheRoots {
                 IF phaseName = currentPhase { SET seen TO TRUE. }
             }
             IF parked { RETURN roots. }
+            // After release A the carrier returns to SHAPE. Keep that band
+            // through the release review alongside the forward disposal leg.
+            IF currentPhase = "SCAN_PAIR" AND SEQUENCE:CONTAINS("SHAPE") {
+                missionAppendUnique(roots,bootLibBandRoots("SHAPE")).
+            }
             // Successful long cruises can loop backwards for another fix.
             IF currentPhase = "COAST_2HALF" AND MISSION_TYPE = "interplanetary"
                     AND FLYBY_RETURN_SEARCH <= 0 AND SEQUENCE:CONTAINS("REFINE_BPLANE") {

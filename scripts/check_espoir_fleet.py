@@ -148,6 +148,7 @@ def check_profiles_and_dependencies():
         'eeloo_flyby','moho_flyby','moho_orbital_surveyor','moho_lander',
         'mun_relay_tripack','minmus_relay_tripack','minmus_contract_lander_return','mun_lander_return',
         'kerbin_molniya_north','kerbin_molniya_south','kerbin_molniya_pair',
+        'kerbin_scan_pair','mun_scan_pair','minmus_scan_pair',
         'mun_contract_survey_return','kerbin_mapping_retask','kerbin_rdv_target','kerbin_rdv_chaser',
         'minmus_rdv_target','minmus_rdv_chaser'}
     assert bands['science_impact'] == ['science_impact']

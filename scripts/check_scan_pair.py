@@ -1,0 +1,193 @@
+"""Run the pair's KerboScript against the passive-relay adapter, without KSP."""
+import copy
+import math
+import re
+from types import SimpleNamespace as NS
+
+import check_relay_constellation as relay
+from check_deorbit_geometry import Vec, dot
+from check_codebase import ROOT, closure, dependency_tables
+from check_espoir_fleet import Text, profile
+
+PAIR=(ROOT/'lib/scan_pair.ks').read_text()
+DISPOSE=(ROOT/'lib/scan_dispose.ks').read_text()
+STATION=(ROOT/'lib/scan_station.ks').read_text()
+
+
+class Name(Text):
+    TOLOWER=property(lambda s:Text(s.lower()))
+
+
+def place(vessel, distance):
+    vessel.UNPACKED=vessel.LOADED=True
+    vessel.ISDEAD=False
+    vessel.POSITION=Vec((distance,0,0))
+    vessel.BOUNDS=NS(FURTHESTCORNER=lambda axis:vessel.POSITION+axis*2)
+
+
+def fixture(body='Minmus'):
+    env,ship,saved,events,_,released,nodes=relay.fixture('Minmus' if body=='Minmus' else 'Mun')
+    cfg=profile(body.lower()+'_scan_pair')
+    env.update(cfg)
+    if body=='Kerbin':
+        ship.BODY=NS(RADIUS=600000,MU=3.5316e12,ATM=NS(EXISTS=True,HEIGHT=70000))
+    ship.BODY.NAME=Name(body)
+    ship.ORBIT=relay.Orbit(ship.BODY,ship.BODY.RADIUS+cfg['RELAY_ALT'])
+    ship.ORBIT.INCLINATION=90
+    ship.ORBIT.LAN=352
+    ship.ORBIT.ARGUMENTOFPERIAPSIS=0
+    ship.AVAILABLETHRUST=15
+    place(ship,0)
+    core=env['CORE']
+    core.TAG=core.PART.TAG=Text('main_core')
+    core.PART.modules['ModuleCommand']=relay.Module()
+    core.PART.modules['ModuleDeployableSolarPanel']=relay.Module()
+    core.PART.RESOURCES=[NS(NAME='ElectricCharge',AMOUNT=210,CAPACITY=210)]
+    core.PART.SHIP=ship
+    ship.PARTS[:]=[p for p in ship.PARTS if p==core.PART or any(
+        p==dec or p in dec.CHILDREN for dec in [ship.PARTSTAGGED('relay_'+str(i))[0] for i in (1,2)])]
+    for idx in (1,2):
+        dc=ship.PARTSTAGGED('relay_'+str(idx))[0]
+        dc.TAG=Text('scansat_decoupler'+str(idx))
+        dc.EJECTIONFORCE=0
+        dc.CHILDREN[2].modules['ModuleDeployableSolarPanel'].events={'Extend Solar Panel'}
+        probe=dc.CHILDREN[0]
+        probe.TAG=Text('scansat_core'+str(idx))
+        probe.modules.update(kOSProcessor=relay.Module(),SCANsat=relay.Module())
+        def detach(event,dec=dc):
+            assert event=='Decouple' and not dec.ISDECOUPLED
+            dec.ISDECOUPLED=True
+            child=relay.Carrier(ship.BODY,0)
+            child.ORBIT=copy.copy(ship.ORBIT)
+            place(child,20*len(released)+20)
+            for p in dec.CHILDREN:
+                ship.PARTS.remove(p)
+                p.SHIP=child
+                child.PARTS.append(p)
+            released.append(child)
+        dc.GETMODULE('ModuleAnchoredDecoupler').DOEVENT=detach
+    saved.update(vehicle='Espoir',mission_id=cfg['MISSION_ID'],phase='SCAN_PAIR')
+    def reload_(reason,phase,band):
+        saved.update(phase=phase,reload_next_band=band)
+    def lower(pe):
+        nd=NS(TIME=env['TIME'].SECONDS+2,ORBIT=NS(BODY=ship.BODY,PERIAPSIS=pe),DELTAV=NS(MAG=46))
+        env['fixture_add'](nd)
+        return nd
+    def execute():
+        node=nodes[0]
+        assert node.TIME-env['TIME'].SECONDS>=180
+        events.append(('dispose',node.ORBIT.PERIAPSIS))
+        env['fixture_remove'](node)
+        ship.ORBIT=relay.Orbit(ship.BODY,ship.BODY.RADIUS+node.ORBIT.PERIAPSIS)
+        return True
+    env.update(getTarget=lambda:Name(cfg['TARGET_']),VDOT=dot,fixture_targets=lambda:[ship,*released],MOD=lambda x,y:x%y,SIN=lambda x:math.sin(math.radians(x)),
+               CHAR=lambda x:Text(chr(int(x))),missionOverrideUpdate=env.update,
+               stateSaveReloadState=reload_,planLowerPe=lower,executeManeuver=execute,
+               mLogSummary=lambda *_:None,phaseShouldYield=False,xferSeq=cfg['SEQUENCE'])
+    for src in (PAIR,DISPOSE,STATION,(ROOT/'lib/launch_payload.ks').read_text()):
+        src=src.replace('LIST TARGETS IN nearby.', 'SET nearby TO fixture_targets().')
+        for name in re.findall(r'(?:LOCAL|GLOBAL) FUNCTION (\w+)',src):
+            env[name]=lambda *args,n=name,s=src:relay.invoke(s,n,env,*args)
+    return env,ship,saved,events,released,nodes
+
+
+def check_deployment():
+    for body in ('Minmus','Mun','Kerbin'):
+        env,ship,saved,events,released,nodes=fixture(body)
+        assert env['SEQUENCE'][0]=='SCAN_CHECK' and env['SEQUENCE'][-4:]==['SHAPE','SCAN_PAIR','SCAN_DISPOSE','DONE']
+        assert env['scanPairInventory']() and not env['scanStationFree']()
+        stowed=env['_launchStowedPanels']()
+        assert 'sol2-0' in stowed and 'sol1-0' not in stowed
+        assert not env['scanPairReview']() and not env['scanPairReview'](2) and not released
+        assert env['scanPairReview'](1) and len(released)==1 and saved['phase']=='SHAPE'
+        assert not env['scanPairReview'](2)
+        assert env['SHAPE_LAN']==(352+env['SCAN_PLANE_GAP'])%360
+        assert not env['scanDisposalReady']()
+        ship.ORBIT.LAN=env['SHAPE_LAN']
+        ship.ORBIT.a=ship.BODY.RADIUS+env['SHAPE_AP']
+        saved['phase']='SCAN_PAIR'
+        assert not env['scanPairReview'](1) and len(released)==1
+        assert env['scanPairReview'](2) and len(released)==2
+        assert env['scanDisposalReady']() and saved['phase']=='SCAN_DISPOSE'
+        env['phaseScanDispose']()
+        assert ('dispose',25000 if body=='Kerbin' else -5000) in events and 'next' in events and not nodes,(body,events,nodes)
+        for idx,sat in enumerate(released,1):
+            env.update(SHIP=sat,CORE=NS(PART=sat.PARTS[0],TAG='scansat_core'+str(idx)))
+            assert env['scanStationFree']() and env['scanStationClear']()
+            panel=sat.PARTS[2].GETMODULE('ModuleDeployableSolarPanel')
+            assert panel.calls==(['Extend Solar Panel'] if idx==1 else [])
+            env['relayActivatePayload'](relay.Map(PARTS=sat.PARTS))
+            assert panel.calls[-1]=='Extend Solar Panel'
+            assert sat.PERIAPSIS>=70000
+    print('PASS: two explicit releases, actual LAN wrap, carrier-only disposal at all three bodies')
+
+
+def check_manual_clearance():
+    env,ship,saved,events,released,_=fixture()
+    assert env['scanPairReview'](1)
+    ship.ORBIT.LAN=env['SHAPE_LAN']
+    ship.ORBIT.a=ship.BODY.RADIUS+env['SHAPE_AP']
+    saved['phase']='SCAN_PAIR'
+    dc=ship.PARTSTAGGED('scansat_decoupler2')[0].GETMODULE('ModuleAnchoredDecoupler')
+    original=dc.DOEVENT
+    def nudge(event):
+        original(event)
+        place(released[-1],1)
+    dc.DOEVENT=nudge
+    assert not env['scanPairReview'](2) and not env['steering_lock'][0]
+    ship.ORBIT.LAN+=2
+    assert not env['scanPairReview']() and saved['phase']=='SCAN_PAIR'
+    ship.ORBIT.LAN-=2
+    assert not env['scanPairReview'](2) and len(released)==2 and not env['scanDisposalReady']()
+    parent=env['CORE']
+    sat=released[-1]
+    env.update(SHIP=sat,CORE=NS(PART=sat.PARTS[0],TAG='scansat_core2'))
+    assert not env['scanStationClear']()
+    place(sat,-15)
+    assert env['scanStationClear']()
+    assert not env['_stationPower'](True,.25) and not env['_stationPower'](False,.45)
+    assert env['_stationPower'](True,.45) and env['_stationPower'](False,.70)
+    env.update(SHIP=ship,CORE=parent)
+    original=sat.PARTS.pop()
+    assert not env['scanPairReview'](2) and not env['scanDisposalReady']()
+    sat.PARTS.append(original)
+    assert env['scanPairReview']() and len(released)==2 and env['scanDisposalReady']()
+    print('PASS: zero impulse, power hysteresis, carrier and daughter clearance, verify without refiring')
+
+
+def check_holds():
+    for fault in ('staging','swapped','empty','invalid','carrier-power','power','engine','radar','antenna','abort','foreign',
+                  'node','fuel','intent','interrupted','wrong-id','wrong-body','carrier','tilt','height'):
+        env,s,saved,_,released,_=fixture()
+        dc=s.PARTSTAGGED('scansat_decoupler1')[0]
+        if fault=='staging': dc.STAGED=True
+        if fault=='swapped': dc.CHILDREN[0].TAG='scansat_core2'
+        if fault=='empty': dc.CHILDREN.clear()
+        if fault=='invalid': dc.EJECTIONFORCE=-1
+        if fault=='carrier-power': del env['CORE'].PART.modules['ModuleDeployableSolarPanel']
+        if fault=='power': dc.CHILDREN[0].RESOURCES[0].AMOUNT=0
+        if fault=='engine': dc.CHILDREN[0].modules['ModuleEngines']=relay.Module()
+        if fault=='radar': del dc.CHILDREN[0].modules['SCANsat']
+        if fault=='antenna': del dc.CHILDREN[1].modules['ModuleDataTransmitter']
+        if fault=='abort': env['ABORT']=True
+        if fault=='foreign': saved['scan_campaign']='another'
+        if fault=='node': env['HASNODE']=True
+        if fault=='fuel': env['STAGE'].DELTAV.VACUUM=130
+        if fault=='intent': saved['relay_1_intent']=relay.Record([('UIDS',[])])
+        if fault=='interrupted': saved['burn_started']='true'
+        if fault=='wrong-id': saved['mission_id']='mun_lander_return'
+        if fault=='wrong-body': s.BODY.NAME=Name('Mun')
+        if fault=='carrier': env['CORE'].TAG='scansat_core1'
+        if fault=='tilt': s.ORBIT.INCLINATION=80
+        if fault=='height': s.ORBIT.a-=7000
+        assert not env['scanPairReview'](1) and not released and not env['scanDisposalReady'](),fault
+    print('PASS: wrong craft, stage, hardware, orbit, authority and unproved release all hold')
+
+
+if __name__=='__main__':
+    deps,phases,bands=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
+    assert 'maneuver' not in closure(phases['scan_pair']+['scan_station'],deps)
+    assert 'maneuver' in closure(phases['scan_dispose'],deps)
+    check_deployment()
+    check_manual_clearance()
+    check_holds()

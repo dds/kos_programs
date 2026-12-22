@@ -9,6 +9,7 @@ GLOBAL RELAY_MIN_EC IS 200.
 GLOBAL RELAY_RESERVE_DV IS 50.
 GLOBAL RELAY_PERIOD_TOLERANCE IS 5.
 GLOBAL RELAY_NAME_PREFIX IS "".
+GLOBAL RELAY_TAG_PREFIX IS "relay_".
 GLOBAL RELAY_ANTENNA_PARTS IS LIST("restock-relay-radial-2","restock-relay-radial-2_v2",
     "HighGainAntenna5","RelayAntenna5","RelayAntenna50","RelayAntenna100").
 
@@ -47,7 +48,7 @@ GLOBAL FUNCTION relayPayloadInfo {
             AND RELAY_MIN_EC > 0 AND RELAY_MIN_EC < 1e30) {
         SET out["REASON"] TO "invalid-hardware-policy". RETURN out.
     }
-    LOCAL matches IS SHIP:PARTSTAGGED("relay_"+idx).
+    LOCAL matches IS SHIP:PARTSTAGGED(RELAY_TAG_PREFIX+idx).
     IF matches:LENGTH <> 1 { RETURN out. }
     LOCAL dc IS matches[0].
     IF NOT dc:ISTYPE("Separator") { RETURN out. }
@@ -65,7 +66,7 @@ GLOBAL FUNCTION relayPayloadInfo {
         out["UIDS"]:ADD(part_:UID).
         IF part_:HASMODULE("ModuleCommand") { SET out["COMMAND"] TO out["COMMAND"]+1. }
         IF part_:HASMODULE("ModuleDeployableSolarPanel") { SET out["PANELS"] TO out["PANELS"]+1. }
-        IF part_:HASMODULE("ModuleDataTransmitter") AND RELAY_ANTENNA_PARTS:CONTAINS(part_:NAME) {
+        IF relayHasAntenna(part_) {
             SET out["RELAYS"] TO out["RELAYS"]+1.
         }
         FOR res IN part_:RESOURCES {
@@ -97,6 +98,13 @@ GLOBAL FUNCTION relayPayloadInfo {
     RETURN out.
 }
 
+GLOBAL FUNCTION relayHasAntenna {
+    PARAMETER part_.
+    // Saved KSP part identifiers can spell the config's underscore as a dot.
+    RETURN part_:HASMODULE("ModuleDataTransmitter") AND (RELAY_ANTENNA_PARTS:CONTAINS(part_:NAME)
+        OR part_:NAME = "restock-relay-radial-2.v2").
+}
+
 GLOBAL FUNCTION relayAttachedCount {
     PARAMETER uids.
     LOCAL count IS 0.
@@ -114,7 +122,7 @@ GLOBAL FUNCTION relayCarrierReady {
         IF NOT excluded:CONTAINS(part_:UID) {
             IF part_:HASMODULE("ModuleCommand") { SET command TO command+1. }
             IF part_:HASMODULE("ModuleDeployableSolarPanel") { SET panels TO panels+1. }
-            IF part_:HASMODULE("ModuleDataTransmitter") AND RELAY_ANTENNA_PARTS:CONTAINS(part_:NAME) {
+            IF relayHasAntenna(part_) {
                 IF deployed AND NOT relayAntennaReady(LEXICON("PARTS",LIST(part_))) { RETURN FALSE. }
                 SET relays TO relays+1.
             }
@@ -130,12 +138,25 @@ GLOBAL FUNCTION relayCarrierReady {
         AND charge >= 0.8*capacity AND charge < 1e30.
 }
 
+// Conservative projected gap between the current vessel envelopes.
+// Require extra room for folded panels and a manual nudge at zero force.
+GLOBAL FUNCTION relayClearOf {
+    PARAMETER other.
+    IF other = SHIP OR other:ISDEAD OR NOT other:LOADED OR NOT other:UNPACKED
+            OR NOT SHIP:UNPACKED OR other:BODY <> SHIP:BODY { RETURN FALSE. }
+    LOCAL offset_ IS other:POSITION-SHIP:POSITION.
+    IF offset_:MAG < 10 { RETURN FALSE. }
+    LOCAL axis_ IS offset_:NORMALIZED.
+    LOCAL gap_ IS other:BOUNDS:FURTHESTCORNER(-axis_)-SHIP:BOUNDS:FURTHESTCORNER(axis_).
+    RETURN VDOT(gap_,axis_) >= 5.
+}
+
 GLOBAL FUNCTION relayActivatePayload {
-    PARAMETER info.
+    PARAMETER info, allowPanels IS TRUE.
     FOR part_ IN info["PARTS"] {
         IF ABORT { RETURN. }
         FOR moduleName IN LIST("ModuleDeployableAntenna","ModuleDeployableSolarPanel") {
-            IF part_:HASMODULE(moduleName) {
+            IF (allowPanels OR moduleName <> "ModuleDeployableSolarPanel") AND part_:HASMODULE(moduleName) {
                 LOCAL modu IS part_:GETMODULE(moduleName).
                 LOCAL done IS FALSE.
                 FOR eventName IN LIST("Extend Antenna","Extend Solar Panel","Extend","Deploy") {
@@ -149,7 +170,7 @@ GLOBAL FUNCTION relayActivatePayload {
 GLOBAL FUNCTION relayAntennaReady {
     PARAMETER info.
     FOR part_ IN info["PARTS"] {
-        IF part_:HASMODULE("ModuleDataTransmitter") AND RELAY_ANTENNA_PARTS:CONTAINS(part_:NAME)
+        IF relayHasAntenna(part_)
                 AND part_:HASMODULE("ModuleDeployableAntenna") {
             LOCAL modu IS part_:GETMODULE("ModuleDeployableAntenna").
             // HG-20/HG-5 expose Retract only after deployment. Fixed relay

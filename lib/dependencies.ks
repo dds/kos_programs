@@ -93,6 +93,9 @@ GLOBAL FUNCTION dependencyLibs {
         "relay_constellation", LIST("maneuver", "maneuver_plan", "orbit", "coast_wait", "relay_release"),
         "relay_release", LIST("relay_hardware", "thrust_cutoff"),
         "molniya_pair", LIST("relay_release"),
+        "scan_station", LIST("relay_hardware", "power", "solar_readout"),
+        "scan_pair", LIST("relay_release"),
+        "scan_dispose", LIST("scan_pair", "maneuver_plan", "solar"),
         "relay_hardware", LIST(),
         "scansat_ops", LIST("orbit", "solar", "science", "thrust_cutoff"),
         "solar", LIST("solar_diagnostics", "power", "solar_readout"),
@@ -207,6 +210,9 @@ GLOBAL FUNCTION dependencyPhases {
         "RELAY_OPS", LIST("payload_ops"),
         "RELAY_CONSTELLATION", LIST("relay_constellation"),
         "MOLNIYA_PAIR", LIST("molniya_pair"),
+        "SCAN_CHECK", LIST("scan_pair"),
+        "SCAN_PAIR", LIST("scan_pair"),
+        "SCAN_DISPOSE", LIST("scan_dispose"),
         "SCANSAT_OPS", LIST("scansat_ops", "science"),
         "RETURN_SETUP", LIST("return_setup"),
         "SURFACE_RETURN_SETUP", LIST("return_setup"),
@@ -266,6 +272,8 @@ GLOBAL FUNCTION dependencyBands {
         "RELAY_OPS", LIST("RELAY_OPS"),
         "RELAY_CONSTELLATION", LIST("RELAY_CONSTELLATION"),
         "MOLNIYA_PAIR", LIST("MOLNIYA_PAIR"),
+        "SCAN_PAIR", LIST("SCAN_CHECK", "SCAN_PAIR"),
+        "SCAN_DISPOSE", LIST("SCAN_DISPOSE"),
         "RETURN_SETUP", LIST("RETURN_SETUP", "SURFACE_RETURN_SETUP"),
         "AEROBRAKE", LIST("AEROBRAKE"),
         "ATMO_WALK", LIST("ATMO_WALK"),
@@ -306,6 +314,9 @@ GLOBAL FUNCTION dependencyBindPhase {
     ELSE IF phaseKey = "SURFACE_SCIENCE" { phaseMapSet(phaseMap, phaseKey, phaseSurfaceScience@). }
     ELSE IF phaseKey = "SURFACE_REVIEW" { phaseMapSet(phaseMap, phaseKey, phaseSurfaceReview@). }
     ELSE IF phaseKey = "MOLNIYA_PAIR" { phaseMapSet(phaseMap, phaseKey, phaseMolniyaPair@). }
+    ELSE IF phaseKey = "SCAN_CHECK" { phaseMapSet(phaseMap, phaseKey, phaseScanCheck@). }
+    ELSE IF phaseKey = "SCAN_PAIR" { phaseMapSet(phaseMap, phaseKey, phaseScanPair@). }
+    ELSE IF phaseKey = "SCAN_DISPOSE" { phaseMapSet(phaseMap, phaseKey, phaseScanDispose@). }
     ELSE IF phaseKey = "ORBITAL_SURVEY" { phaseMapSet(phaseMap, phaseKey, phaseOrbitalSurvey@). }
     ELSE IF phaseKey = "LAUNCH" { phaseMapSet(phaseMap, phaseKey, phaseLaunch@). }
     ELSE IF phaseKey = "HOP" { phaseMapSet(phaseMap, phaseKey, phaseHop@). }

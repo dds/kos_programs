@@ -23,14 +23,14 @@ GLOBAL FUNCTION relayAlignRelease {
 
 GLOBAL FUNCTION relayReleasePayload {
 
-    PARAMETER idx, contextCheck, validateReleased.
+    PARAMETER idx, contextCheck, validateReleased, allowPanels IS TRUE.
     IF stateGet("relay_"+idx+"_record",LEXICON()):LENGTH > 0
             OR stateGet("relay_"+idx+"_intent",LEXICON()):LENGTH > 0 { RETURN FALSE. }
     LOCAL info IS relayPayloadInfo(idx).
     IF NOT info["OK"] OR NOT contextCheck:CALL() { RETURN FALSE. }
     IF NOT relayAlignRelease(contextCheck) { RETURN FALSE. }
     IF NOT thrustCutoffOk() { UNLOCK STEERING. RETURN FALSE. }
-    relayActivatePayload(info).
+    relayActivatePayload(info,allowPanels).
     LOCAL deadline IS TIME:SECONDS+30.
     UNTIL relayAntennaReady(info) OR TIME:SECONDS >= deadline OR NOT contextCheck:CALL() { WAIT 0.1. }
     IF NOT relayAntennaReady(info) OR NOT contextCheck:CALL() { UNLOCK STEERING. RETURN FALSE. }
@@ -48,11 +48,14 @@ GLOBAL FUNCTION relayReleasePayload {
     ELSE { SET modu TO dc:GETMODULE("ModuleAnchoredDecoupler"). }
     IF NOT modu:HASEVENT("Decouple") { UNLOCK STEERING. RETURN FALSE. }
     modu:DOEVENT("Decouple").
+    // Hand steering back before the operator translates a zero-force stack.
+    IF info["FORCE"] = 0 { UNLOCK STEERING. SET SAS TO TRUE. }
     WAIT 1.
     IF NOT contextCheck:CALL() OR relayAttachedCount(info["UIDS"]) <> 0 OR root:SHIP = SHIP {
         UNLOCK STEERING. RETURN FALSE.
     }
     LOCAL released IS root:SHIP.
+    IF released:ISDEAD { UNLOCK STEERING. RETURN FALSE. }
     LOCAL period IS released:ORBIT:PERIOD.
     LOCAL validation IS validateReleased:CALL(idx,released).
     LOCAL expected IS validation["REFERENCE"].

@@ -54,6 +54,21 @@ GLOBAL FUNCTION phaseFair {
     phaseFairing().
 }
 
+// Inboard radar panels cannot swing through the carrier. Index the entire
+// tagged branch, including panels on children of the experiment or battery.
+LOCAL FUNCTION _launchStowedPanels {
+    LOCAL ids IS LIST().
+    LOCAL pending IS SHIP:PARTSTAGGED("scansat_decoupler2").
+    LOCAL i IS 0.
+    UNTIL i >= pending:LENGTH {
+        LOCAL part_ IS pending[i].
+        ids:ADD(part_:UID).
+        FOR child IN part_:CHILDREN { pending:ADD(child). }
+        SET i TO i+1.
+    }
+    RETURN ids.
+}
+
 GLOBAL FUNCTION phaseExtendAnts {
     // Nothing deployable -> nothing to wait for. Fixed antennas
     // and fixed panels need no altitude gate (flight-found: a
@@ -100,8 +115,10 @@ GLOBAL FUNCTION phaseExtendAnts {
     }
     IF ABORT { RETURN. }
     _openExtendBays().
+    LOCAL stowed IS _launchStowedPanels().
+    IF stowed:LENGTH > 0 { mLog("Keeping scansat_core2 panels folded until clear."). }
     FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("ModuleDeployableSolarPanel") {
+        IF p:HASMODULE("ModuleDeployableSolarPanel") AND NOT stowed:CONTAINS(p:UID) {
             LOCAL sm IS p:GETMODULE("ModuleDeployableSolarPanel").
             IF sm:HASEVENT("Extend Solar Panel") { sm:DOEVENT("Extend Solar Panel"). }
         }

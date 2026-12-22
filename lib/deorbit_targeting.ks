@@ -300,7 +300,11 @@ GLOBAL FUNCTION targetedDeorbitAt {
                 // Leave room for rotation and the subsequent powered time shift.
                 LOCAL missDeg IS rankedPasses[orbitScan]["ANGLE"].
                 LOCAL speed IS 2*CONSTANT:PI*SHIP:BODY:RADIUS/period.
-                SET wide TO (missDeg > 5 OR speed*SIN(missDeg) >= 0.8*TARGET_DEORBIT_NORMAL_DV_CAP*SIN(candidateAngle))
+                LOCAL lateralMiss IS SHIP:BODY:RADIUS*SIN(missDeg).
+                LOCAL beyondCorridor IS DEORBIT_CROSSTRACK_AUTHORITY_KM > 0
+                    AND lateralMiss > 2000*DEORBIT_CROSSTRACK_AUTHORITY_KM.
+                SET wide TO (missDeg > 5 OR beyondCorridor
+                    OR speed*SIN(missDeg) >= 0.8*TARGET_DEORBIT_NORMAL_DV_CAP*SIN(candidateAngle))
                     AND passUT-period/4 >= window_["START"].
             }
             IF wide {
@@ -1685,10 +1689,19 @@ LOCAL FUNCTION _targetPoweredStepAim {
     RETURN result.
 }
 
-// Only the first distant, fixed-site preview in a near-circular orbit.
-// Keep the original retrograde component and stay on this approaching pass.
-// All probes count against the shared cap. Return a proposal for a new
-// powered forecast, never an admission decision.
+// Hold the postburn speed constant as the normal component changes.
+// Otherwise the probe can add enough energy to miss the surface entirely.
+LOCAL FUNCTION _targetTurnRetro {
+    PARAMETER base.
+    PARAMETER speed.
+    PARAMETER normalDv.
+    LOCAL remaining IS (speed-base["RETRO"])^2+base["NORMAL"]^2-normalDv^2.
+    IF NOT (remaining > 0 AND remaining < 1e30) { RETURN -1. }
+    RETURN speed-SQRT(remaining).
+}
+
+// Stay on this approaching pass. All probes count against the shared cap.
+// This only proposes a node for a fresh powered forecast.
 LOCAL FUNCTION _targetDeorbitTimeShift {
     PARAMETER base.
     PARAMETER targetLat.
@@ -1713,6 +1726,12 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
         SET normalDv TO MAX(-TARGET_DEORBIT_NORMAL_DV_CAP,
             MIN(TARGET_DEORBIT_NORMAL_DV_CAP,normalDv/leverage)).
     }
+    LOCAL forwardSpeed IS 0.
+    IF fromQuarterTurn {
+        SET forwardSpeed TO (POSITIONAT(SHIP,epoch+0.5)-POSITIONAT(SHIP,epoch-0.5)):MAG.
+        SET retro TO _targetTurnRetro(base,forwardSpeed,normalDv).
+        IF retro < 2 OR retro > 120 { RETURN base. }
+    }
     LOCAL trial IS _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv).
     IF ABORT OR NOT trial["VALID"] OR NOT trial["HAS_IMPACT"] { RETURN base. }
     // The moon has rotated under the new arc. Measure the native normal
@@ -1720,7 +1739,12 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
     IF trial["CROSS"] > _targetDeorbitCrossAuthority(trial) {
         LOCAL probeDv IS 1.
         IF normalDv > 0 { SET probeDv TO -1. }
-        LOCAL probe IS _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv+probeDv).
+        LOCAL probeRetro IS retro.
+        IF forwardSpeed > 0 {
+            SET probeRetro TO _targetTurnRetro(base,forwardSpeed,normalDv+probeDv).
+            IF probeRetro < 2 OR probeRetro > 120 { RETURN base. }
+        }
+        LOCAL probe IS _evalGeometricDeorbitNode(epoch,probeRetro,targetLat,targetLng,minLead,aim,normalDv+probeDv).
         IF ABORT { RETURN base. }
         // On a long overshoot, centering the distant impact can pull the
         // powered stop away from the waypoint. Keep the estimated turn as
@@ -1737,6 +1761,10 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
         // still fits the corridor. Measure it before rejecting the time shift.
         SET normalDv TO MAX(-TARGET_DEORBIT_NORMAL_DV_CAP,
             MIN(TARGET_DEORBIT_NORMAL_DV_CAP,normalDv+correction["OTHER"])).
+        IF forwardSpeed > 0 {
+            SET retro TO _targetTurnRetro(base,forwardSpeed,normalDv).
+            IF retro < 2 OR retro > 120 { RETURN base. }
+        }
         SET trial TO _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv).
     }
     IF NOT trial["VALID"] OR NOT trial["HAS_IMPACT"] OR ABORT { RETURN base. }

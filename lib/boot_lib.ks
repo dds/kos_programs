@@ -395,6 +395,16 @@ GLOBAL FUNCTION bootApplyMissionConfig {
 GLOBAL FUNCTION bootMissionConfig {
     PARAMETER cn.
     PARAMETER hl.
+    // Tagged passengers use the standard boot but never inherit the carrier
+    // picker, even after separation or a lost archive connection. The installed
+    // bootstrap falls back to the vehicle when a role cannot be resolved.
+    IF CORE:TAG = "scansat_core1" OR CORE:TAG = "scansat_core2" {
+        IF bootLocalScriptPath("roles/"+CORE:TAG) = "" {
+            PRINT "Scanner role missing. Restore link and reboot this processor.".
+            SHUTDOWN.
+        }
+        RETURN.
+    }
     LOCAL mid IS stateGet("mission_id", "").
     IF mid = "" AND SHIP:STATUS <> "PRELAUNCH" {
         LOCAL cachedIds IS bootCachedMissionConfigIds(cn).

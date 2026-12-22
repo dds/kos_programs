@@ -478,7 +478,7 @@ def check_command():
                    mode='' if scenario=='saved-policy' else 'AFTERNOON' if scenario == 'afternoon' else 'MORNING',
                    requireKerbin=0 if scenario=='offline' else -1 if scenario=='inherit' else 1,
                    LANDING_LIGHT_MODE='SUNLIT',LANDING_RADIO_MODE='AUTO',LANDING_REQUIRE_KERBIN=1,
-                   minKerbinDeg=-1,landingRequireKerbin=lambda:1,LANDING_KERBIN_MIN_ELEV=15,
+                   minKerbinDeg=-1,minSunDeg=-1,landingRequireKerbin=lambda:1,LANDING_KERBIN_MIN_ELEV=15,
                    SHIP=NS(STATUS='SUB_ORBITAL' if scenario == 'suborbital' else 'LANDED' if scenario == 'status' else 'ORBITING',
                            BODY=NS(NAME='Mun'), ORBIT=NS(ECCENTRICITY=0), PERIAPSIS=14000,
                            THRUST=0, CONTROL=NS(MAINTHROTTLE=.1 if scenario == 'throttle' else 0, PILOTMAINTHROTTLE=0)),
@@ -516,7 +516,7 @@ def check_fixed_site_policy_command():
     def without_print(nodes):
         return [(s,without_print(yes),without_print(no)) for s,yes,no in nodes if not s.startswith('PRINT ')]
     parsed=without_print(ks.parse(source))
-    for fault in ('none','inherit','margin','zero','high','negative','nan','string','offline-margin',
+    for fault in ('none','inherit','margin','sun','sun-zero','sun-high','sun-any','sun-nan','zero','high','negative','nan','string','offline-margin',
                   'preview-margin','abort','thrust','raw','pilot','started','pending',
                   'phase','unbound','soi','inactive','config','late-body','late-phase','late-mission'):
         state=dict(vehicle='Espoir',mission_id='minmus_contract_lander_return',phase='LAND_DEORBIT')
@@ -538,8 +538,9 @@ def check_fixed_site_policy_command():
             return fault!='config'
         angle={'margin':4,'zero':0,'high':91,'negative':-2,'nan':math.nan,'string':'4',
                'offline-margin':4,'preview-margin':4}.get(fault,-1)
-        env=dict(action='preview' if fault=='preview-margin' else 'policy',mode='SUNLIT' if fault=='margin' else 'ANY',
-                 minKerbinDeg=native(angle),requireKerbin=-1 if fault=='inherit' else 0 if fault=='offline-margin' else 1,
+        env=dict(action='preview' if fault=='preview-margin' else 'policy',mode='SUNLIT' if fault=='margin' or (fault.startswith('sun') and fault!='sun-any') else 'ANY',
+                 minSunDeg=native({'sun':4,'sun-zero':0,'sun-high':88,'sun-any':4,'sun-nan':math.nan}.get(fault,-1)),
+                 LANDING_SUN_MAX_ELEV=85,minKerbinDeg=native(angle),requireKerbin=-1 if fault=='inherit' else 0 if fault=='offline-margin' else 1,
                  LANDING_LIGHT_MODE='SUNLIT',LANDING_RADIO_MODE='AUTO',LANDING_REQUIRE_KERBIN=1,
                  SHIP=ship,KUNIVERSE=NS(TIMEWARP=warp,ACTIVEVESSEL=ship),ABORT=False,
                  stateGet=state.get,RUNPATH=lambda path:loads.append(path),bootPreamble=lambda:None,
@@ -559,11 +560,12 @@ def check_fixed_site_policy_command():
         original=dict(saved)
         try:ks.run(parsed,env)
         except ks.Returned:pass
-        assert bool(updates)==(fault in ('none','inherit','margin')),fault
+        assert bool(updates)==(fault in ('none','inherit','margin','sun')),fault
         assert nodes==[node] and not any(name in loads for name in ('landing_light_search','landing_light_wait'))
         assert all(saved[key]==value for key,value in original.items()),fault
         if updates:
             expected=dict(LANDING_LIGHT_MODE='ANY')
+            if fault=='sun':expected.update(LANDING_LIGHT_MODE='SUNLIT',LANDING_SUN_MIN_ELEV=4)
             if fault=='margin':expected.update(LANDING_LIGHT_MODE='SUNLIT',LANDING_KERBIN_MIN_ELEV=4)
             if fault!='inherit':expected.update(LANDING_REQUIRE_KERBIN=1,LANDING_RADIO_MODE='DIRECT')
             assert updates==[expected] and state['phase']=='LAND_DEORBIT'

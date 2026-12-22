@@ -113,7 +113,9 @@ SET TARGET_DEORBIT_MIN_LEAD TO 120.
 SET TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM TO 0.25.
 // Combine the plane turn and deorbit on a daylight, Kerbin-visible pass.
 // Reserve retained lander fuel at approach entry, excluding spent/discarded tanks.
-SET TARGET_DEORBIT_NORMAL_DV_CAP TO 40.
+// Near the arch, moving ignition later can more than double the
+// sideways impulse. Keep the 2 km TR and 750 m powered footprint limits.
+SET TARGET_DEORBIT_NORMAL_DV_CAP TO 80.
 SET DEORBIT_CROSSTRACK_AUTHORITY_KM TO 2.
 SET TARGET_DEORBIT_RESERVE_DV TO 1250.
 SET RELOAD_AFTER_LAND_ASSIST TO 0.

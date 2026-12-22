@@ -6,14 +6,21 @@
 // RUNPATH("0:/cmd/landlight.ks", "status"). // saved policy/site, live geometry
 // RUNPATH("0:/cmd/landlight.ks", "policy", "ANY", 1). // keep the fixed site/node
 // RUNPATH("0:/cmd/landlight.ks", "policy", "SUNLIT", 1, 4). // direct, 4 deg minimum
+// RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",1,-1,4). // Sun >= 4, keep radio minimum
 // Radio flag: 1 requires direct Kerbin view; 0 permits offline landing.
 // Omit it to inherit the shared body/relay policy.
 // Apply replaces the unflown deorbit node/target, preserving mission intent.
 // ============================================================
 @LAZYGLOBAL OFF.
-PARAMETER action IS "preview", mode IS "", requireKerbin IS -1, minKerbinDeg IS -1.
+PARAMETER action IS "preview", mode IS "", requireKerbin IS -1, minKerbinDeg IS -1, minSunDeg IS -1.
 
 LOCAL FUNCTION _cmdLandlight {
+    IF minSunDeg <> -1 {
+        IF NOT minSunDeg:ISTYPE("Scalar") OR action <> "policy" OR mode <> "SUNLIT"
+                OR NOT (minSunDeg > 0 AND minSunDeg <= 90) {
+            PRINT "Set a positive Sun minimum only with policy and SUNLIT.". RETURN.
+        }
+    }
     IF minKerbinDeg <> -1 {
         IF NOT minKerbinDeg:ISTYPE("Scalar") OR action <> "policy" OR requireKerbin <> 1
                 OR NOT (minKerbinDeg > 0 AND minKerbinDeg <= 90) {
@@ -45,9 +52,13 @@ LOCAL FUNCTION _cmdLandlight {
     // and restore the existing per-flight overrides before editing policy.
     IF NOT bootApplyMissionConfig(vehicle,mid,HOMECONNECTION:ISCONNECTED) { RETURN. }
     IF mode = "" { SET mode TO LANDING_LIGHT_MODE. }
+    IF minSunDeg > 0 AND minSunDeg > LANDING_SUN_MAX_ELEV {
+        PRINT "Sun minimum exceeds the configured maximum.". RETURN.
+    }
     IF action = "status" {
         PRINT "Saved light policy=" + LANDING_LIGHT_MODE + "; require Kerbin=" + landingRequireKerbin()
             + "; radio mode=" + LANDING_RADIO_MODE
+            + "; Sun minimum=" + LANDING_SUN_MIN_ELEV
             + "; minimum Kerbin elevation=" + LANDING_KERBIN_MIN_ELEV + " deg.".
         LOCAL targetInfo IS landingResolveTarget().
         IF NOT targetInfo["FOUND"] { PRINT "No saved landing target resolved.". RETURN. }
@@ -94,6 +105,10 @@ LOCAL FUNCTION _cmdLandlight {
             RETURN.
         }
         LOCAL values IS LEXICON("LANDING_LIGHT_MODE",mode).
+        IF minSunDeg > 0 {
+            SET values["LANDING_SUN_MIN_ELEV"] TO minSunDeg.
+            PRINT "Sun minimum for this flight = "+minSunDeg+" deg. Check local shadows.".
+        }
         IF minKerbinDeg > 0 {
             SET values["LANDING_KERBIN_MIN_ELEV"] TO minKerbinDeg.
             PRINT "Direct Kerbin minimum for this flight = " + minKerbinDeg + " deg. Terrain can still block the link.".
