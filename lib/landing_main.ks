@@ -1001,7 +1001,7 @@ GLOBAL FUNCTION landExecute {
     ).
     _landingCacheTick(ctx).
     landingDiagnosticStart(ctx).
-    IF NOT landingReviewReachableSite(ctx) { SET landingAbortFlag TO TRUE. }
+    IF LANDING_FLEXIBLE_SITE > 0 AND NOT landingReviewReachableSite(ctx) { SET landingAbortFlag TO TRUE. }
     // Precision surveys finish before thrust. Flexible missions use bounded
     // per-tick site validation instead of blocking on a remote target grid.
     IF _hasTarget AND NOT landingAbortFlag { _landingFinalTerrainCheck(ctx). }

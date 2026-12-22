@@ -59,7 +59,7 @@ GLOBAL FUNCTION _landingCoastTick {
     PARAMETER ctx.
 
     _landingSetThrottle(ctx, 0).
-    IF NOT landingReviewReachableSite(ctx) {
+    IF LANDING_FLEXIBLE_SITE > 0 AND NOT landingReviewReachableSite(ctx) {
         SET landingAbortFlag TO TRUE.
         RETURN.
     }

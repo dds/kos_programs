@@ -41,6 +41,7 @@ def check_profiles():
                       FLYBY_RETURN_SEARCH=0,missionTypeDetect=lambda:'interplanetary',
                       MISSION_ASSIST_SCIENCE=0)
             if band=='LANDING':
+                args.setdefault('LANDING_FLEXIBLE_SITE',0)
                 args['SEQUENCE']=Items()
             roots=execute(ROOTS,args)
             assert ('duna_pass' in roots)==(band!='LANDING')

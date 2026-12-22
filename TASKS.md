@@ -7,9 +7,11 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
-- [ ] **C1.8 storage** — Compare linked boots against 67,155 bytes free in
-  LAND_PREP and 59,900 in LANDING_REVIEW. Verify the full cache after
-  landsite and inspect LAND_DEORBIT for skipped copies and remaining space.
+- [ ] **Mun Arch** — C1.9 boots 013 and 014 exhausted 64 trials for
+  2.23322°, 81.43078°. Boot 015 planned for a different waypoint at
+  1.13509°, 77.79067°. On the next attempt at the original site, check
+  `lookaheadRotations=2`, ranked misses, powered capture and final
+  revalidation. The two-rotation replay uses synthetic terrain.
 
 - [ ] **Operational parking trim** — C1.3 recovered XING, captured and
   reached LANDING_REVIEW with 2,886.5 m/s. At UT 6537913.7 the 0.887 m/s
@@ -69,10 +71,12 @@ original investigations, completed changes and superseded plans. Use the
 - [x] MechJeb Ascent Guidance restored. After restart, all 1,249 configured
   tech gates used `start`. Espoir-Minmus-Lander-C1 recorded launch at
   UT 6828161.0. See README Development for the reusable save repair.
-- [ ] Check Espoir Mun LAND_DEORBIT `free=` against 60,000 bytes after
-  refreshing the split launch libraries. Offline compilation estimates
-  about 64 KB free from a previous low of 40,187. Confirm offline PRELAUNCH,
-  LAUNCH, PARK and RETURN_SETUP, plus a normal Kerbin atmospheric ascent.
+- [x] C1.8 had 63,189 bytes free in LAND_DEORBIT. C1.9 had 169,613
+  in LANDING_REVIEW and 62,580 in LAND_DEORBIT before the diversion split.
+- [ ] Check the next linked fixed-site LAND_DEORBIT for about 69,500
+  bytes free and no skipped copies. Verify offline LAND_ASSIST, surface
+  PRELAUNCH, LAUNCH, PARK and RETURN_SETUP. Also check a flexible-site
+  landing retains `landing_divert` and a Kerbin atmospheric ascent works.
 - [x] Mun C1.5 released `lander_decoupler` at UT 6811905.1, resumed on
   stage 1 and touched down 3.9 m from target with 1,563.7 m/s remaining.
 - [ ] Verify C1.5 resumes `LAUNCH` from the Mun without binding MechJeb

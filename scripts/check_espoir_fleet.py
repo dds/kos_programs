@@ -352,7 +352,7 @@ def check_lander_provider_and_radio_policy():
     for wanted in (False,True):
         seq = Items(['LAND_ASSIST','SURFACE_SCIENCE','DONE'] if wanted else ['LAND_ASSIST','DONE'])
         roots = execute(function_body(policy,'missionTypeConditionalRoots'),
-                        dict(bandKey='LANDING',SEQUENCE=seq,LIST=lambda *xs:Items(xs)))
+                        dict(bandKey='LANDING',LANDING_FLEXIBLE_SITE=cfg['LANDING_FLEXIBLE_SITE'],SEQUENCE=seq,LIST=lambda *xs:Items(xs)))
         loaded = closure(roots+phases['land_assist'],deps)
         assert {'landing_coast','landing_brake'} <= loaded
         assert ('science_surface' in loaded) == wanted

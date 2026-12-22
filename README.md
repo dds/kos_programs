@@ -1191,10 +1191,17 @@ while linked. Reboot with a link so LAND_DEORBIT can finish any deferred
 copies. An existing node, low orbit, loss of link or insufficient disk space
 can defer caching. The normal deorbit and offline landing checks still apply.
 
+Fixed-site landers skip the local diversion search library. Flexible-site
+missions cache it for offline descent. If you explicitly enable a local
+diversion with `cmd/landfallback.ks`, the command checks that the library
+is on board before changing the policy. Terrain checks, lighting, radio,
+braking and diagnostics remain available for fixed sites.
+
 For Espoir Mun returns, check `free=` at LAND_DEORBIT. Below 60,000 free
 bytes the computer warns and continues. To check a complete, freshly
 compiled library set, run
 `python3 -B scripts/check_deorbit_storage.py --compiled-dir /path/to/lib`.
+The report separates code used now from files held for offline handoff.
 The estimate uses C1.5's original library footprint and assumes unchanged
 space for logs, mission data and other files. The in-flight reading includes
 those files and is the best measurement of actual space left.

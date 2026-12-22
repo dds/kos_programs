@@ -34,6 +34,9 @@ GLOBAL ENTRY_POWERED_LANDING IS 0.
 GLOBAL LANDING_TARGET_REVIEW_REQUIRED IS 0.
 // Loader decisions happen before optional landing libraries execute.
 GLOBAL LANDING_AUTO_TARGET IS 0.
+// Precision missions retain their site. Economy profiles may divert to a
+// nearby ballistic landing site, subject to terrain and light/radio checks.
+GLOBAL LANDING_FLEXIBLE_SITE IS 0.
 GLOBAL LANDING_REQUIRE_SITE IS 0.
 GLOBAL LANDING_SITE_SCAN_ENABLE IS 0.
 // Local command-selected orbit/site excursions; no automatic relaunch.
@@ -99,6 +102,7 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
         // reboot; descent must never compile/fetch its next braking state.
         roots:ADD("landing_coast").
         roots:ADD("landing_brake").
+        IF LANDING_FLEXIBLE_SITE > 0 { roots:ADD("landing_divert"). }
         // Small landed science provider survives touchdown with no archive
         // link. Other landing missions do not pay for this optional phase.
         IF SEQUENCE:CONTAINS("SURFACE_SCIENCE") { roots:ADD("science_surface"). }

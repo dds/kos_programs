@@ -16,6 +16,15 @@ LOCAL FUNCTION _cmdLandfallback {
             OR SHIP:CONTROL:PILOTMAINTHROTTLE > 0 {
         PRINT "Requires Abort clear and actual, raw and pilot throttle all zero.". RETURN.
     }
+    // The fixed-site cache omits the diversion search. Make the next boot
+    // self-contained before committing the override, even if the link drops.
+    IF enabled > 0 AND bootLocalScriptPath("landing_divert") = "" {
+        bootLibSync("landing_divert",4096).
+        IF bootLocalScriptPath("landing_divert") = "" {
+            PRINT "Cannot cache landing_divert. Check link and free space. Mission unchanged.".
+            RETURN.
+        }
+    }
     missionOverrideUpdate(LEXICON("LANDING_FLEXIBLE_SITE",enabled,"LANDING_ECONOMY_BRAKE",1)).
     PRINT "Local fallback permission=" + enabled + "; mission/return sequence and current phase preserved.".
     IF enabled > 0 {

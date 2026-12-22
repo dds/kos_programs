@@ -22,7 +22,7 @@ def check_no_blackout_admission_gate():
     advance=function_body((ROOT/'lib/landing_deorbit.ks').read_text(),'_advanceAfterLandDeorbit')
     assert 'bootLibBandForPhase' in advance and 'REBOOT.' in advance
     conditional=function_body((ROOT/'lib/mission_type.ks').read_text(),'missionTypeConditionalRoots')
-    env=dict(bandKey='LANDING',SEQUENCE=Items(['LAND_ASSIST','SURFACE_RETURN_SETUP']),
+    env=dict(bandKey='LANDING',LANDING_FLEXIBLE_SITE=0,SEQUENCE=Items(['LAND_ASSIST','SURFACE_RETURN_SETUP']),
              LIST=lambda *xs:Items(xs))
     roots=run(conditional,env)
     assert {'landing_coast','landing_brake','return_setup'}<=set(roots)

@@ -413,7 +413,10 @@ def check_shared_admission_and_rescue():
     command=(ROOT/'cmd/landfallback.ks').read_text()
     saved=dict(SEQUENCE=['LAND_ASSIST','SURFACE_RETURN_SETUP'],RETURN_PE=53000)
     for phase,thrust,expected in (('LAND_ASSIST',0,True),('LAND',0,True),('LAND_DEORBIT',0,False),('LAND_ASSIST',1,False)):
-        env=dict(enabled=1,stateGet=lambda *args:phase,SHIP=NS(STATUS='SUB_ORBITAL',
+        copies=[]
+        env=dict(enabled=1,bootLocalScriptPath=lambda name: 'local' if copies else '',
+                 bootLibSync=lambda name,reserve:copies.append((name,reserve)),
+                 stateGet=lambda *args:phase,SHIP=NS(STATUS='SUB_ORBITAL',
                  BODY=NS(ATM=NS(EXISTS=False)),THRUST=thrust,
                  CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)),ABORT=False,
                  missionOverrideUpdate=lambda changes:saved.update(changes))
@@ -423,6 +426,15 @@ def check_shared_admission_and_rescue():
         saved.pop('LANDING_FLEXIBLE_SITE',None)
         run(source,env)
         assert ('LANDING_FLEXIBLE_SITE' in saved)==expected
+        assert copies==([('landing_divert',4096)] if expected else [])
+        if expected:
+            saved.pop('LANDING_FLEXIBLE_SITE')
+            env['bootLocalScriptPath']=lambda name:''
+            run(source,env)
+            assert 'LANDING_FLEXIBLE_SITE' not in saved
+            env['enabled']=0
+            run(source,env)
+            assert saved['LANDING_FLEXIBLE_SITE']==0 and len(copies)==2
         assert saved['SEQUENCE']==['LAND_ASSIST','SURFACE_RETURN_SETUP'] and saved['RETURN_PE']==53000
     print('PASS: retained admission uses the same fresh lead/terrain policy, accepts a modeled 35km footprint and rejects stale 15km policy; local fallback command preserves return intent and rejects wrong phases or live thrust')
 

@@ -210,7 +210,7 @@ def check_setup_and_offline_roots():
     loaded_policy=function_body((ROOT/'lib/mission_type.ks').read_text(),'missionTypeConditionalRoots')
     for seq in (configuration()['SEQUENCE'],['HOP','LAND_ASSIST','HOP_AUTO_REVIEW']):
         for band in ('LANDING','HOP','HOP_ROUTE'):
-            scope=dict(bandKey=band,SEQUENCE=hop.Items(seq),LIST=lambda *xs:hop.Items(xs))
+            scope=dict(bandKey=band,LANDING_FLEXIBLE_SITE=0,SEQUENCE=hop.Items(seq),LIST=lambda *xs:hop.Items(xs))
             try:hop.ks.run(hop.ks.parse(conditional),scope)
             except hop.ks.Returned as result:extra=result.value
             cached=closure(extra,deps)

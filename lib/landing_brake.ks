@@ -211,7 +211,7 @@ GLOBAL FUNCTION _landingBrakingTick {
         RETURN.
     }
 
-    IF NOT landingReviewReachableSite(ctx) {
+    IF LANDING_FLEXIBLE_SITE > 0 AND NOT landingReviewReachableSite(ctx) {
         SET landingAbortFlag TO TRUE.
         RETURN.
     }

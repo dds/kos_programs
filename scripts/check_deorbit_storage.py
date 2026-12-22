@@ -14,7 +14,7 @@ from check_surface_return import read_settings
 
 TYPE = (ROOT/'lib/mission_type.ks').read_text()
 LAND = (ROOT/'lib/landing_deorbit.ks').read_text()
-FLAGS = ('LANDING_AUTO_TARGET', 'LANDING_REQUIRE_SITE', 'LANDING_SITE_SCAN_ENABLE')
+FLAGS = ('LANDING_FLEXIBLE_SITE', 'LANDING_AUTO_TARGET', 'LANDING_REQUIRE_SITE', 'LANDING_SITE_SCAN_ENABLE')
 
 
 def flags(profile):
@@ -149,6 +149,14 @@ def check_return_cache():
         footprints[current] = retained(current)
         assert footprints[current] == loaded(current) | loaded(successor)
     installed = retained('LAND_DEORBIT')
+    active = loaded('LAND_DEORBIT')
+    landing = loaded('LANDING')
+    assert landing <= installed and 'landing_divert' not in installed
+    assert {'landing_light_math','landing_radio','landing_diagnostics','landing_stage_brake'} <= landing
+    env['LANDING_FLEXIBLE_SITE']=1
+    assert retained('LAND_DEORBIT') == installed | {'landing_divert'}
+    assert loaded('LANDING') == landing | {'landing_divert'}
+    env['LANDING_FLEXIBLE_SITE']=0
     assert {'landing_brake','landing_coast','science_surface','return_setup','solar','recovery'} <= installed
     assert not installed & {'launch','launch_payload','flightplan','ui','prelaunch_plan'}
     env.update(MISSION_TYPE='surface_return', LAUNCH_PLANE_MODE='', CAPTURE_LAN=-1,
@@ -167,14 +175,18 @@ def check_return_cache():
     assert 'ascent' not in loaded('LAUNCH')
     print('PASS: Mun return caches vacuum ascent and PARK through landing, preserves plane planning and isolates MJ')
     footprints['LAND_DEORBIT'] = installed
-    return {phase: libs | {'boot_lib', 'rocket_craft', 'resume'} for phase, libs in footprints.items()}
+    return ({phase: libs | {'boot_lib', 'rocket_craft', 'resume'} for phase, libs in footprints.items()},
+            installed - active)
 
 
-def check_compiled_budget(footprints, directory):
+def check_compiled_budget(footprints, cache_only, directory):
     # C1.5 before the split, 327328 bytes of installed libraries and a
     # low-water reading of 40187 free. Hold the other disk use constant.
     for phase, installed in footprints.items():
         used = sum((directory / (lib+'.ksm')).stat().st_size for lib in installed)
+        if phase == 'LAND_DEORBIT':
+            cache = sum((directory / (lib+'.ksm')).stat().st_size for lib in cache_only)
+            print(f'LAND_DEORBIT: {used-cache} current and shared bytes, {cache} offline handoff bytes')
         free = 40187 + 327328 - used
         goal = 60000 if phase == 'LAND_DEORBIT' else 150000
         if free < goal:
@@ -199,9 +211,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--compiled-dir',type=Path)
     args = parser.parse_args()
-    installed = check_return_cache()
+    installed, cache_only = check_return_cache()
     if args.compiled_dir:
-        check_compiled_budget(installed,args.compiled_dir)
+        check_compiled_budget(installed,cache_only,args.compiled_dir)
     check_storage_warning()
     check_optional_dependency_closure()
     check_disabled_picker_and_required_site()
