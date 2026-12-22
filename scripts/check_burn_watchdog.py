@@ -25,11 +25,84 @@ def fixture(fixed=False,cap=100,acc=10):
         env[name]=lambda *args,name=name: ks.call(name,env,*args)
     control=dict(reason='',rem=-1,time=0,lastTick=0,tickDt=.02,output=0,
                  bestRem=-1,fixed=fixed,heartbeat=0,impulseTime=0,
+                 captureDv=0,bridgeStart=-1,bridgeImpulse=0,
                  impulse=0,lastAcc=0,impulseCap=cap)
     nd=NS(DELTAV=ks.Vec((500,0,0)))  # Deliberately frozen residual.
     def command(value):
         return ks.call('_burnNodeThrottle',env,nd,ks.Vec((1,0,0)),value,control)
     return env,control,nd,command
+
+
+def check_capture_transition():
+    # Mun C1.10 boot 008. The node jumped while measured thrust and
+    # gravity-corrected velocity independently recorded about 43 m/s.
+    planned=271.076876
+    executor=body(SOURCE,'executeManeuver')
+    setup=ks.parse(executor[executor.index('LOCAL captureDv IS'):executor.index('LOCAL priorIpu IS')])
+    sample=ks.parse(executor[executor.index('LOCAL remNow IS'):executor.index('LOCAL intRem IS')])
+    def start(phase='CAPTURE',ecc=1.2276,normal=0,resuming=False):
+        env,guard,node,command=fixture(cap=273.788,acc=12.4)
+        ship=env['SHIP']
+        ship.BODY='Mun'
+        ship.ORBIT=NS(ECCENTRICITY=ecc)
+        node.ORBIT=NS(BODY='Mun',PERIAPSIS=13600,ECCENTRICITY=.003,HASNEXTPATCH=False)
+        node.NORMAL=normal
+        node.RADIALOUT=0
+        node.PROGRADE=-planned
+        node.ETA=11
+        node.DELTAV=ks.Vec((271.0828,0,0))
+        env.update(stateGet=lambda *_:phase,nd=node,ETA=NS(PERIAPSIS=11),bdv=planned,
+                   fixedBurnVector=False,resuming=resuming,liveCutoff=guard,
+                   VANG=lambda a,b:math.degrees(math.acos(ks.dot(a.NORMALIZED,b.NORMALIZED))))
+        ks.run(setup,env)
+        guard.update(captureDv=env['captureDv'],impulse=43.128029,bestRem=228.2)
+        ship.ORBIT.ECCENTRICITY=1.00001386
+        node.DELTAV=ks.Vec((251.049184074,0,0))
+        return env,guard,node,command
+    for kwargs in (dict(phase='SHAPE'),dict(ecc=.99),dict(resuming=True),dict(normal=1)):
+        env,guard,node,command=start(**kwargs)
+        assert guard['captureDv']==0 and command(1)==0 and guard['reason']=='live-residual-rebound'
+    env,guard,node,command=start()
+    assert command(1)==1 and command(0)==0 and guard['captureDv']==0
+    env,guard,node,command=start()
+    assert guard['captureDv']==planned and command(1)==1 and guard['bridgeStart']==0
+    node.DELTAV=ks.Vec((263.152611952,0,0))
+    env.update(appliedDv=43.252293,throttleCmd=1,burnAbort='')
+    ks.run(sample,env)
+    assert env['crossing'] and abs(env['remNow']-227.948847)<1e-6 and env['throttleCmd']==1
+    env['appliedDv']=41
+    try:ks.run(sample,env)
+    except ks.Broken:pass
+    assert env['throttleCmd']==0 and env['burnAbort']=='capture-impulse-disagreement'
+    for i in range(1,6):
+        env['TIME'].SECONDS=i*.02
+        guard.update(heartbeat=i*.02,lastAcc=12.4)
+        env['SHIP'].THRUST=12.4
+        assert command(1)==1
+    env['SHIP'].ORBIT.ECCENTRICITY=.993
+    node.DELTAV=ks.Vec((planned-guard['impulse'],0,0))
+    assert command(1)==1 and guard['captureDv']==0
+    node.DELTAV=ks.Vec((250,0,0))
+    assert command(1)==0 and guard['reason']=='live-residual-rebound'
+    for fault,reason in [('late','live-capture-timeout'),('impulse','live-capture-timeout'),
+                         ('bound','live-residual-rebound'),('off-axis','live-residual-rebound'),
+                         ('reversed','live-vector-passed-target'),('nan','live-node-invalid'),
+                         ('abort','live-operator-abort'),('stale','live-command-stale')]:
+        env,guard,node,command=start()
+        assert command(1)==1
+        if fault=='late':env['TIME'].SECONDS=guard['heartbeat']=1.01
+        if fault=='impulse':
+            guard['impulse']+=5.01
+            guard['bestRem']-=5.01
+        if fault=='bound':env['SHIP'].ORBIT.ECCENTRICITY=.98
+        if fault=='off-axis':env['SHIP'].FACING.FOREVECTOR=ks.Vec((0,1,0))
+        if fault=='reversed':node.DELTAV=-node.DELTAV
+        if fault=='nan':node.DELTAV=ks.Vec((math.nan,0,0))
+        if fault=='abort':env['ABORT']=True
+        if fault=='stale':env['TIME'].SECONDS=1.02
+        assert command(1)==0 and guard['reason']==reason,(fault,guard)
+        assert command(1)==0
+    print('PASS: C1.10 capture bridges one near-parabolic spike only, restores live rebound protection and latches cutoff on unsafe telemetry')
 
 
 def check_frozen_node():
@@ -309,6 +382,7 @@ def check_passive_cpu_and_probe():
 
 
 if __name__=='__main__':
+    check_capture_transition()
     check_frozen_node()
     check_heartbeat_abort_staging()
     check_physical_cutoff()

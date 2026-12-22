@@ -7,6 +7,11 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
+- [ ] **Mun capture** — C1.10 boot 008 stopped at escape speed after
+  43.13 of 271.08 m/s. Manual capture restored an 11.7 × 1,639.5 km
+  orbit. Check the next capture for `bridgeUt`, recovered live residual,
+  final Pe/Ap and confirmed cutoff. The recorded spike has fixture coverage.
+
 - [ ] **Mun Arch** — C1.9 boots 013 and 014 exhausted 64 trials for
   2.23322°, 81.43078°. Boot 015 planned for a different waypoint at
   1.13509°, 77.79067°. On the next attempt at the original site, check

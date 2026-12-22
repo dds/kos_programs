@@ -319,6 +319,18 @@ GLOBAL FUNCTION executeManeuver {
         mLogWarn("Burn using fixed ignition vector: dv=" + ROUND(bdv,2)
             + " ecc=" + _fs(SHIP:ORBIT:ECCENTRICITY,4) + ".").
     }
+    // Only an incoming, centered, tangential insertion with a verified
+    // bound destination may bridge a transient near-parabolic node jump.
+    LOCAL captureDv IS 0.
+    IF NOT resuming AND NOT fixedBurnVector AND stateGet("phase","") = "CAPTURE"
+            AND SHIP:ORBIT:ECCENTRICITY > 1 AND nd:ETA > 0
+            AND ABS(nd:ETA-ETA:PERIAPSIS) < 2 AND nd:PROGRADE < 0
+            AND ABS(nd:RADIALOUT) < 0.01 AND ABS(nd:NORMAL) < 0.01
+            AND nd:ORBIT:BODY = SHIP:BODY AND nd:ORBIT:ECCENTRICITY < 1
+            AND nd:ORBIT:PERIAPSIS > 0 AND NOT nd:ORBIT:HASNEXTPATCH
+            AND ABS(nd:DELTAV:MAG-bdv) < BURN_NODE_REBOUND_EPS {
+        SET captureDv TO bdv.
+    }
     LOCAL priorIpu IS CONFIG:IPU.
     IF priorIpu < MIN(2000, BURN_MIN_IPU) {
         // Persist before changing the game setting. bootPreamble restores
@@ -331,6 +343,7 @@ GLOBAL FUNCTION executeManeuver {
     LOCAL liveCutoff IS LEX("reason", "", "rem", -1, "time", 0,
         "lastTick", TIME:SECONDS, "tickDt", 0.02, "output", 0,
         "bestRem", -1, "fixed", fixedBurnVector,
+        "captureDv", captureDv, "bridgeStart", -1, "bridgeImpulse", 0,
         "heartbeat", TIME:SECONDS, "impulseTime", TIME:SECONDS,
         "impulse", 0, "lastAcc", SHIP:THRUST / MAX(0.01, SHIP:MASS),
         "impulseCap", bdv + MAX(BURN_IMPULSE_MARGIN_DV, bdv * BURN_IMPULSE_MARGIN_FRAC)).
@@ -383,6 +396,16 @@ GLOBAL FUNCTION executeManeuver {
         SET prevVel TO curVel.
         SET prevGravity TO curGravity.
         LOCAL remNow IS nd:DELTAV:MAG.
+        LOCAL crossing IS liveCutoff["bridgeStart"] >= 0 AND liveCutoff["captureDv"] > 0.
+        IF crossing {
+            LOCAL measuredDv IS liveCutoff["impulse"].
+            SET remNow TO bdv-measuredDv.
+            IF NOT (ABS(measuredDv-appliedDv) <= 1) {
+                SET throttleCmd TO 0.
+                SET burnAbort TO "capture-impulse-disagreement".
+                BREAK.
+            }
+        }
         LOCAL intRem IS MAX(0, bdv - appliedDv).
         LOCAL avNow IS SHIP:ANGULARVEL:MAG.
         IF liveCutoff["reason"] <> "" {
@@ -439,6 +462,7 @@ GLOBAL FUNCTION executeManeuver {
         }
 
         LOCAL curBV IS nd:BURNVECTOR.
+        IF crossing { SET curBV TO ignitionVec. }
         LOCAL bvOk IS _bvo(curBV).
         LOCAL bvSlew IS 0.
         LOCAL bvStep IS 0.
@@ -842,6 +866,7 @@ GLOBAL FUNCTION executeManeuver {
     IF liveCutoff["reason"] <> "" {
         SET burnCompleteReason TO liveCutoff["reason"].
         IF burnAbort = "" AND (liveCutoff["reason"] = "live-impulse-limit"
+                OR liveCutoff["reason"] = "live-capture-timeout"
                 OR liveCutoff["reason"] = "live-command-stale"
                 OR liveCutoff["reason"] = "live-operator-abort"
                 OR liveCutoff["reason"] = "live-thrust-invalid") {
@@ -892,6 +917,7 @@ GLOBAL FUNCTION executeManeuver {
         + " sampledResidual=" + _fs(res,9)
         + " trimTolerance=" + _fs(BURN_TRIM_ABS_COMPLETE_DV,9)
         + " residualLimit=" + _fs(finalResidualLimit,9)
+        + " bridgeUt=" + ROUND(liveCutoff["bridgeStart"],3)
         + " fixed=" + fixedBurnVector + " ignitionDrift=" + _fs(ignitionDrift,6)).
     IF burnAbort <> "" {
         burnThrustRestore().
@@ -990,11 +1016,13 @@ LOCAL FUNCTION _burnNodeThrottle {
     }
     IF command <= 0 {
         // Coasting/staging can change node error without any engine impulse.
+        IF cutoff["bestRem"] >= 0 { SET cutoff["captureDv"] TO 0. }
         SET cutoff["bestRem"] TO -1.
         RETURN 0.
     }
     LOCAL acc IS _sma().
     IF acc <= 0 {
+        SET cutoff["captureDv"] TO 0.
         SET cutoff["bestRem"] TO -1.
         RETURN 0.
     }
@@ -1002,6 +1030,32 @@ LOCAL FUNCTION _burnNodeThrottle {
     LOCAL residual IS nd:DELTAV.
     LOCAL rem IS residual:MAG.
     LOCAL reason IS "".
+    // C1.10 saw 234 -> 251 -> 263 m/s while two integrations agreed
+    // on 228 remaining at e=1. Substitute only for a transient increase.
+    // The first valid sample or a failed gate ends the substitution.
+    IF cutoff["captureDv"] > 0 {
+        LOCAL expected IS cutoff["captureDv"]-cutoff["impulse"].
+        LOCAL bridging IS cutoff["bridgeStart"] >= 0.
+        IF _nf(rem) AND expected > BURN_NODE_FLIP_REMAINING_DV
+                AND ABS(SHIP:ORBIT:ECCENTRICITY-1) <= 0.01
+                AND cutoff["bestRem"] >= 0 AND cutoff["impulse"] > 0
+                AND ABS(cutoff["bestRem"]-expected) <= 1
+                AND rem > expected+BURN_NODE_REBOUND_EPS
+                AND (bridging OR rem > cutoff["bestRem"]+BURN_NODE_REBOUND_EPS)
+                AND VDOT(ignitionVec,residual) > 0
+                AND VANG(SHIP:FACING:FOREVECTOR,ignitionVec) <= 2 {
+            IF NOT bridging {
+                SET cutoff["bridgeStart"] TO tickNow.
+                SET cutoff["bridgeImpulse"] TO cutoff["impulse"].
+            }
+            IF tickNow-cutoff["bridgeStart"] <= 1 AND cutoff["impulse"]-cutoff["bridgeImpulse"] <= 5 {
+                SET residual TO ignitionVec:NORMALIZED*expected.
+                SET rem TO expected.
+            } ELSE { SET reason TO "live-capture-timeout". }
+        } ELSE IF bridging {
+            SET cutoff["captureDv"] TO 0.
+        }
+    }
     IF NOT _nf(rem) { SET reason TO "live-node-invalid". }
     ELSE IF rem <= BURN_TRIM_ABS_COMPLETE_DV {
         SET reason TO "live-node-trim".

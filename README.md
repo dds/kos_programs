@@ -949,6 +949,16 @@ it is not declared precise just because the engines stopped. Controls are
 unlocked after cutoff, including failed burns. This is cutoff protection,
 not a finite-duration transfer optimizer.
 
+Near escape speed the live node can briefly report a much larger residual.
+For an incoming retrograde CAPTURE at periapsis with a bound predicted
+orbit, the executor can use measured engine impulse through one such jump.
+It holds the ignition direction within 0.01 of eccentricity 1, for at most
+one second or 5 m/s of extra impulse, whichever comes first. It checks
+alignment and compares impulse with gravity-corrected velocity. An
+unresolved jump stops thrust. The final node tolerance stays unchanged.
+Check `bridgeUt` in the burn cutoff log. A value of -1 means the executor
+used the usual control path throughout.
+
 CAPTURE and SHAPE can automatically reconcile a small harmless residual
 without weakening the executor's cutoff tolerance. Recovery requires a
 normal trim/axis/reversal stop, a residual normally limited to both 0.25 m/s

@@ -50,7 +50,7 @@ LOCAL FUNCTION _burnCheckMain {
     FOR command IN LIST(0, 1) {
         LOCAL cutoff IS LEX("reason", "", "rem", -1, "time", 0,
             "lastTick", TIME:SECONDS, "tickDt", 0.02, "output", 0,
-            "bestRem", -1, "fixed", fixed,
+            "bestRem", -1, "fixed", fixed, "captureDv", 0,
             "heartbeat", TIME:SECONDS, "impulseTime", TIME:SECONDS,
             "impulse", 0, "lastAcc", SHIP:THRUST / MAX(0.01, SHIP:MASS),
             "impulseCap", bdv + MAX(BURN_IMPULSE_MARGIN_DV, bdv * BURN_IMPULSE_MARGIN_FRAC)).
