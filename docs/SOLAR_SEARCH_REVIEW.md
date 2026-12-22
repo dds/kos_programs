@@ -66,9 +66,12 @@ Refinement has a 45-second shared budget and 15 seconds per turn, while
 reserving time to return to the best measured direction. Incomplete refinement
 keeps its best measured result, including the original coarse winner. Abort
 or a failed final return cannot publish a new cache. Setting
-`SOLAR_REFINE_TIMEOUT` to 0 disables the optional pass. A proven older axis
-is refined directly; subsequent calls validate the learned direction without
-repeating discovery. See the README for settings and commands.
+`SOLAR_REFINE_TIMEOUT` to 0 disables the optional pass. C1.8 validated its
+coarse axis at 102.75% of the saved reference at UT 7050688.9. Refinement
+and reacquisition took another 48.9 seconds with no measured gain. A coarse
+axis that passes reuse now gets fine-tuned only if charge is below the full
+threshold and recovering the reference would exceed the minimum gain.
+See the README for settings and commands.
 
 The new pass has source-driven finite-turn tests for tilted and diagonal
 mounts, plus tests for multiple panels, failed peak predictions, measurement

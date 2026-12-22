@@ -474,7 +474,11 @@ LOCAL FUNCTION _solarOrient {
                 +" reference="+referenceFlow+" ratio="+ratio+" required="+reuse).
             IF cachedFlow > 0 AND ratio >= reuse {
                 LOCAL learnedTolerance IS stateGetNum("solar_axis_tolerance",SOLAR_AIM_TOLERANCE).
+                // Only revisit a coarse axis if recovering the measured shortfall
+                // would beat the same gain threshold used to accept a tilt.
                 IF SOLAR_REFINE_TIMEOUT > 0 AND learnedTolerance > SOLAR_REFINE_TOLERANCE
+                        AND referenceFlow > cachedFlow * (1 + SOLAR_REFINE_MIN_GAIN)
+                        AND shipPowerFraction() < SOLAR_CHARGE_FULL_EC
                         AND deadlineUt-TIME:SECONDS > SOLAR_AIM_TIMEOUT+4.5 {
                     RETURN _solarRefinedHold(aShip,cachedFlow,referenceFlow,lockSteering,
                         deadlineUt,"cached axis refined").
@@ -485,6 +489,12 @@ LOCAL FUNCTION _solarOrient {
             mLog("STATS solar cache status=below-reference flow=" + ROUND(cachedFlow,2)
                 + " reference=" + ROUND(referenceFlow,2) + " searching=true").
         }
+    }
+    // Zero flow alone can mean the panels are facing away from the Sun.
+    IF NOT forceSearch AND _solarSunOccluded() AND shipSolarFlow() = 0 {
+        mLog("STATS solar orient status=eclipse discovery=deferred").
+        UNLOCK STEERING.
+        RETURN FALSE.
     }
     // A failed subset estimate must not qualify another axis or set its peak.
     IF subset { SET referenceFlow TO -1. }

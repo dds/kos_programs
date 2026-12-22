@@ -775,6 +775,40 @@ def check_refinement_fallback_and_budget():
     print('PASS: disabled/aborted/time-tight refinement skips; stalled or partial refinement retains measured coarse/fine winners; probes share 45s and reserve the final return')
 
 
+def check_coarse_cache_reuse():
+    # C1.8 COAST_1HALF, followed by near-peak jitter and a full battery.
+    for peak,flow,charge in ((1.51166307608149,1.5532144010067,1),
+                             (10,10,.3),(10,9.99,.5),(10,9.1,1)):
+        env,saved,attempts,_,unlocked,_,_=refinement_fixture()
+        saved.update(solar_axis_peak=peak,solar_axis_tolerance=5)
+        env['fixture_flow']=lambda *_:flow
+        env['shipPowerFraction']=lambda:charge
+        env['_solarFinish']=lambda *args:ks.call('_solarFinish',env,*args)
+        for _ in range(2):
+            attempts.clear()
+            assert ks.call('orientForSolar',env,False,True,True)
+            assert [row[0] for row in attempts]==['cache'] and not unlocked
+            assert saved['solar_axis_tolerance']==5
+            assert math.isclose(saved['solar_axis_peak'],max(peak,flow))
+    print('PASS: settled coarse cache keeps steering and peak without tilts at peak, within noise or at full charge')
+
+
+def check_eclipsed_discovery():
+    for force,shadow,flow,skip in ((False,True,0,True),(False,False,0,False),
+                                   (False,True,1,False),(True,True,0,False)):
+        env,saved,attempts,finishes,_,reading,_=refinement_fixture()
+        saved.pop('solar_axis_peak')
+        env['_solarSunOccluded']=lambda:shadow
+        reading[0]=flow
+        success=ks.call('orientForSolar',env,force,True,True)
+        if skip:
+            assert not success and not attempts and not finishes and 'solar_axis_peak' not in saved
+            env['_solarSunOccluded']=lambda:False
+            assert ks.call('orientForSolar',env,False,True,True)
+        assert attempts[0][0]=='fixed-1'
+    print('PASS: automatic discovery waits for light only with eclipse and zero flow, then retries normally')
+
+
 def check_refined_cache_upgrade():
     env,saved,attempts,_,_,_,normal=refinement_fixture()
     saved.pop('solar_axis_tolerance')  # Existing flight: proven coarse axis.
@@ -876,6 +910,8 @@ if __name__ == '__main__':
     check_soi_coast_keeps_steering()
     check_refinement_measured_peak()
     check_refinement_fallback_and_budget()
+    check_coarse_cache_reuse()
+    check_eclipsed_discovery()
     check_refined_cache_upgrade()
     check_refined_hold_failure()
     for args in ((-1,0,True),(10,0,True),(10,.1,True),(10,5,True),(10,5,False)):check_hold_deadline(*args)

@@ -4518,9 +4518,12 @@ refinement, not a guarantee of the global maximum on a shaded craft.
 
 Fine turns allow at most 15 seconds each within that shared budget, reserving
 time for the final return to the best measured direction. A stalled refinement
-retains the coarse result. An older proven cache gets this refinement without
-repeating the six-axis discovery; later calls validate/reuse the learned axis.
-An axis without a valid saved flow benchmark goes straight to discovery.
+retains the coarse result. Once a coarse axis passes the reuse threshold,
+it gets fine-tuned only if recovering the saved peak would improve flow by
+more than `SOLAR_REFINE_MIN_GAIN` and charge is below `SOLAR_CHARGE_FULL_EC`.
+Otherwise the settled aim is kept and any higher measured peak is saved.
+With no usable cache, automatic discovery skips the turns if the Sun is
+occluded and flow is zero. A forced search still runs.
 Fresh discoveries require a settled final return and positive daylight flow
 before replacing the cache.
 

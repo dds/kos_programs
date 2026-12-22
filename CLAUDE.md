@@ -2070,8 +2070,9 @@ Looks like Python/JS; is neither.
   tolerance; a cosine gradient only proposes an independently measured peak.
   Measured gain must exceed.2pct. Optional45s budget, <=15s/turn, reserves the
   normal final-return allowance; abort/eclipsed/unreadable/failed final return
-  cannot replace a good cache. Valid older coarse caches refine directly once;
-  saved solar_axis_tolerance allows subsequent quick validation. Invalid
+  cannot replace a good cache. Refine a reusable coarse cache only below full
+  charge when recovering the reference would beat SOLAR_REFINE_MIN_GAIN.
+  Keep solar_axis_tolerance unchanged on simple validation. Invalid
   benchmarks skip the redundant cache trial. SOLAR_REFINE_TIMEOUT0 disables
   refinement. Five finite 3D source replays cover tilted/diagonal mounts;
   separate fixtures cover multiple panels, nonlinear/worse peak, noise,
