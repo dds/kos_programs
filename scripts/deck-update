@@ -12,7 +12,7 @@ fi
 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
     -o HostKeyAlias=steamdeck -o StrictHostKeyChecking=yes -o ConnectTimeout=8 \
     -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
-    deck@10.200.26.154 "bash -seu -- $expected" <<'DECK'
+    deck@steamdeck.typo.army "bash -seu -- $expected" <<'DECK'
 fail() { echo "Deck update stopped: $*" >&2; exit 1; }
 cd "$HOME/code/kos_programs"
 archive="$HOME/Kerbal Space Program/Ships/Script"

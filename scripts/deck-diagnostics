@@ -11,7 +11,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from deck_diagnostics_remote import validate
 
-HOST = 'deck@10.200.26.154'
+HOST = 'deck@steamdeck.typo.army'
 REMOTE = Path(__file__).with_name('deck_diagnostics_remote.py')
 
 

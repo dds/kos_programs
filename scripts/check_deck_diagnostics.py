@@ -80,7 +80,7 @@ def check_fixed_collectors_and_transport():
         remote.collect(dict(action='status'), home, run)
         assert ['ps', '-eo', 'pid,ppid,comm,state,rss,vsz,wchan:32'] in commands
     ssh = WRAPPER['ssh_command']()
-    assert ssh[-2:] == ['deck@10.200.26.154', 'python3 -']
+    assert ssh[-2:] == ['deck@steamdeck.typo.army', 'python3 -']
     assert 'StrictHostKeyChecking=yes' in ssh and 'BatchMode=yes' in ssh
     assert 'HostKeyAlias=steamdeck' in ssh
     assert 'UserKnownHostsFile=' + str(Path.home()/'.ssh/known_hosts') in ssh
