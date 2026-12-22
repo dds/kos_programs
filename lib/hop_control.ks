@@ -70,7 +70,9 @@ LOCAL FUNCTION _hopTerrainPlan {
     LOCAL rise IS destination:TERRAINHEIGHT-base.
     LOCAL rejected IS LEXICON("OK",FALSE,"REASON","invalid terrain or thrust").
     IF NOT (ABS(rise) < SHIP:BODY:RADIUS AND HOP_TWR > 1) { RETURN rejected. }
+    LOCAL extended IS distance > SHIP:BODY:RADIUS/4.
     LOCAL samples IS MAX(16,MIN(64,CEILING(distance/100))).
+    IF extended { SET samples TO MAX(samples,MIN(96,CEILING(distance/200))). }
     LOCAL origin IS LATLNG(SHIP:LATITUDE,SHIP:LONGITUDE):ALTITUDEPOSITION(0).
     LOCAL span IS destination:ALTITUDEPOSITION(0)-origin.
     LOCAL samplesM IS LIST().
@@ -87,7 +89,7 @@ LOCAL FUNCTION _hopTerrainPlan {
     LOCAL nominal IS MAX(500,distance*0.25).
     LOCAL plan IS LEXICON("OK",TRUE,"RISE",rise,"RIDGE",ridge,"PITCH",HOP_PITCH,
         "CAP",MIN(ceilingM,nominal),"FLOOR",0,"DV",0,"SECONDS",0).
-    IF ridge <= 0 { RETURN plan. }
+    IF ridge <= 0 AND NOT extended { RETURN plan. }
 
     // Estimate the powered climb at the requested vertical TWR, allowing
     // for the initial upright pitch ramp. Then fly a free parabola to the
@@ -96,6 +98,14 @@ LOCAL FUNCTION _hopTerrainPlan {
     LOCAL net IS g*(HOP_TWR-1).
     LOCAL ramp IS SQRT(2*30/net).
     LOCAL margin IS MAX(100,TERRAIN_MIN_CLEARANCE).
+    // On long legs the pitch ramp and powered climb supply part of the
+    // range. Search from below the impulsive apex for the lowest clear
+    // arc at or above the requested pitch, even across level ground.
+    LOCAL stepM IS MAX(100,ceilingM/20).
+    IF extended {
+        SET nominal TO MAX(500,distance/5).
+        SET stepM TO MAX(100,ceilingM/50).
+    }
     LOCAL apex IS MAX(nominal,ridge+MAX(3*margin,MIN(800,distance*0.15))).
     SET apex TO MIN(apex,ceilingM).
     SET rejected["REASON"] TO "terrain exceeds hop ceiling".
@@ -136,7 +146,7 @@ LOCAL FUNCTION _hopTerrainPlan {
             RETURN plan.
         }
         IF apex >= ceilingM { RETURN rejected. }
-        SET apex TO MIN(ceilingM,apex+MAX(100,ceilingM/20)).
+        SET apex TO MIN(ceilingM,apex+stepM).
     }
     RETURN rejected.
 }
@@ -179,8 +189,7 @@ GLOBAL FUNCTION phaseHop {
     }
     LOCAL startDist IS geoDistance(SHIP:LATITUDE, SHIP:LONGITUDE,
         HOP_TARGET_LAT, HOP_TARGET_LNG).
-    LOCAL configMaxAp IS HOP_MAX_AP_KM * 1000.
-    IF HOP_MAX_AP_KM > 1000 { SET configMaxAp TO HOP_MAX_AP_KM. }
+    LOCAL configMaxAp IS hopCeilingM().
     ADDONS:TR:SETTARGET(LATLNG(HOP_TARGET_LAT, HOP_TARGET_LNG)).
 
     IF ABORT {
@@ -200,9 +209,11 @@ GLOBAL FUNCTION phaseHop {
         stateSaveReloadState("HOP_SURFACE_RECOVERY",reviewPhase,bootLibBandForPhase(reviewPhase)).
         REBOOT.
     }
-    IF SHIP:BODY:ATM:EXISTS OR NOT vesselLandingPrepareRoles()
-            OR NOT hopRouteFuelOk(startDist) {
-        PRINT "HOP held: airless body, valid stage roles and launch/landing/return fuel budget required.".
+    IF SHIP:BODY:ATM:EXISTS OR NOT vesselLandingPrepareRoles() {
+        PRINT "HOP held: airless body and valid stage roles required.".
+        yieldToPrompt(). RETURN.
+    }
+    IF NOT hopRouteRangeOk(startDist) OR NOT hopRouteFuelOk(startDist) {
         yieldToPrompt(). RETURN.
     }
     FOR eng IN SHIP:ENGINES {
@@ -235,10 +246,7 @@ GLOBAL FUNCTION phaseHop {
     }
     LOCAL maxAp IS SHIP:ALTITUDE+MIN(configMaxAp,arc["CAP"]).
     LOCAL minAp IS SHIP:ALTITUDE+arc["FLOOR"].
-    IF NOT hopRouteFuelOk(startDist,arc["DV"]) {
-        mLogError("STATS hop held reason=terrain-fuel-budget launchDv="+arc["DV"]).
-        yieldToPrompt(). RETURN.
-    }
+    IF NOT hopRouteFuelOk(startDist,arc["DV"]) { yieldToPrompt(). RETURN. }
     SET HOP_PITCH TO arc["PITCH"].
     LOCAL impactTolerance IS HOP_TOLERANCE.
     IF arc["FLOOR"] > 0 { SET impactTolerance TO MIN(150,HOP_TOLERANCE). }
@@ -264,7 +272,8 @@ GLOBAL FUNCTION phaseHop {
         + " cfgMaxApKm=" + ROUND(configMaxAp / 1000, 1)
         + " launchAsl="+ROUND(SHIP:ALTITUDE,1)+" targetAsl="+ROUND(SHIP:ALTITUDE+arc["RISE"],1)
         + " ridgeAsl="+ROUND(SHIP:ALTITUDE+arc["RIDGE"],1)+" minAp="+ROUND(minAp,1)
-        + " modelBurn="+ROUND(arc["SECONDS"],1)+" impactTolerance="+impactTolerance).
+        + " modelBurn="+ROUND(arc["SECONDS"],1)+" modelDv="+ROUND(arc["DV"],1)
+        + " impactTolerance="+impactTolerance).
 
     stateSet("hop_surface_alt",SHIP:ALTITUDE).
     stateSet("hop_reserve_dv",HOP_RETURN_RESERVE_DV+HOP_LANDING_RESERVE_DV).

@@ -31,6 +31,23 @@ GLOBAL FUNCTION hopRouteRestoreSettings {
         "RELOAD_AFTER_LAND_ASSIST",RELOAD_AFTER_LAND_ASSIST).
 }
 
+GLOBAL FUNCTION hopCeilingM {
+    IF HOP_MAX_AP_KM > 1000 { RETURN HOP_MAX_AP_KM. }
+    RETURN HOP_MAX_AP_KM*1000.
+}
+
+// Beyond the original quarter-radius range, require 5% headroom for the
+// nominal range/4 apex and keep the local model inside 1/3 radian.
+GLOBAL FUNCTION hopRouteRangeOk {
+    PARAMETER distance.
+    LOCAL radiusM IS SHIP:BODY:RADIUS.
+    LOCAL limitM IS MAX(radiusM/4,MIN(radiusM/3,4*0.95*hopCeilingM())).
+    IF distance >= 0 AND distance <= limitM { RETURN TRUE. }
+    mLogError("STATS hop held reason=range distanceM="+ROUND(distance,1)
+        +" limitM="+ROUND(limitM,1)+" ceilingM="+hopCeilingM()).
+    RETURN FALSE.
+}
+
 GLOBAL FUNCTION hopRouteBudget {
     PARAMETER distance.
     LOCAL gravAcc IS SHIP:BODY:MU/SHIP:BODY:RADIUS^2.
@@ -43,8 +60,17 @@ GLOBAL FUNCTION hopRouteFuelOk {
     PARAMETER modeledLaunchDv IS 0.
     LOCAL needed IS MAX(hopRouteBudget(distance),
         HOP_RETURN_RESERVE_DV+HOP_LANDING_RESERVE_DV+3*modeledLaunchDv).
-    RETURN SHIP:DELTAV:VACUUM >= needed
-        AND STAGE:DELTAV:VACUUM >= needed-HOP_RETURN_RESERVE_DV.
+    LOCAL stageNeeded IS needed-HOP_RETURN_RESERVE_DV.
+    LOCAL available IS SHIP:DELTAV:VACUUM.
+    LOCAL stageDv IS STAGE:DELTAV:VACUUM.
+    IF available >= needed AND stageDv >= stageNeeded { RETURN TRUE. }
+    LOCAL reason IS "vessel-fuel".
+    IF available >= needed { SET reason TO "stage-fuel". }
+    mLogError("STATS hop held reason="+reason+" distanceM="+ROUND(distance,1)
+        +" vesselDv="+ROUND(available,1)+"/"+ROUND(needed,1)
+        +" stageDv="+ROUND(stageDv,1)+"/"+ROUND(stageNeeded,1)
+        +" returnReserve="+HOP_RETURN_RESERVE_DV).
+    RETURN FALSE.
 }
 
 // Commit a selected next leg only after its HOP phase actually starts.
@@ -84,12 +110,9 @@ LOCAL FUNCTION _hopDestinationAllowed {
     IF ABS(site[0]) > 90 OR ABS(site[1]) > 180 { RETURN FALSE. }
     IF NOT vesselLandingPrepareRoles() { RETURN FALSE. }
     LOCAL distance IS geoDistance(SHIP:LATITUDE,SHIP:LONGITUDE,site[0],site[1]).
-    IF distance > SHIP:BODY:RADIUS*0.25 OR NOT hopRouteFuelOk(distance) {
-        PRINT "Hop exceeds local range or launch/landing budget plus return reserve; staying landed.".
-        RETURN FALSE.
-    }
+    IF NOT hopRouteRangeOk(distance) OR NOT hopRouteFuelOk(distance) { RETURN FALSE. }
     LOCAL grade IS landingTerrainGrade(site[0],site[1],20).
-    IF grade < 0 OR grade > TAN(LANDING_TERRAIN_MAX_SLOPE) {
+    IF NOT (grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)) {
         PRINT "Hop destination terrain is unknown or exceeds the normal slope limit; staying landed.".
         RETURN FALSE.
     }

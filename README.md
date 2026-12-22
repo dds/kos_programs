@@ -156,10 +156,17 @@ loading, and a genuinely missing provider remains a hold.
 ### Programmed surface hops
 
 `cmd/hoproute` saves 1–16 explicit latitude/longitude pairs on the current
-body, checking normal terrain slope and limiting each leg to a quarter of the
-body radius. Run it while landed, idle and linked; it does not launch until
-you reboot. `cmd/hop` is the one-site form. These are rocket ballistic hops,
-separate from FDR1's RCS drone missions. This new route path needs flight testing.
+body. Run it while landed, idle and linked. Reboot to launch. `cmd/hop` is
+the one-site form. These rocket hops are separate from FDR1's RCS drone missions.
+
+On Minmus the default 5 km ceiling allows legs up to **19 km**. Beyond a
+quarter of the body radius (15 km on Minmus), the nominal peak of one
+quarter of the distance must fit within 95% of the ceiling. The maximum
+range is one third of the body radius. These longer legs also require
+a terrain and thrust calculation before ignition, even on flat ground.
+If a hop is refused, `reason=range` shows distance and limit in metres.
+`vessel-fuel` and `stage-fuel` show available/required vacuum delta-v in
+m/s. Only the whole-vessel requirement includes the return reserve.
 
 For an orbital landing followed by short suborbital hops, select the first
 navigation waypoint in `LANDING_REVIEW`, run `RUNPATH("0:/cmd/landsite.ks").`

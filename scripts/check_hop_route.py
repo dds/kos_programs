@@ -62,7 +62,7 @@ def fixture():
                      BODY=NS(NAME='Minmus',ATM=NS(EXISTS=False),RADIUS=60000,MU=.491*60000**2),DELTAV=NS(VACUUM=2000),
                      VELOCITY=NS(SURFACE=NS(MAG=0))),
              STAGE=NS(DELTAV=NS(VACUUM=1300)),MIN=min,MAX=max,SQRT=math.sqrt,FLOOR=math.floor,
-             SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,
+             SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,HOP_MAX_AP_KM=5,
              HOP_RETURN_RESERVE_DV=700,HOP_LANDING_RESERVE_DV=180,
              ABORT=False,HASNODE=False,TIME=NS(SECONDS=0),ABS=abs,CHAR=chr,TAN=lambda value:math.tan(math.radians(value)),
              LANDING_TERRAIN_MAX_SLOPE=5,landingTerrainGrade=lambda *args:0,
@@ -75,7 +75,7 @@ def fixture():
         def HASCHAR(self):return bool(keys)
         def GETCHAR(self):return keys.pop(0)
     env['TERMINAL']=NS(INPUT=Input())
-    for name in ('hopRouteBudget','hopRouteFuelOk','_hopSurfaceReady','_hopDestinationAllowed',
+    for name in ('hopCeilingM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk','_hopSurfaceReady','_hopDestinationAllowed',
                  '_hopScheduleSite','hopContinue','hopWaypoint','hopReturn',
                  'hopReviewPhase','hopRouteRestoreSettings','hopSelectSite','hopFinishRoute'):
         env[name]=lambda *args,name=name:execute(name,env,*args)
@@ -239,7 +239,7 @@ def check_command_and_offline_band():
     for unsafe in ('STAGE.','LOCK THROTTLE','REBOOT.','missionOverrideClear','missionProfileBegin'):
         assert unsafe not in mask(cmd),unsafe
     assert 'SHIP:STATUS <> "LANDED"' in source and 'HASNODE' in source
-    assert 'landingTerrainGrade' in source and 'grade > TAN(LANDING_TERRAIN_MAX_SLOPE)' in source
+    assert 'landingTerrainGrade' in source and 'grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)' in source
     assert 'hop_route_restore' in source and 'hop_route_sites' in source
     assert 'bootApplyMissionConfig' in source
     assert 'mission_id", "hop"' not in source
@@ -260,7 +260,8 @@ def check_route_command_execution():
     cmd=(ROOT/'cmd/hoproute.ks').read_text()
     source=function_body(cmd,'_cmdHoproute')
     source=source.replace('RUNPATH("1:/lib/boot_lib").','')
-    for failure in ('valid','abort','node','not-landed','atmosphere','raw','pilot','physical','stage-budget','terrain','long-leg'):
+    for failure in ('valid','abort','node','not-landed','atmosphere','raw','pilot','physical','stage-budget',
+                    'terrain','unknown-terrain','long-leg','second-leg','lower-ceiling'):
         env,state,updates,events,keys=fixture()
         state['hop_route_active']=False
         env['SHIP'].BODY.ATM=NS(EXISTS=False)
@@ -283,7 +284,10 @@ def check_route_command_execution():
         if failure=='physical':env['SHIP'].THRUST=1
         if failure=='stage-budget':env['STAGE'].DELTAV.VACUUM=100
         if failure=='terrain':env['landingTerrainGrade']=lambda *args:1
+        if failure=='unknown-terrain':env['landingTerrainGrade']=lambda *args:-1
         if failure=='long-leg':env['geoDistance']=lambda *args:20000
+        if failure=='second-leg':env['geoDistance']=lambda *args:20000 if args[3]==2 else 1000
+        if failure=='lower-ceiling':env.update(geoDistance=lambda *args:18224,maxApKm=4)
         try:ks.run(without_prints(ks.parse(source)),env)
         except ks.Returned:pass
         assert bool(updates)==(failure=='valid'),failure
@@ -451,6 +455,61 @@ def check_terrain_arc():
           f'idealized impact x={x:.0f}m vs 4970m; cap, ridge, invalid terrain, time and fuel guards')
 
 
+def check_extended_hop():
+    # C1.7 to Lenbal's Flat. Use measured coordinates and a synthetic plain.
+    from check_deorbit_geometry import fixture as globe
+    env,state,updates,*_=fixture()
+    ship=env['SHIP']
+    ship.LATITUDE,ship.LONGITUDE,ship.ALTITUDE=7.77585025,-165.6534121,3.464
+    ship.BODY.MU=.4905*ship.BODY.RADIUS**2
+    ship.DELTAV.VACUUM=env['STAGE'].DELTAV.VACUUM=1787.1
+    target=(-3.15463687,-152.08053108)
+    wp=waypoint(*target)
+    wp.NAME="Lenbal's Flat"
+    world=globe()
+    def pin(lat,lng):
+        loc=world['LATLNG'](lat,lng)
+        loc.TERRAINHEIGHT=0
+        return loc
+    ship.BODY.GEOPOSITIONOF=lambda pos:NS(TERRAINHEIGHT=0)
+    env.update(LATLNG=pin,HOP_TARGET_LAT=target[0],HOP_TARGET_LNG=target[1],
+               HOP_TWR=2.5,HOP_MAX_BURN_SECONDS=90,TERRAIN_MIN_CLEARANCE=100,
+               CEILING=math.ceil,shipTwr=lambda:8.19,selectedWaypoint=lambda:wp,
+               COS=lambda x:math.cos(math.radians(x)),ARCSIN=lambda x:math.degrees(math.asin(x)),
+               CONSTANT=NS(PI=math.pi))
+    source=function_body((ROOT/'lib/utils.ks').read_text(),'geoDistance')
+    def distance(a,b,c,d):
+        try:ks.run(ks.parse(source),dict(env,lat1=a,lng1=b,lat2=c,lng2=d))
+        except ks.Returned as result:return result.value
+    env['geoDistance']=distance
+    leg=distance(ship.LATITUDE,ship.LONGITUDE,*target)
+    assert 18223<leg<18225,leg
+    assert env['hopRouteRangeOk'](19000) and not env['hopRouteRangeOk'](19001)
+    env['HOP_MAX_AP_KM']=4
+    assert not env['hopRouteRangeOk'](leg) and env['hopRouteRangeOk'](15000)
+    env['HOP_MAX_AP_KM']=5000
+    assert env['hopCeilingM']()==5000 and env['hopRouteRangeOk'](leg)
+    try:execute('hopWaypoint',env)
+    except Reboot:pass
+    assert state['phase']=='HOP' and updates['HOP_TARGET_LAT']==target[0]
+    def plan():return execute('_hopTerrainPlan',env,leg,env['hopCeilingM']())
+    arc=plan()
+    assert arc['OK'] and 45<=arc['PITCH']<47 and 60<arc['SECONDS']<75,arc
+    assert 0<arc['FLOOR']<4450<arc['CAP']<=5000 and 100<arc['DV']<115,arc
+    assert env['hopRouteFuelOk'](leg,arc['DV'])
+    env['STAGE'].DELTAV.VACUUM=480
+    assert env['hopRouteFuelOk'](leg) and not env['hopRouteFuelOk'](leg,arc['DV'])
+    env['shipTwr']=lambda:2.6
+    assert not plan()['OK']
+    env.update(shipTwr=lambda:8.19,HOP_MAX_BURN_SECONDS=55)
+    assert not plan()['OK']
+    env['HOP_MAX_BURN_SECONDS']=90
+    ship.BODY.GEOPOSITIONOF=lambda pos:NS(TERRAINHEIGHT=5100)
+    assert not plan()['OK']
+    print(f'PASS: C1.7 {leg:.0f}m flat hop pitch={arc["PITCH"]:.2f} burn={arc["SECONDS"]:.1f}s '
+          f'launch={arc["DV"]:.1f}m/s. Range, stage, thrust, time and ridge checks enforced.')
+
+
 def check_uphill_handoff():
     from check_landing_braking import fixture as landing
     env,ctx=landing(.49,8,33,0,687)
@@ -498,6 +557,7 @@ def check_uphill_handoff():
 
 if __name__=='__main__':
     check_terrain_arc()
+    check_extended_hop()
     check_uphill_handoff()
     check_review_and_reboot()
     check_budget_and_recovery()

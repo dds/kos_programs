@@ -40,22 +40,20 @@ LOCAL FUNCTION _cmdHoproute {
     }
     IF SEQUENCE:LENGTH = 0 { PRINT "Current mission has no return/finish sequence to preserve.". RETURN. }
     IF NOT vesselLandingPrepareRoles() { PRINT "Invalid landing/return stage roles.". RETURN. }
-    LOCAL distance IS geoDistance(SHIP:LATITUDE,SHIP:LONGITUDE,sites[0][0],sites[0][1]).
     SET HOP_PITCH TO pitchDeg.
+    SET HOP_MAX_AP_KM TO maxApKm.
     SET HOP_RETURN_RESERVE_DV TO returnReserveDv.
-    IF distance > SHIP:BODY:RADIUS*0.25 OR NOT hopRouteFuelOk(distance) {
-        PRINT "First hop exceeds the local range or launch/landing/return fuel budget; nothing saved.". RETURN.
-    }
     LOCAL previousLat IS SHIP:LATITUDE.
     LOCAL previousLng IS SHIP:LONGITUDE.
+    LOCAL firstLeg IS TRUE.
     FOR site IN sites {
         LOCAL legRange IS geoDistance(previousLat,previousLng,site[0],site[1]).
-        IF legRange > SHIP:BODY:RADIUS*0.25 {
-            PRINT "Route contains a leg beyond the local hop range; nothing saved.". RETURN.
-        }
+        IF NOT hopRouteRangeOk(legRange) { RETURN. }
+        IF firstLeg AND NOT hopRouteFuelOk(legRange) { RETURN. }
+        SET firstLeg TO FALSE.
         LOCAL grade IS landingTerrainGrade(site[0],site[1],20).
-        IF grade > TAN(LANDING_TERRAIN_MAX_SLOPE) {
-            PRINT "Route site exceeds the normal landing slope limit; nothing saved.". RETURN.
+        IF NOT (grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)) {
+            PRINT "Route site terrain is unknown or exceeds the normal slope limit. Nothing saved.". RETURN.
         }
         SET previousLat TO site[0]. SET previousLng TO site[1].
     }

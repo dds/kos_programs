@@ -24,11 +24,11 @@ GLOBAL FUNCTION hopRoutePrepare {
     }
     LOCAL previous IS HOP_ROUTE_SITES[0].
     FOR site IN HOP_ROUTE_SITES {
-        IF site:LENGTH <> 2 OR NOT (ABS(site[0]) <= 90 AND ABS(site[1]) <= 180)
-                OR geoDistance(previous[0],previous[1],site[0],site[1]) > SHIP:BODY:RADIUS*0.25 {
-            mLogError("Hop route setup: invalid coordinate or excessive leg range.").
+        IF site:LENGTH <> 2 OR NOT (ABS(site[0]) <= 90 AND ABS(site[1]) <= 180) {
+            mLogError("Hop route setup: invalid coordinate.").
             RETURN FALSE.
         }
+        IF NOT hopRouteRangeOk(geoDistance(previous[0],previous[1],site[0],site[1])) { RETURN FALSE. }
         SET previous TO site.
     }
     IF stateGet("hop_route_active",FALSE) {
