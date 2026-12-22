@@ -197,12 +197,25 @@ def check_solar_and_health_deadlines():
 
 
 def check_boot_hold_returns_prompt():
-    for held in (False,True):
+    # Exercise both the manual review and ordinary failure footer. A cached
+    # phases library may predate the optional notice.
+    footer=function_body(BOOT,'bootResumeOrManual')
+    footer=footer[footer.index('IF phaseShouldYield'):]
+    footer=footer.replace('DEFINED phaseYieldNotice','fixture_defined("phaseYieldNotice")')
+    footer=re.sub(r'PRINT (.*)\.$',r'capture(\1).',footer,flags=re.M)
+    for held,notice in ((False,None),(True,None),(True,''),(True,'To start BPLANE correction now, run REBOOT.')):
+        printed=[]
         env=dict(hl=False,bootCheckManualKey=lambda:True,phaseShouldYield=held,
                  BOOT_MANUAL_REQUESTED=False,HOMECONNECTION=NS(ISCONNECTED=False),
-                 stateGet=lambda *_:'BPLANE')
+                 stateGet=lambda *_:'BPLANE',capture=printed.append)
+        env['fixture_defined']=env.__contains__
+        if notice is not None:env['phaseYieldNotice']=notice
         run(function_body(SOURCE,'bootResumeOrManual'),env)
         assert env['BOOT_MANUAL_REQUESTED']==held
+        run(footer,env)
+        assert len(printed)==int(held)
+        if notice:assert printed==[notice]
+        elif held:assert 'MISSION HELD in BPLANE' in printed[0]
     boot=function_body(BOOT,'bootResumeOrManual')
     assert boot.index('IF phaseShouldYield')>boot.index('resumeMission()')
     installed=(ROOT/'boot/boot.ks').read_text()

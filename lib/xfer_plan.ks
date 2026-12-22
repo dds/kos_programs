@@ -113,7 +113,8 @@ LOCAL FUNCTION _transferImpactHandoff {
     _recordXingArrivalUt(targetBody).
     maneuverAcceptHandoff("arrival-correction-required").
     mLogSummary("STATS transfer handoff decision=correction-required target="+targetBody:NAME
-        +" PeKm="+(pe/1000)+" entryUt="+hit["entryUt"]+" automaticStaging=False").
+        +" PeKm="+(pe/1000)+" entryUt="+hit["entryUt"]+" automaticStaging=False"
+        +" pause=stage-review next=BPLANE resume=REBOOT").
     RETURN TRUE.
 }
 
@@ -134,11 +135,11 @@ LOCAL FUNCTION _advanceTransfer {
     }
     nextPhase(xferSeq).
     IF impact {
-        PRINT "IMPACT ENCOUNTER RETAINED. BPLANE correction is required before arrival.".
-        PRINT "Optional: manually stage now with throttle off. No automatic separation.".
-        PRINT "Then REBOOT. to plan from the current orbit and current propulsion.".
-        PRINT "Do not resume or repeat the old XING node.".
-        yieldToPrompt().
+        PRINT "XING complete. BPLANE has not run yet.".
+        PRINT "Impact predicted at " + targetBody:NAME + ". Correct before arrival.".
+        PRINT "Manual staging is optional. Keep throttle off.".
+        PRINT "Do not repeat XING or coast to impact.".
+        yieldToPrompt("To start BPLANE correction now, run REBOOT.").
     }
 }
 

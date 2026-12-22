@@ -574,7 +574,12 @@ GLOBAL FUNCTION bootResumeOrManual {
     // already uses this flag to skip its indefinite tail solar command.
     IF phaseShouldYield {
         SET BOOT_MANUAL_REQUESTED TO TRUE.
-        PRINT "  MISSION HELD in " + stateGet("phase", "") + "; automatic progression stopped.".
+        // A review can save the next phase without running its handler.
+        IF DEFINED phaseYieldNotice AND phaseYieldNotice <> "" {
+            PRINT phaseYieldNotice.
+        } ELSE {
+            PRINT "  MISSION HELD in " + stateGet("phase", "") + "; automatic progression stopped.".
+        }
     }
     IF HOMECONNECTION:ISCONNECTED {
         archiveLog().

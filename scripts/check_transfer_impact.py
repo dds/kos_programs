@@ -44,7 +44,7 @@ def fixture(pe=-20000, success=False):
         _getTargetPatch=lambda *_:world['patch'],
         findArrivalPatch=lambda *_:0 if world['patch']==0 else harness.Record([('patch',world['patch']),('entryUt',env['TIME'].SECONDS+ship.ORBIT.NEXTPATCHETA)]),
         thrustCutoffOk=lambda:events.append('cutoff') or True,
-        yieldToPrompt=lambda:env.update(phaseShouldYield=True),archivePhaseLog=lambda:events.append('archive'))
+        phaseYieldNotice=Text(''),archivePhaseLog=lambda:events.append('archive'))
     def clean(prefix):
         for key in list(saved):
             if key.startswith(prefix):saved.pop(key)
@@ -56,10 +56,10 @@ def fixture(pe=-20000, success=False):
     env.update(executeManeuver=forbidden,planTransfer=forbidden,_findClosestApproach=forbidden)
     for source,names in ((departure.SOURCE,['transferCorrectionFollows']),
                          (BURN,['maneuverBurnInterrupted','maneuverDepartureFlown','maneuverAcceptHandoff','_ren','_cpb']),
-                         (PHASES,['nextPhase']),
+                         (PHASES,['nextPhase','yieldToPrompt']),
                          (CONTROL,re.findall(r'(?:LOCAL|GLOBAL) FUNCTION (\w+)',CONTROL))):
         for name in names:env[name]=lambda *args,source=source,name=name:harness.invoke(source,name,env,*args)
-    harness.SHARED.update(('BURN_RESUME_REQUESTED','phaseShouldYield'))
+    harness.SHARED.update(('BURN_RESUME_REQUESTED','phaseShouldYield','phaseYieldNotice'))
     return env,saved,events,alarms,target,world
 
 
@@ -118,6 +118,7 @@ def check_native_tail_and_successful_impact():
         env,saved,events,alarms,_,_=fixture(success=success);report=saved['last_burn_report']
         env['phaseTransfer']()
         assert saved['phase']=='BPLANE' and env['phaseShouldYield'] and not env['HASNODE']
+        assert 'REBOOT.' in env['phaseYieldNotice'] and 'BPLANE' in env['phaseYieldNotice']
         assert saved['last_burn_report']==report and 'burn_pending' not in saved and 'burn_started' not in saved
         assert 'burn_departure_time' not in saved
         if not success:assert 'decision=arrival-correction-required' in saved['last_burn_handoff']
@@ -128,6 +129,7 @@ def check_native_tail_and_successful_impact():
     env,saved,_,alarms,_,_=fixture(pe=15000)
     env['phaseTransfer']()
     assert saved['phase']=='BPLANE' and not env['phaseShouldYield'] and not alarms
+    assert env['phaseYieldNotice']==''
     assert 'decision=accept-live-trajectory' in saved['last_burn_handoff']
     print('PASS: exact native856.600/0.176211516 reversal tail and successful impact advance to BPLANE/manual-stage review, preserving strict cutoff evidence, removing only owned residual and arming both real alarms; positive handoff remains automatic')
 
@@ -170,6 +172,7 @@ def check_impact_recovery_guards():
         before=copy.deepcopy(saved)
         env['phaseTransfer']()
         assert saved['phase']=='XING' and env['HASNODE'] and not alarms,(fault,saved,events)
+        assert env['phaseYieldNotice']==''
         assert saved==before and 'remove-owned-node' not in events,fault
     print('PASS: unsafe/late/foreign/degenerate/missing encounters, disabled correction, nonfinite data, hard cutoff faults and large/unknown interruptions preserve XING and its node; no fresh departure or capture authorized')
 

@@ -19,10 +19,13 @@ GLOBAL PHASES_HAS_SOLAR IS FALSE.
 GLOBAL DONE_SOLAR_ALIGN IS 1.
 
 GLOBAL phaseShouldYield IS FALSE.
+GLOBAL phaseYieldNotice IS "".
 GLOBAL launchSeq IS LIST().
 GLOBAL xferSeq IS LIST().
 
 GLOBAL FUNCTION yieldToPrompt {
+    PARAMETER notice IS "".
+    SET phaseYieldNotice TO notice.
     SET phaseShouldYield TO TRUE.
 }
 
@@ -88,6 +91,7 @@ GLOBAL FUNCTION phaseParkingReload {
 GLOBAL FUNCTION runPhases {
     PARAMETER phaseMap.
     SET phaseShouldYield TO FALSE.
+    SET phaseYieldNotice TO "".
     LOCAL lastPhase IS "".
     LOCAL repeats IS 0.
 

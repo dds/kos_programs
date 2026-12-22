@@ -1146,15 +1146,15 @@ later decision and the cleared pending/started flags. The original cutoff
 report is preserved; `burnreport` displays both. Accepted transfer handoffs
 also persist `STATS transfer handoff decision=continue` as a decision summary.
 This explains progression without changing burn tolerances or arrival checks.
-For a direct airless moon encounter with negative Pe, XING can instead
-record `decision=correction-required`: it retains the trajectory and strict
-cutoff report, removes only its owned residual, and saves BPLANE as the next
-phase. It then stops at a manual staging review. Optionally stage with
-throttle off, then `REBOOT.` to plan a fresh correction using the remaining
-propulsion. No stage is ejected automatically. The native SOI alarm and a
-review deadline30minutes before it are installed first; BPLANE consumes
-the review alarm when resumed. This is not approval to coast to impact or
-capture: all later corridor, timing, correction and fuel checks still run.
+For a direct airless moon encounter with negative Pe, XING can record
+`decision=correction-required` and `pause=stage-review`. It retains the
+trajectory and cutoff report, removes only its owned residual, and saves
+BPLANE as the next phase. **BPLANE has not run yet.** Leave the stage
+attached or manually stage with throttle off, then run `REBOOT.` immediately
+to plan the correction. Never repeat XING or warp to the encounter on this
+trajectory. The SOI alarm and a review deadline 30 minutes before it are
+requested before the pause. BPLANE clears the review alarm when resumed.
+All corridor, timing, correction and fuel checks still apply.
 The route requires a complete stopped burn or a verified small residual
 tail (at most0.3m/s and1% of the planned burn), a real future encounter and
 immediate BPLANE continuation. Hard cutoff faults, larger unfinished burns,

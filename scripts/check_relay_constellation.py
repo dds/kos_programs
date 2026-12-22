@@ -49,7 +49,9 @@ def prepared(source,name):
     code=re.sub(r'PARAMETER [^.]+\.','',code)
     code=re.sub(r'WAIT UNTIL [^.]+\.','fixture_settle().',code)
     code=code.replace('REMOVE nd.','fixture_remove(nd).')
-    code=code.replace('REBOOT.','fixture_reboot().')
+    # Translate the opcode only. Operator prompts can contain literal REBOOT.
+    code=re.sub(r'"(?:\\.|[^"\\])*"|\bREBOOT\.',lambda m:
+                'fixture_reboot().' if m[0]=='REBOOT.' else m[0],code)
     code=re.sub(r'\b(\w+)@',r'fixture_delegate(\1)',code)
     # Native strings coerce scalars during concatenation; Python strings do
     # not. Keep actual control/math source, adapt only literal string values.
