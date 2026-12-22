@@ -536,33 +536,35 @@ GLOBAL FUNCTION targetedDeorbitAt {
         IF poweredReason = "accepted" AND leadPolicy["VALID"] {
             SET poweredAccepted TO TRUE.
         } ELSE {
-            // A coupled step needs two probes; a near-root scalar polish
-            // needs one. Both reserve a trial and a fresh powered forecast.
-            LOCAL neededTrials IS 4.
-            IF _targetDeorbitLocalAlongTrack(solved,minDownfield,maxDownfield) { SET neededTrials TO 3. }
-            IF _deorbitEvaluations+neededTrials > TARGET_DEORBIT_MAX_EVALUATIONS { BREAK. }
-            LOCAL stepReserve IS 1.
-            IF ABS(solved["ERR"]) > maxDownfield-minDownfield
-                    AND _deorbitEvaluations+7 <= TARGET_DEORBIT_MAX_EVALUATIONS {
-                IF _deorbitEvaluations+neededTrials+7 > TARGET_DEORBIT_MAX_EVALUATIONS {
-                    SET poweredStop TO "direct-fit-budget". BREAK.
-                }
-                // Keep seven slots for direct powered measurements if a
-                // far-away frozen goal exhausts its useful local response.
-                SET stepReserve TO 8.
-            }
             // A large shortfall can mean the vertical safety gate fires far
             // upstream. Try moving the whole descent along the orbit before
             // weakening the burn toward a grazing or non-impacting conic.
+            // A shifted node replaces the coupled step. Reserve three
+            // geometry trials and one fresh forecast for this path only.
             LOCAL timed IS solved.
             IF poweredPass = 1 AND poweredReason = "insufficient-braking-lead"
                     AND NOT leadPolicy["VALID"] AND _targetWidePassEnabled()
-                    AND _deorbitEvaluations+3+neededTrials+stepReserve <= TARGET_DEORBIT_MAX_EVALUATIONS {
+                    AND _deorbitEvaluations+4 <= TARGET_DEORBIT_MAX_EVALUATIONS {
                 SET timed TO _targetDeorbitTimeShift(solved,targetLat,targetLng,minLead,desiredDownfield).
             }
             IF timed["UT"] <> solved["UT"] {
                 SET solved TO timed.
             } ELSE {
+                // A coupled step needs two probes; a near-root scalar polish
+                // needs one. Both reserve a trial and a fresh powered forecast.
+                LOCAL neededTrials IS 4.
+                IF _targetDeorbitLocalAlongTrack(solved,minDownfield,maxDownfield) { SET neededTrials TO 3. }
+                IF _deorbitEvaluations+neededTrials > TARGET_DEORBIT_MAX_EVALUATIONS { BREAK. }
+                LOCAL stepReserve IS 1.
+                IF ABS(solved["ERR"]) > maxDownfield-minDownfield
+                        AND _deorbitEvaluations+7 <= TARGET_DEORBIT_MAX_EVALUATIONS {
+                    IF _deorbitEvaluations+neededTrials+7 > TARGET_DEORBIT_MAX_EVALUATIONS {
+                        SET poweredStop TO "direct-fit-budget". BREAK.
+                    }
+                    // Keep seven slots for direct powered measurements if a
+                    // far-away frozen goal exhausts its useful local response.
+                    SET stepReserve TO 8.
+                }
                 LOCAL priorUT IS solved["UT"].
                 LOCAL priorRetro IS solved["RETRO"].
                 LOCAL priorNormal IS solved["NORMAL"].

@@ -164,8 +164,27 @@ def check_arch_pass():
     print('PASS: Mun Arch replay tests a closer second-rotation pass and a bounded first-rotation turn, both inside 750 m with 40 m/s normal and 64 trials')
 
 
-def check_c1_pass(lat, mirror, miss, elev, descending=False):
+def c1_stack(env,orbit,geo,stage_dv,available):
     from check_landing_braking import call
+    cfg=fleet.profile('mun_lander_return')
+    env.update(cfg)
+    nodes,lead=staged_forecast(env,orbit,geo)
+    stack=dict(VALID=True,MASS=4.147,STAGE=2,RESERVE_ACC=3.77,
+               STAGES=KList([dict(THRUST=55.,EXHAUST=2892.9618,FUEL=1.187,DROP=.83825),
+                             dict(THRUST=8.,EXHAUST=2843.9285,FUEL=1.,DROP=0.)]))
+    lead.update(cfg,landingBrakeStack=lambda:stack,vesselLandingBrakeStageDv=lambda:stage_dv,
+                vesselLandingReserveAcc=lambda:3.77,
+                lmReleaseBrakeEnvelope=lambda *a:call('lmReleaseBrakeEnvelope',lead,*a))
+    lead['SHIP'].MASS=stack['MASS']
+    lead['SHIP'].DELTAV.VACUUM=env['SHIP'].DELTAV.VACUUM=available
+    env['STAGE'].DELTAV.VACUUM=stage_dv
+    env['TIME'].SECONDS=-1000
+    env.update(fixture_geo=geo,landingBrakeStack=lambda:stack,_targetDeorbitCrossAuthority=lambda _:2000,
+               landingTerrainGrade=lambda *a:0,TAN=lambda a:math.tan(math.radians(a)))
+    return nodes
+
+
+def check_c1_pass(lat, mirror, miss, elev, descending=False):
     phase=math.pi-math.radians(lat) if descending else math.radians(lat)
     env,orbit,count,trials=fixture(inclination=90.19532 if descending else 89.79716,
                                    parking_radius=214998.22 if descending else 214997,
@@ -178,22 +197,7 @@ def check_c1_pass(lat, mirror, miss, elev, descending=False):
     up=orbit.ground(0)
     lng=math.degrees(math.atan2(up[1],up[0])+miss/world.RADIUS/math.cos(math.radians(lat)))
     orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
-    cfg=fleet.profile('mun_lander_return')
-    env.update(cfg)
-    nodes,lead=staged_forecast(env,orbit,geo)
-    stack=dict(VALID=True,MASS=4.147,STAGE=2,RESERVE_ACC=3.77,
-               STAGES=KList([dict(THRUST=55.,EXHAUST=2892.9618,FUEL=1.187,DROP=.83825),
-                             dict(THRUST=8.,EXHAUST=2843.9285,FUEL=1.,DROP=0.)]))
-    stage_dv=969.2 if descending else 975.8
-    lead.update(cfg,landingBrakeStack=lambda:stack,vesselLandingBrakeStageDv=lambda:stage_dv,
-                vesselLandingReserveAcc=lambda:3.77,
-                lmReleaseBrakeEnvelope=lambda *a:call('lmReleaseBrakeEnvelope',lead,*a))
-    lead['SHIP'].MASS=stack['MASS']
-    lead['SHIP'].DELTAV.VACUUM=env['SHIP'].DELTAV.VACUUM=2856.86 if descending else 2225
-    env['STAGE'].DELTAV.VACUUM=stage_dv
-    env['TIME'].SECONDS=-1000
-    env.update(fixture_geo=geo,landingBrakeStack=lambda:stack,_targetDeorbitCrossAuthority=lambda _:2000,
-               landingTerrainGrade=lambda *a:0,TAN=lambda a:math.tan(math.radians(a)))
+    nodes=c1_stack(env,orbit,geo,969.2 if descending else 975.8,2856.86 if descending else 2225)
     if descending:
         env.update(landingSurfaceOffsetAt=lambda la,lo,t:geo(la,lo+t*360/world.ROTATIONPERIOD).ALTITUDEPOSITION(0))
         if mirror==1:
@@ -235,6 +239,51 @@ def check_c1_pass(lat, mirror, miss, elev, descending=False):
     if descending:assert all(abs(t["NORMAL"])<=40 for t in trials)
     elif miss>0:assert -40<=mirror*last.normal<-5
     else:assert first.normal==last.normal
+
+
+def check_arch_late_seed():
+    # C1.10 boot 014 through the first preview. Subsequent node responses
+    # use the saved orbit circularized at its SMA and synthetic level terrain.
+    epoch=7190102.10753
+    lat=2.23322288568
+    for used in (50,59,60):
+        env,orbit,count,trials=fixture(inclination=90.313168,parking_radius=214998.863,
+                                      initial_phase=math.radians(134.82897245)+.675798117)
+        up=orbit.ground(0)
+        lng=81.43077821-72.72740112+math.degrees(math.atan2(up[1],up[0]))
+        def geo(la,lo):
+            point=Geo(la,lo,env['SHIP'].BODY)
+            point.TERRAINHEIGHT=4300
+            return point
+        orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
+        nodes=c1_stack(env,orbit,geo,976.4,2856.86)
+        seed=solver.impact(7324816.62092741-epoch,43.854813284,-40/3,18532-15000,-1687)
+        def solve(*args):
+            count.value=used
+            return seed
+        read=env['_readGeometricDeorbitNode']
+        forecast=env['landingDeorbitLeadPolicy']
+        policies=[]
+        def predict(nd,*args):
+            if not policies:
+                policy=solver.Lex(VALID=False,REASON='range-preview',AIM=103046,MIN=102296,MAX=103796)
+            else:
+                policy=forecast(nd,*args)
+            policies.append(policy)
+            return policy
+        env.update(_solveGeometricDeorbitDv=solve,landingDeorbitLeadPolicy=predict,
+                   _readGeometricDeorbitNode=lambda nd,*a:read(nd,*a) if policies else seed.copy())
+        result=solver.planner_prefix(env,orbit.period,target_pass=7325113.68456-epoch,target_lat=lat,target_lng=lng)
+        assert count.value==used+len(trials)+len(policies)<=64 and not nodes
+        if used==60:
+            assert result is False and not env['poweredAccepted'] and not trials and len(policies)==1
+            continue
+        solved=env['solved']
+        assert result is None and env['poweredAccepted'] and count.value==used+5
+        assert 164<solved['UT']-seed['UT']<166 and solved['RETRO']==seed['RETRO']
+        assert -40<=solved['NORMAL']<-30 and solved['CROSS']<=2000
+        assert len(policies)==2 and policies[1]['VALID'] and policies[1]['CAPTURE_DIST']<=750
+    print('PASS: C1.10 Mun Arch preview shifts 165 s and validates the changed node at 55/64 or 64/64, holds without forecast space')
 
 
 def check_timing_refusals():
@@ -479,6 +528,7 @@ if __name__=='__main__':
     check_no_release_tag()
     check_c1_timing()
     check_arch_pass()
+    check_arch_late_seed()
     check_timing_refusals()
     check_daylight_turn()
     check_forecast_bounds_and_cancel()

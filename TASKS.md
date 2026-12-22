@@ -12,11 +12,11 @@ original investigations, completed changes and superseded plans. Use the
   orbit. Check the next capture for `bridgeUt`, recovered live residual,
   final Pe/Ap and confirmed cutoff. The recorded spike has fixture coverage.
 
-- [ ] **Mun Arch** — C1.9 boots 013 and 014 exhausted 64 trials for
-  2.23322°, 81.43078°. Boot 015 planned for a different waypoint at
-  1.13509°, 77.79067°. On the next attempt at the original site, check
-  `lookaheadRotations=2`, ranked misses, powered capture and final
-  revalidation. The two-rotation replay uses synthetic terrain.
+- [ ] **Mun Arch** — C1.10 boot 014 reached a sunlit seed for
+  2.23322°, 81.43078° at trial 50. The first preview fell 84.5 km short.
+  The planner now budgets a timing change separately. The replay reaches
+  powered validation at trial 55 on synthetic terrain. Check `powered-time`,
+  capture distance, actual terrain and preburn revalidation in flight.
 
 - [ ] **Operational parking trim** — C1.3 recovered XING, captured and
   reached LANDING_REVIEW with 2,886.5 m/s. At UT 6537913.7 the 0.887 m/s
