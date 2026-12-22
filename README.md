@@ -1929,11 +1929,12 @@ Mun C profile allows up to 80 m/s normal correction. The Trajectories
 cross-track limit remains 2 km. Every candidate must still pass the
 powered forecast, terrain, lighting and fuel checks.
 
-If a fixed waypoint just misses the usual 5° Sun minimum, the following
-optional command sets a 4° minimum for this flight, keeps direct Kerbin
-visibility and preserves the existing radio elevation threshold. Check
-for local shadows first. At a stopped LAND_DEORBIT with no node, run
-`RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",1,-1,4).` then `REBOOT.`
+Espoir Mun return landers require the Sun at least 3° above the horizon
+throughout the sampled landing window. At low angles, check local ridge
+shadows. If an older flight has a saved Sun override, set it to 3° at a
+stopped LAND_DEORBIT with no node using
+`RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",1,-1,3).` then `REBOOT.`
+This command requires direct Kerbin visibility at the existing radio margin.
 
 The planner requires 1,250 m/s at predicted approach entry. The Mun C
 profile advances horizontal braking by 350 m and allows up to 350 m more

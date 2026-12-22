@@ -245,6 +245,18 @@ def check_geometry():
 
 
 def check_windows_and_search():
+    # C1.10 missed the former 5-degree floor. Keep the entire touchdown
+    # window sunlit even when the Sun is rising over the target.
+    mun = read_settings((ROOT/'missions/Espoir/mun_lander_return.ks').read_text(), {})
+    env = environment()
+    for key in ('LANDING_LIGHT_MODE', 'LANDING_SUN_MIN_ELEV', 'LANDING_REQUIRE_KERBIN', 'LANDING_KERBIN_MIN_ELEV'):
+        env[key] = mun[key]
+    assert env['LANDING_SUN_MIN_ELEV'] == 3 and env['LANDING_KERBIN_MIN_ELEV'] == 15
+    assert env['landingLightWindow'](0, -85.14, 1000)['OK']
+    assert env['landingLightAt'](0, -87.1, 1000)['REASON'] == 'sun-below-margin'
+    assert env['landingLightAt'](0, -86.5, 1000)['OK']
+    assert env['landingLightWindow'](0, -86.5, 1000)['REASON'] == 'sun-below-margin'
+
     env = environment(kerbin_longitude=-45)
     site = Geo(0, -75, env['SHIP'].BODY, np.eye(3))
     env['lmGroundGeoAt'] = lambda ut: site
