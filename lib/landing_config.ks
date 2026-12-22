@@ -253,6 +253,27 @@ GLOBAL FUNCTION landingImpactWithinTolerance {
     RETURN impactInfo["FOUND"] AND impactInfo["DIST"] <= TARGET_TOLERANCE.
 }
 
+// A positive sea-level Pe can still intersect terrain. After a completed
+// powered deorbit the ballistic footprint deliberately leads the site, so
+// its distance is not the miss of the powered descent.
+LOCAL FUNCTION _landingPoweredImpactCommitted {
+    IF LANDING_POWERED_LEAD <= 0 OR SHIP:STATUS <> "ORBITING" OR SHIP:BODY:ATM:EXISTS
+            OR stateGet("phase","") <> "LAND_ASSIST"
+            OR stateGet("reload_reason","") <> "LAND_DEORBIT_COMPLETE"
+            OR stateGet("reload_next_phase","") <> "LAND_ASSIST"
+            OR stateGet("deorbit_burn_started","false") = "true"
+            OR ABORT OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR HASNODE { RETURN FALSE. }
+    IF LANDING_TARGET_REVIEW_REQUIRED > 0 AND (TARGET_LOCK <= 0
+            OR stateGet("landing_site_context","") <> landingOrbitContext()) { RETURN FALSE. }
+    IF NOT ADDONS:TR:AVAILABLE OR NOT ADDONS:TR:ISVERTWOTWO OR NOT ADDONS:TR:HASIMPACT { RETURN FALSE. }
+    LOCAL secondsLeft IS ADDONS:TR:TIMETILLIMPACT.
+    IF NOT (secondsLeft > 0 AND secondsLeft < SHIP:ORBIT:PERIOD
+            AND SHIP:PERIAPSIS <= landingFlyoverPe()+500) { RETURN FALSE. }
+    mLogWarn("STATS land-assist-impact committed=powered-terrain Pe=" + ROUND(SHIP:PERIAPSIS,1)
+        + " impactEta=" + ROUND(secondsLeft,1)).
+    RETURN TRUE.
+}
+
 GLOBAL FUNCTION landingImpactAcceptableForAssist {
     LOCAL impactInfo IS _getImpactAimInfo().
     IF impactInfo["FOUND"] {
@@ -263,6 +284,7 @@ GLOBAL FUNCTION landingImpactAcceptableForAssist {
             + " limit=" + ROUND(LANDING_ASSIST_IMPACT_LIMIT,0)
             + " crossLimit=" + ROUND(LANDING_ASSIST_CROSSTRACK_LIMIT,0)).
         IF impactInfo["DIST"] <= LANDING_ASSIST_IMPACT_LIMIT { RETURN TRUE. }
+        IF _landingPoweredImpactCommitted() { RETURN TRUE. }
     }
     IF SHIP:PERIAPSIS > landingFlyoverPe() + 500 { RETURN FALSE. }
     IF impactInfo["FOUND"]

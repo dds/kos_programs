@@ -138,7 +138,36 @@ def check_entrypoints_and_committed_recovery():
     print('PASS: orbital phase/planner/executor validate roles before planning or staging; committed suborbital recovery advances to guidance and bad role metadata does not abort landExecute; role metadata loads offline with existing bands and never fires separation/engines or saves derived stages')
 
 
+def check_powered_terrain_handoff():
+    src=(ROOT/'lib/landing_config.ks').read_text()
+    gate=function_body(src,'landingImpactAcceptableForAssist')
+    committed=function_body(src,'_landingPoweredImpactCommitted')
+    for fault in ('none','no-impact','other-phase','no-burn','node','abort','wrong-site',
+                  'not-powered','air','high','stale','interrupted','inactive','unlocked'):
+        tr=NS(AVAILABLE=True,ISVERTWOTWO=True,HASIMPACT=fault!='no-impact',
+              TIMETILLIMPACT=3000 if fault=='stale' else 631)
+        ship=NS(STATUS='ORBITING',PERIAPSIS=14900 if fault=='high' else 500,
+                BODY=NS(ATM=NS(EXISTS=fault=='air')),ORBIT=NS(PERIOD=2330))
+        saved=dict(phase='LAND_ASSIST',reload_reason='LAND_DEORBIT_COMPLETE',
+                   reload_next_phase='LAND_ASSIST',landing_site_context='Mun:flight')
+        if fault=='no-burn':saved['reload_reason']='PHASE_BAND_CHANGE'
+        if fault=='other-phase':saved['phase']='LAND_DEORBIT'
+        if fault=='wrong-site':saved['landing_site_context']='old'
+        if fault=='interrupted':saved['deorbit_burn_started']='true'
+        env=dict(SHIP=ship,ADDONS=NS(TR=tr),KUNIVERSE=NS(ACTIVEVESSEL=0 if fault=='inactive' else ship),
+                 stateGet=saved.get,HASNODE=fault=='node',ABORT=fault=='abort',ROUND=round,
+                 LANDING_POWERED_LEAD=int(fault!='not-powered'),LANDING_TARGET_REVIEW_REQUIRED=1,
+                 TARGET_LOCK=int(fault!='unlocked'),landingOrbitContext=lambda:'Mun:flight',
+                 landingFlyoverPe=lambda:2126,landingFlyoverDistance=lambda:100000,
+                 LANDING_ASSIST_IMPACT_LIMIT=20000,LANDING_ASSIST_CROSSTRACK_LIMIT=100000,
+                 _getImpactAimInfo=lambda:dict(FOUND=tr.HASIMPACT,DIST=234540,ALONG=88133,CROSS=3857))
+        env['_landingPoweredImpactCommitted']=lambda:run(committed,dict(env))
+        assert run(gate,env)==(fault=='none'),fault
+    print('PASS: C1.8 positive-Pe powered terrain handoff and uncommitted orbit guards')
+
+
 if __name__=='__main__':
+    check_powered_terrain_handoff()
     check_tagged_staging()
     check_legacy_and_released_carrier()
     check_invalid_roles()
