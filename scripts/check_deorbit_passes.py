@@ -241,6 +241,51 @@ def check_c1_pass(lat, mirror, miss, elev, descending=False):
     else:assert first.normal==last.normal
 
 
+def check_c112_wide_pass():
+    # Boot 013, first descending pass. Rotate the longitude origin into the
+    # fixture frame and approximate the 14.9 x 15.1 km parking orbit as circular.
+    # The terrain split is synthetic. The flight log only saved the late miss.
+    epoch=7283672.0707553374
+    pass_ut=7372222.41071293-epoch
+    lat,lng=2.734403,-52.493985
+    for mirror in (1,-1):
+        env,orbit,count,trials=fixture(inclination=90.45479,parking_radius=214994.57,
+                                      mirror=mirror,initial_phase=math.radians(177.37016)
+                                      -pass_ut*math.sqrt(6.5138398e10/214994.57**3))
+        world=env['SHIP'].BODY
+        def geo(la,lo):
+            point=Geo(la,lo,world)
+            point.TERRAINHEIGHT=4350
+            return point
+        orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
+        nodes=c1_stack(env,orbit,geo,982.1,2869.78)
+        env['TIME'].SECONDS=7283762-epoch
+        first=env['_targetGroundAngleAt'](pass_ut)
+        assert abs(math.radians(first['ANGLE'])*world.RADIUS-10988)<5
+        late=orbit(7372032.757-epoch,85.37,-40*mirror,elevation=2000)
+        assert abs(late['CROSS']-2711)<20
+        # A raised surface along the wrong branch shortens the ballistic
+        # overshoot, so scoring total distance first picks the opposite turn.
+        measure=env['_evalGeometricDeorbitNode']
+        def terrain(ut,retro,la,lo,lead,aim,normal=0):
+            row=measure(ut,retro,la,lo,lead,aim,normal)
+            if row['VALID'] and row['CROSS']>15000:
+                row.update(orbit(ut,retro,normal,elevation=2000))
+                row['ERR']=row['DOWNFIELD']-aim
+            return row
+        env.update(_targetDeorbitFixedPasses=lambda *a:PassList([first]),
+                   landingSurfaceOffsetAt=lambda la,lo,t:geo(la,lo+t*360/world.ROTATIONPERIOD).ALTITUDEPOSITION(0),
+                   _evalGeometricDeorbitNode=terrain)
+        result=solver.planner_prefix(env,orbit.period,target_lat=lat,target_lng=lng)
+        wrong,right=sorted(trials[:2],key=lambda r:r['DOWNFIELD'])
+        assert wrong['CROSS']>20000 and right['CROSS']<500
+        assert trials[2]['NORMAL']==right['NORMAL'] and trials[2]['UT']==right['UT']
+        assert result is None and env['poweredAccepted'] and not nodes
+        assert env['leadPolicy']['CAPTURE_DIST']<=750 and env['solved']['CROSS']<=2000
+        assert all(abs(t['NORMAL'])<=40 for t in trials) and count.value<=24
+    print('PASS: C1.12 first Mun pass keeps the correct turn across unequal terrain, fits range and validates powered descent under both normal conventions')
+
+
 def check_arch_late_seed():
     # C1.10 boot 014 through the first preview. Subsequent node responses
     # use the saved orbit circularized at its SMA and synthetic level terrain.
@@ -528,6 +573,7 @@ if __name__=='__main__':
     check_no_release_tag()
     check_c1_timing()
     check_arch_pass()
+    check_c112_wide_pass()
     check_arch_late_seed()
     check_timing_refusals()
     check_daylight_turn()

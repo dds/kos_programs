@@ -1413,12 +1413,33 @@ LOCAL FUNCTION _targetDeorbitWideSeed {
     FOR direction_ IN LIST(1,-1) {
         LOCAL trial IS _evalGeometricDeorbitNode(burnUT,retro,targetLat,targetLng,
             minLead,desiredDownfield,lateral*direction_).
-        IF _targetDeorbitImproves(trial,best,minDownfield,maxDownfield) { SET best TO trial. }
-        IF _targetDeorbitRefineDone(best,minDownfield,maxDownfield) { RETURN best. }
+        IF _targetDeorbitRefineDone(trial,minDownfield,maxDownfield) { RETURN trial. }
+        // Opposite turns can hit very different terrain. Pick the plane
+        // before scoring range, or an earlier impact can win on the wrong
+        // side of the track, too far away to reverse the turn in refinement.
+        IF trial["VALID"] AND trial["HAS_IMPACT"] AND trial["CROSS"] >= 0
+                AND _targetDeorbitMerit(trial,minDownfield,maxDownfield) < 1e30
+                AND (NOT best["VALID"] OR trial["CROSS"] < best["CROSS"]) {
+            SET best TO trial.
+        }
     }
     IF NOT best["VALID"] { RETURN best. }
-    RETURN _refineDeorbitFootprint(best,targetLat,targetLng,minLead,
-        desiredDownfield,minDownfield,maxDownfield,minDv,maxDv).
+    LOCAL seed IS best.
+    IF best["CROSS"] <= _targetDeorbitCrossAuthority(best) {
+        LOCAL ranged IS _targetDeorbitRangeSeed(best,targetLat,targetLng,minLead,
+            desiredDownfield,minDownfield,maxDownfield,minDv,maxDv).
+        IF _targetDeorbitImproves(ranged,best,minDownfield,maxDownfield) { SET best TO ranged. }
+    }
+    IF NOT _targetDeorbitRefineDone(best,minDownfield,maxDownfield) {
+        SET best TO _refineDeorbitFootprint(best,targetLat,targetLng,minLead,
+            desiredDownfield,minDownfield,maxDownfield,minDv,maxDv).
+    }
+    mLog("STATS deorbit wide-fit normal=" + ROUND(seed["NORMAL"],2)
+        + " seedDownM=" + ROUND(seed["DOWNFIELD"]) + " seedCrossM=" + ROUND(seed["CROSS"])
+        + " downfieldM=" + ROUND(best["DOWNFIELD"]) + " crossM=" + ROUND(best["CROSS"])
+        + " reason=" + _targetDeorbitRejection(best,minDownfield,maxDownfield)
+        + " trials=" + _deorbitEvaluations).
+    RETURN best.
 }
 
 LOCAL FUNCTION _solveGeometricDeorbitDv {
@@ -1478,6 +1499,7 @@ LOCAL FUNCTION _targetDeorbitRangeSeed {
         LOCAL probe IS _evalGeometricDeorbitNode(best["UT"],best["RETRO"]+probeDv,
             targetLat,targetLng,minLead,desiredDownfield,best["NORMAL"]).
         IF NOT probe["VALID"] { BREAK. }
+        IF _targetDeorbitRefineDone(probe,minDownfield,maxDownfield) { RETURN probe. }
         LOCAL slope IS (probe["ERR"]-best["ERR"])/probeDv.
         IF ABS(slope) < 1 { BREAK. }
         LOCAL nextRetro IS MAX(minDv,MIN(maxDv,

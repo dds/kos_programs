@@ -85,7 +85,7 @@ def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=Fa
     def rotation(angle):
         return np.array(((math.cos(angle),-math.sin(angle),0),
                          (math.sin(angle), math.cos(angle),0),(0,0,1)))
-    def trajectory(ut, retro, normal, propagate=False):
+    def trajectory(ut, retro, normal, propagate=False, elevation=0):
         phase = rate*ut+initial_phase
         pos = orbital_radius*np.array((math.cos(phase),math.sin(phase)*math.cos(inc),math.sin(phase)*math.sin(inc)))
         velocity = orbital_radius*rate*np.array((-math.sin(phase),math.cos(phase)*math.cos(inc),math.cos(phase)*math.sin(inc)))
@@ -96,9 +96,10 @@ def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=Fa
         energy = np.dot(velocity,velocity)/2-mu/orbital_radius
         if energy >= 0 or ecc < 1e-8: return None
         semi = -mu/(2*energy)
-        if semi*(1-ecc) >= radius: return None
+        contact_radius = radius+elevation
+        if semi*(1-ecc) >= contact_radius: return None
         latus = np.dot(hvec,hvec)/mu
-        cosine = (latus/radius-1)/ecc
+        cosine = (latus/contact_radius-1)/ecc
         if abs(cosine) >= 1: return None
         nu = 2*math.pi-math.acos(cosine)
         anomaly = math.atan2(math.sqrt(1-ecc*ecc)*math.sin(nu),ecc+math.cos(nu))%(2*math.pi)
@@ -116,10 +117,10 @@ def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=Fa
                 return rotation(-spin*t)@p
             ground_position.apses=(semi*(1-ecc)-radius,semi*(1+ecc)-radius)
             return ground_position
-        contact = radius*(math.cos(nu)*peri+math.sin(nu)*transverse)
+        contact = contact_radius*(math.cos(nu)*peri+math.sin(nu)*transverse)
         contact_vel = math.sqrt(mu/latus)*(-math.sin(nu)*peri+(ecc+math.cos(nu))*transverse)
         world_to_surface = rotation(-spin*(ut+coast))
-        surface_up = world_to_surface@contact/radius
+        surface_up = world_to_surface@contact/contact_radius
         surface_vel = world_to_surface@(contact_vel-np.cross((0,0,spin),contact))
         tangent = surface_vel-surface_up*np.dot(surface_up,surface_vel)
         tangent /= np.linalg.norm(tangent)
@@ -128,8 +129,8 @@ def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=Fa
     truth = trajectory(true_ut,true_retro,true_normal)
     assert truth is not None
     target = math.cos(15000/radius)*truth[0]-math.sin(15000/radius)*truth[1]
-    def oracle(ut,retro,normal):
-        result = trajectory(ut,retro,normal)
+    def oracle(ut,retro,normal,elevation=0):
+        result = trajectory(ut,retro,normal,elevation=elevation)
         if result is None: return impact(ut,retro,normal,0,0,False)
         up,tangent,coast,angle = result
         along = radius*math.atan2(-np.dot(oracle.target,tangent),np.dot(oracle.target,up))
