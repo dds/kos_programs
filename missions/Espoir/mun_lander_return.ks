@@ -105,8 +105,8 @@ SET LANDING_DIVERT_EMERGENCY_SLOPE TO 15.
 SET TERRAIN_VALIDATE TO TRUE.
 SET TARGET_TOLERANCE TO 1500.
 // A surveyed fixed site may rotate under the polar plane after four orbits.
-// Rank cheap ground-track passes across one rotation before spending TR trials.
-SET TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS TO 1.
+// Rank cheap ground-track passes across two rotations before spending TR trials.
+SET TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS TO 2.
 SET TARGET_DEORBIT_SCAN_ORBITS TO 8.
 SET TARGET_DEORBIT_SCAN_SAMPLES TO 512.
 SET TARGET_DEORBIT_MIN_LEAD TO 120.

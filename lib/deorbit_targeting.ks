@@ -295,7 +295,11 @@ GLOBAL FUNCTION targetedDeorbitAt {
             // orbit upstream. A half-orbit lead crosses the old plane again.
             LOCAL wide IS FALSE.
             IF rankedPasses:LENGTH > 0 AND candidateAngle = 50 AND _targetWidePassEnabled() {
-                SET wide TO rankedPasses[orbitScan]["ANGLE"] > 5
+                // Near a circular orbit, normal authority scales with sin(arc).
+                // Leave room for rotation and the subsequent powered time shift.
+                LOCAL missDeg IS rankedPasses[orbitScan]["ANGLE"].
+                LOCAL speed IS 2*CONSTANT:PI*SHIP:BODY:RADIUS/period.
+                SET wide TO (missDeg > 5 OR speed*SIN(missDeg) >= 0.8*TARGET_DEORBIT_NORMAL_DV_CAP*SIN(candidateAngle))
                     AND passUT-period/4 >= window_["START"].
             }
             IF wide {
@@ -1661,8 +1665,10 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
         IF ABORT { RETURN base. }
         LOCAL correction IS _targetNormalResponse(trial,probe,probeDv,0).
         IF NOT correction["VALID"] { RETURN base. }
-        SET normalDv TO normalDv+correction["OTHER"].
-        IF NOT (ABS(normalDv) <= TARGET_DEORBIT_NORMAL_DV_CAP) { RETURN base. }
+        // A zero-cross solution can exceed the cap while the bounded turn
+        // still fits the corridor. Measure it before rejecting the time shift.
+        SET normalDv TO MAX(-TARGET_DEORBIT_NORMAL_DV_CAP,
+            MIN(TARGET_DEORBIT_NORMAL_DV_CAP,normalDv+correction["OTHER"])).
         SET trial TO _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv).
     }
     IF NOT trial["VALID"] OR NOT trial["HAS_IMPACT"] OR ABORT { RETURN base. }

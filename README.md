@@ -1877,6 +1877,14 @@ RUNPATH("0:/cmd/landsite.ks").
 REBOOT.
 ```
 
+The Mun C planner ranks eight passes over up to two Mun rotations. A
+closer ground track on the second rotation can save a large sideways burn,
+so the selected pass can be several days away. When a 50° approach would
+use most of the available sideways correction, the planner also tries a
+quarter-orbit lead. It measures the result at the 40 m/s normal limit if
+zeroing the sideways error would need more. Every candidate must still
+pass the powered forecast, terrain, lighting and fuel checks.
+
 The planner requires 1,250 m/s at predicted approach entry. The Mun C
 profile advances horizontal braking by 350 m and allows up to 350 m more
 for drift after transfer separation. The planner and flight computer use
