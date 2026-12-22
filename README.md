@@ -1184,6 +1184,13 @@ the launch confirmation and skip the plane and transfer planner. Rendezvous
 and configured plane launches retain their window checks. Reboot with
 an archive link once to refresh the split libraries before going offline.
 
+For airless missions that stop for a site choice, LAND_PREP preloads
+LANDING_REVIEW. The parked review keeps the deorbit planner ready. Choosing
+a site with `cmd/landsite.ks` requests the full descent and handoff cache
+while linked. Reboot with a link so LAND_DEORBIT can finish any deferred
+copies. An existing node, low orbit, loss of link or insufficient disk space
+can defer caching. The normal deorbit and offline landing checks still apply.
+
 For Espoir Mun returns, check `free=` at LAND_DEORBIT. Below 60,000 free
 bytes the computer warns and continues. To check a complete, freshly
 compiled library set, run
@@ -2437,13 +2444,34 @@ RUNPATH("0:/cmd/assistmcc.ks",1).
 REBOOT.
 ```
 
-The four Espoir Duna and Ike launch profiles enable this diagnostic by default.
-Other profiles opt in. Use `0` to disable the midpoint search. At
-`REFINE_BPLANE`, the mission searches around its planned correction before
-the ordinary fresh admission and burn. If no correction is needed, it creates
-and removes a temporary zero-delta-v node. Even a successful assist candidate
-stays in the report; the normal direct mission continues. No additional burn,
-science detour allowance, alarm or automatic warp is introduced.
+The four Espoir Duna and Ike launch profiles enable the preview and
+operator review. Other profiles can opt into diagnostics. Use `0` to
+disable previews. At `REFINE_BPLANE`, the search prices the planned
+correction before discarding even a subminimum trim. A pristine encounter
+uses a temporary zero-delta-v node. The search restores the original node
+or removes its temporary node before making an offer.
+
+If the full vacuum route saves at least 25 m/s after the pricing margin,
+meets the mission limits and has a verified report, the probe can stop
+for a decision. Check each Pe and the approval deadline. Choose **one**
+command at the stopped prompt, then run `REBOOT.`
+
+- `RUNPATH("0:/cmd/assistmcc.ks","approve").` requests a fresh comparison
+  and handoff to ASSIST and ASSIST_COAST. It authorizes only the reviewed
+  vacuum route. A changed node, lost route or insufficient margin can block it.
+- `RUNPATH("0:/cmd/assistmcc.ks","decline").` returns to normal direct
+  refinement. Use this if the proposal has expired.
+
+No qualifying proposal means the normal correction path continues.
+Atmospheric trials still need their own explicit approval.
+
+On long interplanetary legs, the standard midpoint is followed by up to
+two more encounter checks, halfway and four-fifths through the remaining
+cruise. With a normal midpoint these are near 75% and 90% of the trip.
+They reuse the solar coast, vessel-specific KAC alarms and clock fallback.
+The SOI alarm stays separate. Corrections still need to meet the burn
+floor and budget. Checks within one Kerbin day of the next deadline are
+skipped. The dedicated Moho flyby return review keeps its own schedule.
 
 For an Ike flyby before Duna capture, the midpoint preview measures how
 small changes to the maneuver move the closest approach relative to Ike.

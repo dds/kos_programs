@@ -1,4 +1,4 @@
-// Opt-in diagnostic preview; never installs a candidate or executes a burn.
+// Always restore the direct node before offering an optional vacuum route.
 @LAZYGLOBAL OFF.
 GLOBAL ASSIST_HAS_MIDCOURSE_PREVIEW IS TRUE.
 
@@ -28,14 +28,126 @@ LOCAL FUNCTION _assistMidcourseHold {
     RETURN FALSE.
 }
 
+LOCAL FUNCTION _assistMccPolicy {
+    RETURN configLiteral(LIST(MISSION_ASSIST_ROUTE,MISSION_ASSIST_SETTINGS,
+        MISSION_ASSIST_SEQUENCE,assistPreviewMissionFallback())).
+}
+
+LOCAL FUNCTION _assistMccPrompt {
+    PARAMETER record.
+    PRINT "Vacuum assist for review. Burn " + ROUND(assistSearchMagnitude(record["choice"]),3)
+        + " m/s at UT " + ROUND(record["ut"],1).
+    FOR leg IN record["legs"] {
+        PRINT "  "+leg["BODY"]+" Pe "+ROUND(leg["PE"]/1000,2)+" km at UT "+ROUND(leg["PE_UT"],1).
+    }
+    PRINT "Correction + capture "+ROUND(record["total"],1)+" vs direct >= "
+        + ROUND(record["direct"],1)+" m/s. Approve before UT "+ROUND(record["expiry"],1)+".".
+    FOR action IN LIST("approve","decline") {
+        PRINT "RUNPATH("+CHAR(34)+"0:/cmd/assistmcc.ks"+CHAR(34)+","+CHAR(34)+action+CHAR(34)+").".
+    }
+    PRINT "Then REBOOT. Direct maneuver restored. Atmospheric entry excluded.".
+    yieldToPrompt().
+    RETURN FALSE.
+}
+
+LOCAL FUNCTION _assistMccResume {
+    PARAMETER saved.
+    PARAMETER targetBody.
+    IF saved["status"] = "review" { RETURN _assistMccPrompt(saved). }
+    IF (saved["status"] <> "approved" AND saved["status"] <> "declined")
+            OR stateGet("phase","") <> "REFINE_BPLANE" OR NOT assistSearchIdle()
+            OR saved["body"] <> SHIP:BODY:NAME OR stateGet("assist_flight",LEXICON()):LENGTH > 0 {
+        RETURN _assistMidcourseHold("wrong-context-or-interrupted-approval").
+    }
+    LOCAL nd IS 0.
+    IF HASNODE { SET nd TO NEXTNODE. }
+    LOCAL ctx IS assistSearchContext(nd,saved["ut"]).
+    SET ctx["UT"] TO saved["ut"].
+    SET ctx["EXPECTED"] TO saved["axes"].
+    IF saved["seeded"] {
+        IF HASNODE { RETURN _assistMidcourseHold("unexpected-node"). }
+    } ELSE IF NOT assistSearchOwns(ctx) OR ALLNODES:LENGTH <> 1 {
+        RETURN _assistMidcourseHold("original-node-changed").
+    }
+    LOCAL record IS saved:COPY.
+    IF saved["status"] = "declined" {
+        SET record["status"] TO "done".
+        stateSet("assist_mcc_preview",record).
+        RETURN TRUE.
+    }
+    IF ASSIST_MIDCOURSE_REVIEW <= 0 OR ASSIST_MIDCOURSE_PREVIEW <= 0
+            OR TIME:SECONDS >= saved["expiry"] OR _assistMccPolicy() <> saved["policy"]
+            OR NOT HOMECONNECTION:ISCONNECTED OR stateGet("duna_trial",LEXICON()):LENGTH > 0
+            OR NOT xferSeq:CONTAINS("ASSIST") OR NOT xferSeq:CONTAINS("ASSIST_COAST")
+            OR assistGoalMode(MISSION_ASSIST_ROUTE) <> "ORBIT" {
+        RETURN _assistMidcourseHold("approval-expired-or-policy-changed").
+    }
+    LOCAL settings IS assistContinuationSettings().
+    LOCAL bodies IS assistRouteBodies(MISSION_ASSIST_ROUTE).
+    IF settings:LENGTH = 0 OR bodies:LENGTH <> MISSION_ASSIST_ROUTE:LENGTH {
+        RETURN _assistMidcourseHold("invalid-continuation").
+    }
+    // An interrupted mutation is never an implicit permit on the next boot.
+    SET record["status"] TO "started".
+    stateSet("assist_mcc_preview",record).
+    IF saved["seeded"] {
+        SET nd TO NODE(saved["ut"],0,0,0).
+        ADD nd.
+        SET ctx["NODE"] TO nd.
+        WAIT 0.1.
+    }
+    IF NOT assistSearchOwns(ctx) OR ALLNODES:LENGTH <> 1 OR NOT assistSearchIdle() {
+        RETURN _assistMidcourseHold("ownership-lost").
+    }
+    LOCAL limits IS assistSearchLimits().
+    SET limits["STOP_UT"] TO saved["expiry"].
+    SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],MAX(ASSIST_RESERVE_DV,MAX(CAPTURE_RESERVE_DV,BPLANE_CAPTURE_MARGIN))).
+    SET limits["MIN_GAIN"] TO MAX(ASSIST_MIN_GAIN,limits["MIN_GAIN"]).
+    LOCAL budget IS assistSearchBudget(limits).
+    LOCAL direct IS assistPreviewDirect(nd,MISSION_ASSIST_ROUTE[bodies:LENGTH-1],budget,assistPreviewMissionFallback()).
+    LOCAL cap IS _bplaneTrimCap(targetBody,MIN(ASSIST_DV_CAP,REFINE_BPLANE_DV_CAP)).
+    LOCAL valid IS FALSE.
+    IF direct["OK"] AND assistSearchOwns(ctx) AND ALLNODES:LENGTH = 1 AND assistSearchIdle() {
+        SET ctx["DIRECT"] TO direct. SET ctx["LIMITS"] TO limits.
+        SET ctx["BASE_HAS_ROUTE"] TO TRUE. SET ctx["PRICE_GUARD_DV"] TO saved["guard"].
+        _assistSearchPut(ctx,saved["choice"]).
+        WAIT 0.1.
+        IF assistSearchOwns(ctx) AND ALLNODES:LENGTH = 1 AND assistSearchIdle() {
+            LOCAL proof IS assistEvaluate(nd,MISSION_ASSIST_ROUTE,bodies).
+            SET valid TO _assistSearchAdmissible(ctx,proof) AND nd:DELTAV:MAG > limits["MIN_BURN_DV"]
+                AND nd:DELTAV:MAG <= cap AND proof["COST"] <= saved["total"]+1
+                AND assistSearchTimeLeft(budget) AND assistSearchOwns(ctx) AND ALLNODES:LENGTH = 1 AND assistSearchIdle().
+        }
+    }
+    IF NOT valid {
+        IF _assistSearchRestore(ctx) AND saved["seeded"] { REMOVE nd. }
+        RETURN _assistMidcourseHold("fresh-price-route-or-budget-failed").
+    }
+    LOCAL flight IS assistNewFlight(settings).
+    SET flight["reserve"] TO limits["RESERVE_DV"].
+    SET flight["mccMax"] TO MIN(saved["total"]+1,direct["COST"]-limits["MIN_GAIN"]-saved["guard"]).
+    SET flight["mccCap"] TO cap.
+    SET flight["mccPolicy"] TO configLiteral(LIST(MISSION_ASSIST_ROUTE,settings)).
+    _bplaneReserveCorrection(nd,targetBody).
+    assistStorePlan(flight,nd).
+    stateSaveReloadState("MCC_ASSIST","ASSIST","ASSIST_PLAN").
+    stateRemove("assist_mcc_preview").
+    REBOOT.
+    RETURN FALSE.
+}
+
 GLOBAL FUNCTION previewMidcourseAssist {
     PARAMETER targetBody.
     PARAMETER nd.
     PARAMETER checkOnly IS FALSE.
     LOCAL previous IS stateGet("assist_mcc_preview",LEXICON()).
+    IF previous:HASKEY("status") AND previous["status"] <> "done" AND NOT _assistMidcourseBound(previous,targetBody) {
+        RETURN _assistMidcourseHold("pending-review-mismatch").
+    }
     IF _assistMidcourseBound(previous,targetBody) {
         IF previous["status"] = "started" { RETURN _assistMidcourseHold("interrupted-preview"). }
-        RETURN TRUE.
+        IF previous["status"] = "done" { RETURN TRUE. }
+        RETURN _assistMccResume(previous,targetBody).
     }
     IF checkOnly OR ASSIST_MIDCOURSE_PREVIEW <= 0 { RETURN TRUE. }
     IF stateGet("phase","") <> "REFINE_BPLANE" OR missionTypeDetect() <> "interplanetary"
@@ -73,8 +185,8 @@ GLOBAL FUNCTION previewMidcourseAssist {
     IF DEFINED DUNA_HAS_PASS_PREVIEW {
         SET limits["PASS_ROUTE"] TO dunaPassRoute(MISSION_ASSIST_ROUTE,targetBody).
     }
-    IF DEFINED ASSIST_RESERVE_DV { SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],ASSIST_RESERVE_DV). }
-    IF DEFINED CAPTURE_RESERVE_DV { SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],CAPTURE_RESERVE_DV). }
+    SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],ASSIST_RESERVE_DV).
+    SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],MAX(CAPTURE_RESERVE_DV,BPLANE_CAPTURE_MARGIN)).
     LOCAL nodeDv IS 0.
     IF NOT seeded { SET nodeDv TO nd:DELTAV:MAG. }
     LOCAL duration IS arrivalBurnSeconds(nodeDv+limits["CHANGE_DV"]).
@@ -140,7 +252,7 @@ GLOBAL FUNCTION previewMidcourseAssist {
     }
     diagnosticArchiveLine(reportState,"STATS assist-mcc elapsed gameSeconds=" + (TIME:SECONDS-startedGame)
         + " wallSeconds=" + (KUNIVERSE:REALTIME-startedWall) + " candidateInstalled=False").
-    diagnosticArchiveClose(reportState,"ASSIST MCC").
+    LOCAL verified IS diagnosticArchiveClose(reportState,"ASSIST MCC").
     // Report I/O can itself span a takeover; recheck ownership after it.
     IF NOT result["RESTORED"] OR NOT assistSearchOwns(owner) OR ALLNODES:LENGTH <> 1
             OR maneuverBurnInterrupted() OR NOT (SHIP:THRUST <= 0.001
@@ -158,6 +270,27 @@ GLOBAL FUNCTION previewMidcourseAssist {
     }
     IF seeded { IF HASNODE { RETURN _assistMidcourseHold("node-appeared-after-cleanup"). } }
     ELSE { IF NOT assistSearchOwns(owner) OR ALLNODES:LENGTH <> 1 { RETURN _assistMidcourseHold("node-changed-after-report"). } }
+    IF ASSIST_MIDCOURSE_REVIEW > 0 AND result["OK"] AND verified
+            AND assistGoalMode(MISSION_ASSIST_ROUTE) = "ORBIT"
+            AND stateGet("duna_trial",LEXICON()):LENGTH = 0 {
+        LOCAL cost IS assistSearchMagnitude(result["AXES"]).
+        IF cost > limits["MIN_BURN_DV"] AND cost <= _bplaneTrimCap(targetBody,MIN(REFINE_BPLANE_DV_CAP,ASSIST_DV_CAP))
+                AND result["COST"]+MAX(25,ASSIST_MIN_GAIN)+result["PRICE_GUARD_DV"] <= result["DIRECT_COST"]
+                AND TIME:SECONDS < limits["STOP_UT"] AND assistContinuationSettings():LENGTH > 0 {
+            SET record TO record:COPY.
+            SET record["status"] TO "review".
+            SET record["body"] TO SHIP:BODY:NAME.
+            SET record["policy"] TO _assistMccPolicy().
+            SET record["choice"] TO result["AXES"].
+            SET record["legs"] TO result["LEGS"].
+            SET record["total"] TO result["COST"].
+            SET record["direct"] TO result["DIRECT_COST"].
+            SET record["guard"] TO result["PRICE_GUARD_DV"].
+            SET record["expiry"] TO limits["STOP_UT"].
+            stateSet("assist_mcc_preview",record).
+            RETURN _assistMccPrompt(record).
+        }
+    }
     mLogSummary("STATS assist-mcc decision=continue-direct candidate=" + result["OK"]
         + " seeded=" + seeded + " report=" + reportState["PATH"]).
     RETURN TRUE.

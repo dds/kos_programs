@@ -105,6 +105,33 @@ GLOBAL FUNCTION phaseCoast2Half {
     LOCAL soiAlarmId IS ensureSoiAlarm(target, tArrival,
         "Auto-created by COAST_2HALF").
     LOCAL coastUntil IS MAX(TIME:SECONDS, tArrival - soiBuffer).
+    LOCAL wake IS midcourseCruiseWake(target,tArrival,coastUntil).
+    IF wake > 0 {
+        IF HASNODE OR maneuverBurnInterrupted() OR ABORT {
+            mLogError("Cruise refinement blocked by maneuver or Abort."). yieldToPrompt(). RETURN.
+        }
+        LOCAL schedule IS stateGet("midcourse_cruise",LEXICON()):COPY.
+        IF wake > TIME:SECONDS {
+            SET schedule["due"] TO wake.
+            stateSet("midcourse_cruise",schedule).
+            LOCAL checkAlarm IS kacEnsureAlarm("Arrival check: "+target:NAME,wake,
+                "Recheck the live encounter before SOI entry.").
+            mLogSummary("STATS midcourse cruise target="+target:NAME+" wakeUt="+wake+" arrivalUt="+tArrival).
+            LOCAL aim IS enterSolarCoast("Arrival check",TRUE,TRUE,wake).
+            waitUntilOrSOI(target,wake,10,checkAlarm,aim).
+            IF checkAlarm <> "" AND ADDONS:KAC:AVAILABLE { DELETEALARM(checkAlarm). }
+            SET WARP TO 0.
+            WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.
+        }
+        IF ABORT OR HASNODE OR maneuverBurnInterrupted() { yieldToPrompt(). RETURN. }
+        IF SHIP:BODY <> target AND TIME:SECONDS >= wake {
+            stateSet("phase","REFINE_BPLANE").
+            SET schedule TO schedule:COPY.
+            SET schedule["due"] TO 0.
+            stateSet("midcourse_cruise",schedule).
+            RETURN.
+        }
+    }
     mLog("Coasting toward " + target:NAME + " SOI boundary; buffer="
         + ROUND(soiBuffer, 0) + "s.").
     LOCAL solarRef IS enterSolarCoast("COAST_2HALF", FALSE, FALSE).

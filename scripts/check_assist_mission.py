@@ -268,7 +268,7 @@ def check_current_correction_admission():
     env,saved,events,_,_,_,_=fixture()
     env['phaseAssist']()
     assert saved['phase']=='ASSIST_COAST' and any(e[0]=='burn' for e in events) and not env['HASNODE']
-    for fault in ('no-gain','expired','late-soi','low-thrust','pilot','interrupted','identity','status'):
+    for fault in ('approved','approved-cost','approved-policy','approved-cap','no-gain','expired','late-soi','low-thrust','pilot','interrupted','identity','status'):
         env,saved,events,_,_,patches,move=fixture()
         def planner(_):
             nd=env['NODE'](1600,0,0,4);env['fixture_add'](nd);return Map(OK=True,NODE=nd)
@@ -281,6 +281,13 @@ def check_current_correction_admission():
         try:env['phaseAssist']()
         except Reboot:pass
         env['stateSet']=save
+        if fault.startswith('approved'):
+            env['KUNIVERSE'].ACTIVEVESSEL=env['SHIP']
+            env['configLiteral']=str
+            policy=str([env['MISSION_ASSIST_ROUTE'],env['assistContinuationSettings']()])
+            saved['assist_flight'].update(mccPolicy=policy,mccCap=1 if fault=='approved-cap' else 50,
+                                          mccMax=1 if fault=='approved-cost' else 2000)
+            if fault=='approved-policy':env['MISSION_ASSIST_ROUTE']=Items()
         if fault=='no-gain':
             evaluate=env['assistEvaluate']
             def current(nd,*args):
@@ -296,6 +303,9 @@ def check_current_correction_admission():
         if fault=='identity':saved['assist_flight']['mission']='other'
         if fault=='status':saved['assist_flight']['status']='broken'
         env['phaseAssist']()
+        if fault=='approved':
+            assert any(e[0]=='burn' for e in events) and saved['phase']=='ASSIST_COAST',events
+            continue
         assert not any(e[0]=='burn' for e in events),fault
         if fault=='no-gain':assert saved['phase']=='ASSIST_COAST' and not env['HASNODE'] and not env['phaseShouldYield']
         else:assert saved['phase']=='ASSIST' and env['HASNODE'] and env['phaseShouldYield'],fault

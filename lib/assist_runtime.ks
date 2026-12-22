@@ -51,6 +51,22 @@ GLOBAL FUNCTION assistFlightStore {
     RETURN flight.
 }
 
+GLOBAL FUNCTION assistNewFlight {
+    PARAMETER settings.
+    RETURN LEXICON("mission",stateGet("mission_id",""),
+        "launch",stateGetNum("launch_time",0),"vehicle",stateGet("vehicle",""),
+        "route",MISSION_ASSIST_ROUTE,"settings",settings,"reserve",ASSIST_RESERVE_DV,
+        "index",0,"lastBody","","lastPeUt",0,"alarm","","peAlarm","","status","coast").
+}
+
+GLOBAL FUNCTION assistStorePlan {
+    PARAMETER flight.
+    PARAMETER nd.
+    SET flight["node"] TO LEXICON("ut",nd:TIME,"body",SHIP:BODY:NAME,
+        "pro",nd:PROGRADE,"rad",nd:RADIALOUT,"normal",nd:NORMAL).
+    RETURN assistFlightStore(flight,"planned").
+}
+
 GLOBAL FUNCTION assistFlightNodeMatches {
     PARAMETER flight.
     IF NOT HASNODE OR NOT flight:HASKEY("node") { RETURN FALSE. }

@@ -23,7 +23,7 @@ def prepared(name):
         nested=function_body(SOURCE,'direct')
         source=source.replace('LOCAL FUNCTION direct {'+nested+'}','').replace('direct@','DIRECT')
     source=re.sub(r'\bDEFINED (\w+)',r'fixture_defined("\1")',source)
-    source=source.replace('ADD nd.','fixture_add(nd).').replace('REMOVE nd.','fixture_remove(nd).')
+    source=source.replace('REBOOT.', 'fixture_reboot().').replace('ADD nd.','fixture_add(nd).').replace('REMOVE nd.','fixture_remove(nd).')
     def instrument(nodes):
         rows=[]
         for text,yes,no in nodes:
@@ -48,12 +48,12 @@ def fixture(seeded=False):
     target=env['assistRouteBodies'](route)[-1]
     state['vehicle']='Espoir'
     rows=[];results=[];created=[];removed=[]
-    env.update(ASSIST_MIDCOURSE_PREVIEW=1,MISSION_ASSIST_ROUTE=route,
+    env.update(BPLANE_CAPTURE_MARGIN=0,ASSIST_MIDCOURSE_REVIEW=0,ASSIST_MIDCOURSE_PREVIEW=1,MISSION_ASSIST_ROUTE=route,
         ASSIST_RESERVE_DV=120,CAPTURE_RESERVE_DV=150,SOI_BUFFER_TIME=120,
         HOMECONNECTION=NS(ISCONNECTED=True),phaseShouldYield=False,
         missionTypeDetect=lambda:'interplanetary',arrivalCorrectionLead=lambda duration:max(300,duration/2+150),
         assistPreviewMissionFallback=lambda:fallback,configLiteral=str,
-        stateSet=lambda key,val:state.update({key:val}),
+        stateSet=lambda key,val:state.update({key:val}),stateRemove=lambda key:state.pop(key,None),
         diagnosticArchiveOpen=lambda _:Map(READY=True,COMPLETE=True,PATH='0:/preview.log'),
         diagnosticArchiveLine=lambda report,row:rows.append(row),
         diagnosticArchiveClose=lambda *_:True,fixture_row=rows.append,
@@ -206,6 +206,64 @@ def check_phase_order_and_loading():
     print('PASS: actual REFINE hooks run before fresh admission/reserve/burn, cover pristine/minimum skips and block interrupted entry; heavy helpers load only for opted-in interplanetary refinement, with no new alarms or propulsion path')
 
 
+def check_circular_fallback():
+    env,nd,target,state,world,rows,results,created,removed=fixture()
+    fallback=env['assistPreviewMissionFallback']().COPY
+    fallback['AP']=299000
+    limits=env['assistSearchLimits']()
+    limits['STOP_UT']=4100
+    budget=env['assistSearchBudget'](limits)
+    direct=env['assistPreviewDirect'](nd,fallback,budget,fallback)
+    assert direct['OK'] and direct['BOUND']=='LOWER' and fallback['AP']==299000
+    fallback['MAX_PE']=299999
+    assert not env['assistPreviewDirect'](nd,fallback,budget,fallback)['OK']
+
+
+def check_review():
+    command=executable(function_body((ROOT/'cmd/assistmcc.ks').read_text(),'_cmdAssistmcc'))
+    for fault in ('decline','approve','edit','late','cost','seed','expired-command','changed-route'):
+        seeded=fault=='seed'
+        env,nd,target,state,world,rows,results,created,removed=fixture(seeded)
+        nd.PROGRADE=.05
+        env.update(ASSIST_MIDCOURSE_REVIEW=1,ASSIST_DV_CAP=50,ASSIST_MIN_GAIN=25,REFINE_BPLANE_DV_CAP=50,
+                   MISSION_ASSIST_SETTINGS=Map(),MISSION_ASSIST_SEQUENCE=Items(['CAPTURE']),
+                   xferSeq=Items(['ASSIST','ASSIST_COAST','REFINE_BPLANE']),
+                   _bplaneTrimCap=lambda _,cap:cap,BPLANE_CAPTURE_MARGIN=100,
+                   assistContinuationSettings=lambda:Map(CAPTURE_PE=300000),CHAR=chr,ROUND=round,
+                   _bplaneReserveCorrection=lambda *args:rows.append('reserved'),
+                   stateSaveReloadState=lambda why,phase,band:state.update(phase=phase),
+                   RUNPATH=lambda *_:None,bootPreamble=lambda:None,
+                   fixture_reboot=lambda:rows.append('reboot'))
+        for name in ('_assistMccPrompt','_assistMccPolicy','_assistMccResume'):
+            env[name]=lambda *args,name=name:call(name,env,*args)
+        assert not env['previewMidcourseAssist'](target,0 if seeded else nd),results
+        assert state['assist_mcc_preview']['status']=='review'
+        assert nd.PROGRADE==.05 and nd.RADIALOUT==0 and env['phaseShouldYield']
+        assert not env['previewMidcourseAssist'](target,0,True) and len(results)==1
+        env['phaseShouldYield']=False
+        env['enabled']='decline' if fault=='decline' else 'approve'
+        if fault=='expired-command':env['TIME'].SECONDS=4999
+        try:ks.run(command,dict(env))
+        except ks.Returned:pass
+        if fault=='expired-command':
+            assert state['assist_mcc_preview']['status']=='review'
+            continue
+        assert state['assist_mcc_preview']['status']==env['enabled']+'d'
+        if fault=='late':env['TIME'].SECONDS=4999
+        if fault=='edit':nd.NORMAL=7
+        if fault=='cost':env['_bplaneTrimCap']=lambda *_:1
+        if fault=='changed-route':env['MISSION_ASSIST_SETTINGS']['CAPTURE_PE']=1
+        assert env['previewMidcourseAssist'](target,0,True)==(fault=='decline')
+        if fault in ('approve','seed'):
+            assert state['phase']=='ASSIST' and state['assist_flight']['status']=='planned'
+            assert env['assistFlightNodeMatches'](state['assist_flight'])
+            assert 'reserved' in rows and rows[-1]=='reboot'
+        else:
+            assert 'reserved' not in rows and 'assist_flight' not in state
+            assert nd.NORMAL==(7 if fault=='edit' else 0) and nd.RADIALOUT==0
+    print('PASS: vacuum approval is bound to the restored node and fresh cost, including a 0.05 m/s direct trim, seeded search, refusal, expiry and changed policy')
+
+
 def check_operator_flag():
     command=(ROOT/'cmd/assistmcc.ks').read_text()
     code=function_body(command,'_cmdAssistmcc')
@@ -228,3 +286,5 @@ if __name__=='__main__':
     check_skips_and_takeover()
     check_phase_order_and_loading()
     check_operator_flag()
+    check_circular_fallback()
+    check_review()

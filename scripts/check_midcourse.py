@@ -36,7 +36,7 @@ def environment():
     native=NS(HASNEXTPATCH=True,NEXTPATCHETA=10000,
               NEXTPATCH=NS(BODY=moon,HASNEXTPATCH=False))
     hit=dict(entryUt=11000,patch=NS(PERIAPSIS=15000,HASNEXTPATCH=False))
-    env=dict(TIME=NS(SECONDS=1000), ABORT=False,
+    env=dict(TIME=NS(SECONDS=1000), MISSION_TYPE="kerbin_moon", FLYBY_RETURN_SEARCH=0, ABORT=False,
              SHIP=NS(BODY=NS(NAME='Kerbin',ATM=NS(EXISTS=True,HEIGHT=70000),
                              RADIUS=600000,MU=3.5316e12),
                      PERIAPSIS=78300,ALTITUDE=0,ORBIT=native,STATUS='ESCAPING'),
@@ -76,7 +76,7 @@ def environment():
         return name
     env['kacEnsureAlarm']=alarm
     env['DELETEALARM']=lambda key:alarms.pop(key,None)
-    for name in ('midcourseRefineUt','midcourseClearReviewAlarm','_transferArrivalUt',
+    for name in ('midcourseCruiseWake','midcourseRefineUt','midcourseClearReviewAlarm','_transferArrivalUt',
                  '_bplaneScheduleHoldReview','enterSolarCoast','_coastWaitBodyLimit','_coastHealthPoll','coastHealthCheck',
                  '_bplaneHasMidcourseRefinement','_bplaneParentClearUntil','_bplaneCoastEncounter','_bplaneRetryEncounter','_bplaneQueueMidcourseRetry',
                  '_bplaneHandoffMidcourseRetry','_bplaneHoldCorrection','bplaneClearRetryWait','_bplaneRetryWaitPending','_bplaneWaitBeforeSolverRetry'):
@@ -408,6 +408,63 @@ def check_reported_low_periapsis_retry():
     assert 'required-arrival-corridor' in function_body(SOURCE,'bplaneCorrectionAllowed')
     assert hit['patch'].PERIAPSIS==8440 and not any(row[0]=='yield' for row in events)
     print('PASS: reported 8.44 km Mun Pe with safe 78.3 km Kerbin orbit retains the scheduled pre-SOI retry; final arrival/plane admission is unchanged')
+
+
+def check_cruise_slots():
+    for retry in (False,True):
+        for kac in (False,True):
+            env,saved,events,alarms,planet,hit=retry_environment()
+            env.update(MISSION_TYPE='interplanetary',BPLANE_DV_CAP=150,REFINE_BPLANE_DV_CAP=50)
+            env['ADDONS'].KAC.AVAILABLE=kac
+            planet.NAME='Duna';planet.HASBODY=True;planet.BODY=env['SHIP'].BODY
+            planet.BODY.HASBODY=False
+            saved.update(phase='REFINE_BPLANE' if retry else 'COAST_2HALF',launch_time=900)
+            hit['entryUt']=401000
+            env['SHIP'].ORBIT.NEXTPATCHETA=400000
+            wakes=[]
+            def solar(label,orient,health,deadline):
+                assert orient and health and bool(alarms)==kac
+                wakes.append(deadline)
+                return 1
+            env['enterSolarCoast']=solar
+            env['waitUntilOrSOI']=lambda target,wake,*args:env['fixture_wait'](wake-env['TIME'].SECONDS)
+            for wake in (201000,321000):
+                if retry:
+                    assert env['_bplaneWaitBeforeSolverRetry'](planet)
+                    assert saved['bplane_retry_wait']['checkpoint']=='cruise'
+                else:
+                    saved['phase']='COAST_2HALF'
+                    ks.call('phaseCoast2Half',env)
+                    assert saved['phase']=='REFINE_BPLANE'
+                assert wakes[-1]==wake and not alarms
+                hit['entryUt']+=1
+            assert env['midcourseCruiseWake'](planet,401002,400000)==0
+            if retry:
+                assert env['_bplaneWaitBeforeSolverRetry'](planet)
+                assert saved['bplane_retry_wait']['checkpoint']=='final'
+            else:
+                saved['phase']='COAST_2HALF'
+                saved['midcourse_cruise']['due']=321000
+                ks.call('phaseCoast2Half',env)
+                assert saved['phase']=='REFINE_BPLANE' and len(wakes)==2
+                saved['launch_time']+=1
+                assert env['midcourseCruiseWake'](planet,721000,720000)==521000
+                planet.BODY.HASBODY=True
+                assert env['midcourseCruiseWake'](planet,721000,720000)==0
+    print('PASS: anchored interplanetary cruise and retry slots, mission binding, late reboot, final wake, solar and KAC fallback')
+
+
+def check_tiny_preview_order():
+    for approved in (True,False):
+        env,saved,events,alarms,target,hit=retry_environment()
+        saved['phase']='REFINE_BPLANE'
+        nd=NS(DELTAV=NS(MAG=.05))
+        env.update(_bplanePlanFullCorrection=lambda *_:nd,_bplaneCorrectionAboveMinimum=lambda _:False,
+                   _bplaneMinimumArrivalOk=lambda *_:True,
+                   _bplanePreviewMidcourse=lambda target,node:events.append(('preview',node)) or approved)
+        assert ks.call('planBplaneCorrection',env,target,15000,90,-1,50,'',True)==0
+        assert events==[('preview',nd)]+([('remove',nd)] if approved else []),events
+    print('PASS: direct comparison sees the actual subminimum node before removal and a pending review preserves it')
 
 
 def check_later_live_solver_retries():
@@ -819,6 +876,8 @@ if __name__=='__main__':
     check_retry_is_mission_owned()
     check_overdue_retry_handoff()
     check_reported_low_periapsis_retry()
+    check_cruise_slots()
+    check_tiny_preview_order()
     check_later_live_solver_retries()
     check_retry_deadline_returns_prompt()
     check_prompt_admission_guards()

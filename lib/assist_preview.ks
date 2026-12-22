@@ -54,6 +54,17 @@ GLOBAL FUNCTION assistPreviewDirect {
         IF _assistPreviewBoundGoal(patch,terminal) { SET bound TO "EXACT". }
     } ELSE {
         LOCAL proof IS assistEvaluate(nd,route,bodies,0,"",SHIP:BODY:NAME).
+        // A direct capture above nominal Ap circularizes at the live Pe,
+        // as planCapture does. Never relax the assist's terminal contract.
+        IF NOT proof["OK"] AND stateGet("phase","") = "REFINE_BPLANE"
+                AND assistGoalMode(route) = "ORBIT" {
+            LOCAL trace IS assistTrace(nd,route,bodies,0,"",SHIP:BODY:NAME).
+            IF trace["OK"] AND trace["PATCH"]:PERIAPSIS > fallbackGoal["AP"] {
+                LOCAL circular IS fallbackGoal:COPY.
+                SET circular["AP"] TO trace["PATCH"]:PERIAPSIS.
+                SET proof TO assistEvaluate(nd,LIST(circular),bodies,0,"",SHIP:BODY:NAME).
+            }
+        }
         IF NOT proof["OK"] {
             // XING deliberately leaves final arrival targeting to BPLANE. The
             // mandatory departure cost is a LOWER bound; later corrections

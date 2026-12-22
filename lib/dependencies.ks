@@ -127,7 +127,7 @@ GLOBAL FUNCTION dependencyLibs {
         "assist_search_native", LIST("assist_search", "assist_route", "maneuver"),
         "assist_preview", LIST("assist_search_native"),
         "diagnostic_log", LIST(),
-        "assist_midcourse", LIST("assist_preview", "diagnostic_log"),
+        "assist_midcourse", LIST("assist_preview", "diagnostic_log", "assist_runtime"),
         "aerobrake_config", LIST(),
         "landing_atmo", LIST("landing_config", "utils", "orbit", "thrust_cutoff"),
         "descent", LIST("thrust_cutoff"),

@@ -303,43 +303,28 @@ not successful acquisition or absence of other opportunities. Keep the
 original powered transfer; later targeted nodes can provide a different
 search region and a more informative direct-cost baseline.
 
-## Opt-in midpoint diagnostic
+## Midpoint comparison and review
 
-`cmd/assistmcc.ks,1` saves ASSIST_MIDCOURSE_PREVIEW=1; default0/off. After
-reboot, conditional XFER_BPLANE roots include assist_midcourse and its shared
-search/baseline/archive dependencies. Normal profiles and other bands exclude
-them. This adds no new phase or boot program and does not change KAC waits.
+Espoir Duna and Ike exploration profiles enable `ASSIST_MIDCOURSE_PREVIEW`
+and `ASSIST_MIDCOURSE_REVIEW`. See the [operating instructions](../README.md)
+for approval and refusal. The first comparison includes a solved subminimum
+trim before removal. An in-corridor flight can use a zero-cost seed.
+The search restores the original vector, verifies its archived report and
+saves mission, launch, vehicle, target, epoch, policy and quoted costs.
 
-REFINE_BPLANE first checks for an interrupted preview, before it can remove
-or replace a node. A viable direct correction is previewed before fresh
-normal admission/reservation/execution; pristine and accepted-minimum paths
-use an owned zero-delta-v node and remove it without firing an engine. The
-same native owner/context checks are shared by the search and phase caller.
-Both paths archive original time/vector before mutation and save a bound
-started marker. A completed pass records done even when no candidate exists;
-an interrupted/changed node stays held until explicit arrival action replan
-discards it and clears the marker. Disabling the flag cannot bypass this.
+A review holds at the prompt. Approval requires the original node or
+an empty plan for a seed. On reboot the mission prices the direct route
+again, tests the reviewed axes against live native patches, charges the
+B-plane ledger and hands off to the existing ASSIST executor. The fresh
+total may rise by at most 1 m/s and must still save at least 25 m/s plus
+the pricing guard. The executor checks the owned node, continuation,
+route, timing and budget again before ignition. Interrupted mutations
+hold for inspection. Atmospheric samples cannot enter this path.
 
-Reports use assistmcc_<craft>_<UT>.log in the archive diagnostics directory.
-Candidate success is diagnostic only: restore, report, continue the original
-direct correction. No candidate installation, assist flight intent, extra
-science spending or alarms. Existing64-probe/1536-position/20game/30wall
-budgets and180s pre-ignition margin remain; zero-node epochs use the existing
-arrivalCorrectionLead. Planetary cruise only, no late arrival-retry scans.
-No link/unsupported goal/timing/engine evidence skips; compute exhaustion
-with verified restoration and idle context also keeps the direct plan.
-Controls, node, mission and active vessel are checked again after archive
-I/O and final marker persistence; unverified restoration fails closed.
-
-Source fixtures exercise actual synthetic native search/candidate reporting,
-seed cleanup, repeat/reboot binding, report/persistence takeover, disabled/
-offline/late/retry contexts, real REFINE branch order and conditional roots.
-The no-correction branch also refreshes the actual corridor after preview
-before advancing. All89 routine check files pass134.11s, every new case<0.77s,
-structural0 errors and unchanged legacy KSC_DEORBIT warning. Report:
-`/tmp/kos-assist-midcourse-final-20261030.json` and `.log`. Native midpoint
-compilation/latency/interruption and successful assist acquisition/adoption
-remain unverified.
+The normal direct route retains its approach and final retry windows.
+Long interplanetary legs can also remeasure twice between midpoint and
+approach. A saved preview prevents repeating the search on each wake.
+Native acquisition and approved execution await flight validation.
 
 Relevant native API references: [future-position prediction](https://ksp-kos.github.io/KOS/commands/prediction.html),
 [orbit patches](https://ksp-kos.github.io/KOS/structures/orbits/orbit.html), and

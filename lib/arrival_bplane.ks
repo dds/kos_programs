@@ -229,7 +229,7 @@ LOCAL FUNCTION _bplaneTrimSpent {
     RETURN spent.
 }
 
-LOCAL FUNCTION _bplaneTrimCap {
+GLOBAL FUNCTION _bplaneTrimCap {
     PARAMETER targetBody, phaseCap.
     PARAMETER reservedCredit IS 0.
     IF findArrivalPatch(0, targetBody) = 0 AND (BPLANE_ARRIVAL_MODE <> "FLYBY" OR BPLANE_PE_ONLY = 0) { RETURN phaseCap. }
@@ -495,6 +495,10 @@ LOCAL FUNCTION _bplaneWaitBeforeSolverRetry {
         IF timing["OK"] {
             SET latestUt TO timing["LATEST"]. SET wakeUt TO timing["WAKE"].
             SET checkpoint TO timing["CHECKPOINT"].
+            IF NOT finalOnly AND stateGet("phase","") = "REFINE_BPLANE" {
+                LOCAL cruise IS midcourseCruiseWake(targetBody,hit["entryUt"],wakeUt).
+                IF cruise > 0 { SET wakeUt TO cruise. SET checkpoint TO "cruise". }
+            }
             mLog("STATS bplane retry-timing checkpoint=" + checkpoint + " wakeUt=" + wakeUt
                 + " latestUt=" + latestUt + " peUt=" + timing["PE_UT"]
                 + " burnSeconds=" + timing["BURN_SECONDS"] + " solutionDv=" + solutionDv
@@ -505,6 +509,9 @@ LOCAL FUNCTION _bplaneWaitBeforeSolverRetry {
         // Resume the existing checkpoint, clipped to current native safety.
         LOCAL pending IS stateGet("bplane_retry_wait",LEXICON()).
         IF pending["waiting"] {
+            IF pending["wakeUt"] <= wakeUt AND pending:HASKEY("checkpoint") {
+                SET checkpoint TO pending["checkpoint"].
+            }
             SET wakeUt TO MIN(pending["wakeUt"],wakeUt).
             IF wakeUt <= TIME:SECONDS AND TIME:SECONDS <= latestUt {
                 bplaneClearRetryWait(TRUE).
@@ -513,7 +520,7 @@ LOCAL FUNCTION _bplaneWaitBeforeSolverRetry {
                     + " latestUt=" + latestUt + " solvingNow=True").
                 RETURN TRUE.
             }
-        } ELSE IF NOT finalOnly {
+        } ELSE IF NOT finalOnly AND (NOT pending:HASKEY("checkpoint") OR pending["checkpoint"] <> "cruise") {
             // Legacy records and final checkpoints remain single-use.
             SET wakeUt TO 0.
         }
@@ -918,7 +925,7 @@ LOCAL FUNCTION _bplaneOfferReview {
     yieldToPrompt().
 }
 
-LOCAL FUNCTION _bplaneReserveCorrection {
+GLOBAL FUNCTION _bplaneReserveCorrection {
     PARAMETER nd, targetBody.
     IF findArrivalPatch(0, targetBody) = 0 AND (BPLANE_ARRIVAL_MODE <> "FLYBY" OR BPLANE_PE_ONLY = 0) { RETURN. }
     // Reserve planned cost before ignition; a power cut / partial burn
@@ -1683,6 +1690,10 @@ GLOBAL FUNCTION planBplaneCorrection {
         IF phaseShouldYield OR ABORT OR nd = 0 { RETURN 0. }
         IF NOT _bplaneCorrectionAboveMinimum(nd) {
             LOCAL solutionDv IS nd:DELTAV:MAG.
+            // The tiny node may be the only priceable direct capture.
+            IF allowMidcourseRetry AND stateGet("phase","") = "REFINE_BPLANE" {
+                IF NOT _bplanePreviewMidcourse(targetBody,nd) { RETURN 0. }
+            }
             REMOVE nd.
             IF NOT allowMidcourseRetry { RETURN 0. }
             WAIT 0.02.

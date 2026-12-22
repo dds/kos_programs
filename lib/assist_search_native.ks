@@ -9,7 +9,7 @@ LOCAL FUNCTION _assistSearchAxes {
     RETURN LIST(nd:RADIALOUT,nd:NORMAL,nd:PROGRADE).
 }
 
-LOCAL FUNCTION _assistSearchPut {
+GLOBAL FUNCTION _assistSearchPut {
     PARAMETER ctx.
     PARAMETER axes.
     SET ctx["NODE"]:RADIALOUT TO axes[0].
@@ -59,7 +59,7 @@ GLOBAL FUNCTION assistSearchIdle {
 
 // Only restore our last untouched probe. Never overwrite a user's edits,
 // move a node in another frame, or change a node after thrust has begun.
-LOCAL FUNCTION _assistSearchRestore {
+GLOBAL FUNCTION _assistSearchRestore {
     PARAMETER ctx.
     IF NOT assistSearchOwns(ctx) OR maneuverBurnInterrupted()
             OR NOT (SHIP:THRUST <= 0.001 AND SHIP:CONTROL:MAINTHROTTLE <= 0
@@ -223,7 +223,7 @@ LOCAL FUNCTION _assistSearchGoalLoss {
     RETURN loss.
 }
 
-LOCAL FUNCTION _assistSearchAdmissible {
+GLOBAL FUNCTION _assistSearchAdmissible {
     PARAMETER ctx.
     PARAMETER evidence.
     IF NOT evidence["OK"] { RETURN FALSE. }

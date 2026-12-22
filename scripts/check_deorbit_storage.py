@@ -139,9 +139,16 @@ def check_return_cache():
     def loaded(band):
         return closure(env['bootLibBandRoots'](band)+env['missionTypeConditionalRoots'](band),deps)
 
-    cache = run(function_body(TYPE,'missionTypeCacheRoots'),
-                dict(env,bandKey='LAND_DEORBIT',currentPhase='LAND_DEORBIT'))
-    installed = loaded('LAND_DEORBIT') | closure(cache,deps)
+    def retained(band):
+        cache = run(function_body(TYPE,'missionTypeCacheRoots'),
+                    dict(env,bandKey=band,currentPhase=band))
+        return loaded(band) | closure(cache,deps)
+
+    footprints = {}
+    for current, successor in [('LAND_PREP','LANDING_REVIEW'),('LANDING_REVIEW','LAND_DEORBIT')]:
+        footprints[current] = retained(current)
+        assert footprints[current] == loaded(current) | loaded(successor)
+    installed = retained('LAND_DEORBIT')
     assert {'landing_brake','landing_coast','science_surface','return_setup','solar','recovery'} <= installed
     assert not installed & {'launch','launch_payload','flightplan','ui','prelaunch_plan'}
     env.update(MISSION_TYPE='surface_return', LAUNCH_PLANE_MODE='', CAPTURE_LAN=-1,
@@ -159,17 +166,20 @@ def check_return_cache():
     assert {'launch','launch_payload','launch_core','recovery'} <= loaded('LAUNCH')
     assert 'ascent' not in loaded('LAUNCH')
     print('PASS: Mun return caches vacuum ascent and PARK through landing, preserves plane planning and isolates MJ')
-    return installed | {'boot_lib', 'rocket_craft', 'resume'}
+    footprints['LAND_DEORBIT'] = installed
+    return {phase: libs | {'boot_lib', 'rocket_craft', 'resume'} for phase, libs in footprints.items()}
 
 
-def check_compiled_budget(installed, directory):
+def check_compiled_budget(footprints, directory):
     # C1.5 before the split, 327328 bytes of installed libraries and a
     # low-water reading of 40187 free. Hold the other disk use constant.
-    used = sum((directory / (lib+'.ksm')).stat().st_size for lib in installed)
-    free = 40187 + 327328 - used
-    if free < 60000:
-        raise AssertionError(f'LAND_DEORBIT estimated free {free} below 60000 ({used} library bytes)')
-    print(f'PASS: LAND_DEORBIT {used} library bytes, estimated {free} free at C1.5 baseline')
+    for phase, installed in footprints.items():
+        used = sum((directory / (lib+'.ksm')).stat().st_size for lib in installed)
+        free = 40187 + 327328 - used
+        goal = 60000 if phase == 'LAND_DEORBIT' else 150000
+        if free < goal:
+            raise AssertionError(f'{phase} estimated free {free} below {goal} ({used} library bytes)')
+        print(f'PASS: {phase} {used} library bytes, estimated {free} free at C1.5 baseline')
 
 
 def check_storage_warning():

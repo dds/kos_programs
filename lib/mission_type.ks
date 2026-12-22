@@ -25,7 +25,8 @@ GLOBAL MISSION_ASSIST_ROUTE IS LIST().
 GLOBAL MISSION_ASSIST_SEQUENCE IS LIST().
 GLOBAL MISSION_ASSIST_SETTINGS IS LEXICON().
 GLOBAL MISSION_ASSIST_SCIENCE IS 0.
-// Diagnostic-only acquisition at the normal interplanetary midpoint.
+// Preview at midpoint. A mission can offer an operator-reviewed vacuum route.
+GLOBAL ASSIST_MIDCOURSE_REVIEW IS 0.
 GLOBAL ASSIST_MIDCOURSE_PREVIEW IS 0.
 GLOBAL DUNA_PASS_PREVIEW IS LIST().
 GLOBAL FLYBY_RETURN_SEARCH IS 0.
@@ -84,7 +85,7 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
         IF FLYBY_RETURN_SEARCH > 0 { roots:ADD("flyby_aim"). }
         LOCAL preview IS stateGet("assist_mcc_preview",LEXICON()).
         LOCAL pending IS FALSE.
-        IF preview:HASKEY("status") { SET pending TO preview["status"] = "started". }
+        IF preview:HASKEY("status") { SET pending TO preview["status"] <> "done". }
         IF ASSIST_MIDCOURSE_PREVIEW > 0 OR pending { roots:ADD("assist_midcourse"). }
     }
     IF bandKey = "ASSIST_COAST" AND MISSION_ASSIST_SCIENCE > 0 { roots:ADD("science_entry"). }
@@ -163,6 +164,10 @@ GLOBAL FUNCTION missionTypeCacheRoots {
     LOCAL roots IS LIST().
     IF currentPhase <> "" {
         IF MISSION_CACHE_NEXT_BAND > 0 {
+            // A parked review can last indefinitely. Cache its immediate
+            // successor only. landsite stages the remaining files on selection.
+            LOCAL parked IS currentPhase = "LANDING_REVIEW"
+                AND SEQUENCE:CONTAINS("LAND_DEORBIT").
             LOCAL seen IS FALSE.
             LOCAL futureBands IS LIST().
             FOR phaseName IN SEQUENCE {
@@ -172,10 +177,20 @@ GLOBAL FUNCTION missionTypeCacheRoots {
                         missionAppendUnique(roots,bootLibBandRoots(nextBand)).
                         missionAppendUnique(roots,missionTypeConditionalRoots(nextBand)).
                         futureBands:ADD(nextBand).
+                        IF currentPhase = "LAND_PREP" AND nextBand = "LANDING_REVIEW"
+                                AND SEQUENCE:CONTAINS("LAND_DEORBIT") { SET parked TO TRUE. }
+                        IF parked { BREAK. }
                         IF futureBands:LENGTH >= 2 { BREAK. }
                     }
                 }
                 IF phaseName = currentPhase { SET seen TO TRUE. }
+            }
+            IF parked { RETURN roots. }
+            // Successful long cruises can loop backwards for another fix.
+            IF currentPhase = "COAST_2HALF" AND MISSION_TYPE = "interplanetary"
+                    AND FLYBY_RETURN_SEARCH <= 0 AND SEQUENCE:CONTAINS("REFINE_BPLANE") {
+                missionAppendUnique(roots,bootLibBandRoots("XFER_BPLANE")).
+                missionAppendUnique(roots,missionTypeConditionalRoots("XFER_BPLANE")).
             }
             FOR handoffPhase IN MISSION_CACHE_HANDOFF_PHASES {
                 LOCAL handoffBand IS bootLibBandForPhase(handoffPhase,handoffPhase).

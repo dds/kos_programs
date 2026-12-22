@@ -159,16 +159,18 @@ def check_next_distinct_band():
     src=(ROOT/'lib/mission_type.ks').read_text();deps,phases,bands=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     def band(phase,fallback=''):
         return next((key.upper() for key,ps in bands.items() if phase.lower() in ps),fallback)
-    for name,current in (('duna_lander','REFINE_BPLANE'),('ike_lander','COAST_1HALF'),('ike_lander','IKE_SETUP')):
+    for name,current in (('duna_lander','COAST_2HALF'),('duna_lander','REFINE_BPLANE'),('ike_lander','COAST_1HALF'),('ike_lander','IKE_SETUP')):
         cfg=profile(name)
-        env=dict(cfg,MISSION_CACHE_HANDOFF_PHASES=cfg.get("MISSION_CACHE_HANDOFF_PHASES",KList()),currentPhase=current,bandKey=band(current),LIST=lambda *xs:KList(xs),
+        env=dict(cfg,FLYBY_RETURN_SEARCH=cfg.get("FLYBY_RETURN_SEARCH",0),MISSION_CACHE_HANDOFF_PHASES=cfg.get("MISSION_CACHE_HANDOFF_PHASES",KList()),currentPhase=current,bandKey=band(current),LIST=lambda *xs:KList(xs),
                  bootLibBandForPhase=band,
                  bootLibBandRoots=lambda key:KList(root for phase in bands[key.lower()] for root in phases[phase]),
                  missionTypeConditionalRoots=lambda _:KList(),missionAppendUnique=lambda dest,rows:dest.extend(x for x in rows if x not in dest))
         # function has parameters, evaluated by the existing source harness.
         roots=run(function_body(src,'missionTypeCacheRoots'),env)
         expected='capture' if name=='duna_lander' else 'ike_setup'
-        if current != 'IKE_SETUP':
+        if current == 'COAST_2HALF':
+            assert 'arrival_bplane' in closure(roots,deps)
+        elif current != 'IKE_SETUP':
             assert expected in closure(roots,deps),(name,roots)
         if name=='ike_lander':
             retained=closure(roots,deps)

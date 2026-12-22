@@ -164,6 +164,16 @@ LOCAL FUNCTION _cmdLandsite {
     IF replacing AND next = "ATMO_DEORBIT" { stateRemove("atmo_deorbit_plan"). }
     stateSet("landing_site_context",context).
     stateSet("phase",next).
+    // Rebuild the complete offline cache as soon as the operator commits
+    // to a site. Use exactly the deorbit boot's disk-only sync guards.
+    IF next = "LAND_DEORBIT" AND MISSION_CACHE_NEXT_BAND > 0 {
+        LOCAL roots IS bootLibBandRoots(next).
+        missionAppendUnique(roots,missionTypeConditionalRoots(next)).
+        missionAppendUnique(roots,missionTypeCacheRoots(next,next)).
+        SET BOOT_CACHE_LIBS TO bootLibResolve(roots).
+        SET BOOT_CACHE_PENDING TO TRUE.
+        bootCacheNextBand().
+    }
     PRINT "Landing site saved: " + lat + "," + lng + "; next=" + next + ". No burn started.".
     PRINT "REBOOT. to plan the targeted deorbit; light/radio/fuel checks remain in force.".
 }

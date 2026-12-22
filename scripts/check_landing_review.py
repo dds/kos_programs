@@ -20,7 +20,7 @@ def fixture(air=True):
     if not air:ship.BODY.NAME='Ike';state['mission_id']='ike_lander_ops'
     state.update(vehicle='Espoir',phase='LANDING_REVIEW')
     overrides={};world=dict(waypoint=0,loaded=True)
-    env.update(opts=Map(),HASNODE=False,HOMECONNECTION=NS(ISCONNECTED=True),
+    env.update(MISSION_CACHE_NEXT_BAND=0,opts=Map(),HASNODE=False,HOMECONNECTION=NS(ISCONNECTED=True),
         SEQUENCE=Items(['LANDING_REVIEW','ATMO_DEORBIT' if air else 'LAND_DEORBIT','SCIENCE_ENTRY','DONE']),
         CHAR=chr,fixtureScalar=lambda:native(999),orbitSummary=lambda:events.append('orbit'),
         orientForSolar=lambda *args:events.append('solar'),
@@ -87,6 +87,20 @@ def check_hold_and_site_command():
     assert checked and checked[0]['OK'] and checked[0]['CHUTES']==4
     assert state['phase']=='LANDING_REVIEW' and events==['cutoff','orbit','solar','hold']
     print('PASS: parking review never advances or creates a node; explicit waypoint/numeric site preserves identity, and unsafe orbit/control/context/hardware/coordinates cannot write landing intent')
+
+
+def check_selection_prefetch():
+    env,ship,state,events,_,_=fixture(False)
+    env.update(MISSION_CACHE_NEXT_BAND=1,opts=native(dict(lat=12,lng=45)),
+               bootLibBandRoots=lambda name:Items([name]),
+               missionTypeConditionalRoots=lambda _:Items(['optional']),
+               missionTypeCacheRoots=lambda band,phase:Items(['landing','return_setup']),
+               missionAppendUnique=lambda dest,src:dest.extend(src),bootLibResolve=lambda roots:events.append(list(roots)) or roots,
+               BOOT_CACHE_PENDING=False,BOOT_CACHE_LIBS=Items(),
+               bootCacheNextBand=lambda:events.append(state['phase']))
+    entry.call(COMMAND,'_cmdLandsite',env)
+    assert events[-1]=='LAND_DEORBIT',events
+    assert events[0]==['LAND_DEORBIT','optional','landing','return_setup']
 
 
 def check_repeat_selection():
@@ -284,6 +298,7 @@ def check_old_deorbit_routes_to_review():
 
 if __name__=='__main__':
     check_hold_and_site_command()
+    check_selection_prefetch()
     check_repeat_selection()
     check_nearby_site()
     check_landing_reserve()

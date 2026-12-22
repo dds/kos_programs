@@ -31,10 +31,7 @@ GLOBAL FUNCTION phaseAssist {
         IF settings:LENGTH = 0 { assistFlightHold("invalid-terminal-continuation"). RETURN. }
         LOCAL evidence IS assistEvaluate(0,MISSION_ASSIST_ROUTE,bodies).
         IF NOT evidence["OK"] { _assistFallback(evidence["REASON"]). RETURN. }
-        SET flight TO LEXICON("mission",stateGet("mission_id",""),
-            "launch",stateGetNum("launch_time",0),"vehicle",stateGet("vehicle",""),
-            "route",MISSION_ASSIST_ROUTE,"settings",settings,"reserve",ASSIST_RESERVE_DV,
-            "index",0,"lastBody","","lastPeUt",0,"alarm","","peAlarm","","status","coast").
+        SET flight TO assistNewFlight(settings).
         IF NOT assistFlightAffordable(flight,evidence) { _assistFallback("native-route-budget-or-timing"). RETURN. }
         // Entry costs zero. Refinement cannot improve that cost; adopt only
         // the existing safe/free moon science pass without buying a detour.
@@ -43,9 +40,7 @@ GLOBAL FUNCTION phaseAssist {
             IF NOT assistFlightIdle() { assistFlightHold("planning-interrupted"). RETURN. }
             IF result["OK"] {
                 LOCAL nd IS result["NODE"].
-                SET flight["node"] TO LEXICON("ut",nd:TIME,"body",SHIP:BODY:NAME,
-                    "pro",nd:PROGRADE,"rad",nd:RADIALOUT,"normal",nd:NORMAL).
-                SET flight TO assistFlightStore(flight,"planned").
+                SET flight TO assistStorePlan(flight,nd).
             } ELSE {
                 IF HASNODE { assistFlightHold("planning-node-changed"). RETURN. }
                 // No profitable correction is needed to preserve an already
@@ -66,7 +61,20 @@ GLOBAL FUNCTION phaseAssist {
         IF NOT assistFlightNodeMatches(flight) { assistFlightHold("saved-node-mismatch"). RETURN. }
         LOCAL evidence IS assistEvaluate(NEXTNODE,flight["route"],bodies).
         IF NOT assistFlightAffordable(flight,evidence) { assistFlightHold("preburn-route-budget-or-timing"). RETURN. }
+        IF flight:HASKEY("mccMax") {
+            IF ALLNODES:LENGTH <> 1 OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT assistFlightIdle()
+                    OR NOT (NEXTNODE:DELTAV:MAG > 0.3 AND NEXTNODE:DELTAV:MAG <= flight["mccCap"]
+                        AND evidence["COST"] <= flight["mccMax"])
+                    OR ASSIST_MIDCOURSE_REVIEW <= 0 OR stateGet("duna_trial",LEXICON()):LENGTH > 0
+                    OR MISSION_ASSIST_ROUTE:LENGTH <> flight["route"]:LENGTH
+                    OR configLiteral(LIST(MISSION_ASSIST_ROUTE,assistContinuationSettings())) <> flight["mccPolicy"] {
+                assistFlightHold("approved-correction-changed"). RETURN.
+            }
+        }
         LOCAL baseline IS assistEvaluate(0,flight["route"],bodies).
+        IF NOT assistFlightIdle() OR NOT assistFlightNodeMatches(flight) {
+            assistFlightHold("correction-changed-during-validation"). RETURN.
+        }
         IF baseline["OK"] AND evidence["COST"]+ASSIST_MIN_GAIN > baseline["COST"] {
             // A stale preview must not spend fuel on an improvement that
             // disappeared while rebooted. The existing native route remains.

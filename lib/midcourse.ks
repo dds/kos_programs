@@ -42,3 +42,37 @@ GLOBAL FUNCTION midcourseClearReviewAlarm {
     IF alarmId <> "" AND ADDONS:KAC:AVAILABLE { DELETEALARM(alarmId). }
     stateRemove("arrival_review_alarm").
 }
+
+// Anchor both later checks once per heliocentric leg. Updated patches can
+// shorten the available window but cannot slide or recreate a passed slot.
+GLOBAL FUNCTION midcourseCruiseWake {
+    PARAMETER targetBody.
+    PARAMETER arrivalUt.
+    PARAMETER deadline.
+    IF MISSION_TYPE <> "interplanetary" OR FLYBY_RETURN_SEARCH > 0 { RETURN 0. }
+    IF NOT targetBody:HASBODY OR SHIP:BODY <> targetBody:BODY OR SHIP:BODY:HASBODY
+            OR NOT xferSeq:CONTAINS("REFINE_BPLANE") OR NOT (arrivalUt > TIME:SECONDS
+                AND arrivalUt < 1e30 AND deadline > TIME:SECONDS) { RETURN 0. }
+    LOCAL mission IS stateGet("mission_id","").
+    LOCAL launch IS stateGetNum("launch_time",0).
+    LOCAL plan IS stateGet("midcourse_cruise",LEXICON()).
+    IF plan:LENGTH = 0 OR plan["mission"] <> mission OR plan["launch"] <> launch
+            OR plan["target"] <> targetBody:NAME {
+        LOCAL anchor IS stateGetNum("midcourse_refine_ut",0).
+        IF anchor <= 0 OR anchor > TIME:SECONDS { SET anchor TO TIME:SECONDS. }
+        SET plan TO LEXICON("mission",mission,"launch",launch,"target",targetBody:NAME,
+            "first",anchor+0.5*(arrivalUt-anchor),"second",anchor+0.8*(arrivalUt-anchor)).
+        stateSet("midcourse_cruise",plan).
+    }
+    // Resume the same coast after power loss. If the alarm already fired,
+    // take a single live measurement instead of skipping to the next slot.
+    IF stateGet("phase","") = "COAST_2HALF" AND plan:HASKEY("due")
+            AND plan["due"] > 0 AND plan["due"] <= TIME:SECONDS AND TIME:SECONDS+21600 < deadline {
+        RETURN TIME:SECONDS.
+    }
+    FOR key IN LIST("first","second") {
+        LOCAL wake IS plan[key].
+        IF wake > TIME:SECONDS AND wake+21600 < MIN(deadline,arrivalUt) { RETURN wake. }
+    }
+    RETURN 0.
+}

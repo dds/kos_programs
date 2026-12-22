@@ -1,5 +1,8 @@
 // Native ordered flyby/arrival validation shared by previews and flight coasts.
 @LAZYGLOBAL OFF.
+GLOBAL ASSIST_MIN_GAIN IS 25.
+GLOBAL ASSIST_DV_CAP IS 50.
+GLOBAL ASSIST_RESERVE_DV IS 100.
 
 LOCAL FUNCTION _assistBody {
     PARAMETER name.

@@ -1,11 +1,15 @@
 # Flight software worklist
 
-Reviewed 2026-12-21. Keep open work and the latest comparison flight here.
+Reviewed 2026-12-22. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
 
 ## Next flight opportunities
+
+- [ ] **C1.8 storage** — Compare linked boots against 67,155 bytes free in
+  LAND_PREP and 59,900 in LANDING_REVIEW. Verify the full cache after
+  landsite and inspect LAND_DEORBIT for skipped copies and remaining space.
 
 - [ ] **Operational parking trim** — C1.3 recovered XING, captured and
   reached LANDING_REVIEW with 2,886.5 m/s. At UT 6537913.7 the 0.887 m/s
@@ -45,9 +49,10 @@ original investigations, completed changes and superseded plans. Use the
    correction costs with direct return before adding operator approval,
    alarms and post-flyby verification. Keep unpowered turn checks in place.
 2. **Ike → Duna capture.** Check measured miss and guided midpoint trials
-   in KSP. Require safe Ike clearance and a cheaper Duna polar capture
-   before adding operator approval and ASSIST_COAST handoff. Compare the post-drag Ike
-   transfer cost with a vacuum flyby. Leave departure dates unchanged.
+   in KSP. Test a declined offer first. Then verify fresh pricing, approved
+   handoff to ASSIST_COAST and actual capture cost on a qualifying flight.
+   Check the later cruise alarms near 75% and 90% and the separate SOI alarm.
+   Compare the post-drag Ike transfer cost with a vacuum flyby.
 3. **Ascent and return.** Compare direct departure with parking insertion
    using measured stage thrust, burn timing and fuel. Preserve return and
    entry reserves. Check manual-warp midpoint health during waitForSOI.
