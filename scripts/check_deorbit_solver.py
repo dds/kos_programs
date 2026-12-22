@@ -288,24 +288,25 @@ def check_geometry_before_light():
     start = planner.index('IF NOT solved["VALID"]')
     stop = planner.index('\n            } ELSE {\n                mLogDetail("No deorbit node found',start)
     nodes = ks.parse(planner[start:stop])
-    for kind in ('no-impact','cross-track','fuel','accepted','bad-light'):
+    for kind in ('no-impact','cross-track','fuel','accepted','bad-light','preview-bad-light'):
         env,_,_ = environment(lambda *args: None)
         candidate = impact(1234,15,0,0,100)
         if kind == 'no-impact': candidate['VALID'] = False
         if kind == 'cross-track': candidate['CROSS'] = 2000
         if kind == 'fuel': candidate['DV'] = 2000
+        if kind == 'preview-bad-light': candidate['DOWNFIELD'] = 54364
         light_calls = []
         env.update(solved=candidate,geometry=dict(UT=1111),targetLat=19,targetLng=129,
                    minDownfield=10000,maxDownfield=20000,orbitScan=0,scanOrbits=4,
                    candidateAngle=50,bestAccepted=Lex(VALID=False),bestAcceptedCross=1e9,
-                   newClosest=True,closestLight='not-checked',
+                   newClosest=True,closestLight='not-checked',widePreview=kind=='preview-bad-light',
                    geometryAcceptedCount=0,policyRejectedCount=0,
                    preferredCrossTrack=250,acceptedSolution=False,
-                   _targetDeorbitLightAccepted=lambda solved,ut,*args: light_calls.append(ut) or kind != 'bad-light')
+                   _targetDeorbitLightAccepted=lambda solved,ut,*args: light_calls.append(ut) or not kind.endswith('bad-light'))
         ks.run(nodes,env)
-        assert light_calls == ([1234] if kind in ('accepted','bad-light') else [])
+        assert light_calls == ([1234] if kind in ('accepted','bad-light','preview-bad-light') else [])
         assert env['acceptedSolution'] is (kind == 'accepted')
-        assert env['closestLight'] == ('accepted' if kind=='accepted' else 'rejected' if kind=='bad-light' else 'not-checked')
+        assert env['closestLight'] == ('accepted' if kind=='accepted' else 'rejected' if kind.endswith('bad-light') else 'not-checked')
     for craft in ('RO8','RO9'):
         for moon in ('mun','minmus'):
             profile = read_settings((ROOT/f'missions/{craft}/{moon}_economy_return.ks').read_text(),{})

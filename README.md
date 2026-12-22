@@ -523,9 +523,17 @@ inside the unchanged hard cross-track limit (typically500m), downfield, fuel
 and normal-burn limits proceeds directly to powered fitting. Inner geometric
 polishing follows the same rule. Radio checks still precede that handoff;
 fresh powered forecasts and final terrain checks still authorize the burn.
-`STATS deorbit seed` reports the hard/preferred cross-track values and remaining trials; search stops with`powered-seed`.
-The64-trial cap is unchanged. If no model check could run, the hold now says
-`powered-validation-budget-exhausted` rather than implying model nonconvergence.
+`STATS deorbit seed` reports the hard and preferred cross-track values and remaining trials.
+On a fixed-site powered descent, uneven terrain can make the predicted
+impact jump across the entire 10–20 km starting band. If the quarter-orbit
+turn already meets the preferred cross-track goal, the planner can use the
+longer overshoot to estimate braking travel. Look for `STATS deorbit wide-preview`.
+Moving the burn later reduces the time available to turn toward the waypoint,
+so the planner recalculates the sideways impulse within its existing cap.
+The preview cannot authorize a burn. The full powered model must validate
+the resulting maneuver, including the approach distance and fuel reserve.
+If the 64 trials run out before any model check, the hold reports
+`powered-validation-budget-exhausted`.
 
 If a coupled retrograde/normal step stalls while downfield is already inside
 its allowed band, the solver can reuse its measured normal response for a

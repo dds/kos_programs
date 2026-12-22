@@ -242,13 +242,13 @@ def check_c1_pass(lat, mirror, miss, elev, descending=False):
 
 
 def check_c112_wide_pass():
-    # Boot 013, first descending pass. Rotate the longitude origin into the
+    # Boots 013/014, first descending pass. Rotate the longitude origin into the
     # fixture frame and approximate the 14.9 x 15.1 km parking orbit as circular.
-    # The terrain split is synthetic. The flight log only saved the late miss.
+    # Terrain heights are synthetic. Boot 014 measured the early range jump.
     epoch=7283672.0707553374
     pass_ut=7372222.41071293-epoch
     lat,lng=2.734403,-52.493985
-    for mirror in (1,-1):
+    for mirror,far_height in ((1,None),(-1,None),(1,2540),(-1,0)):
         env,orbit,count,trials=fixture(inclination=90.45479,parking_radius=214994.57,
                                       mirror=mirror,initial_phase=math.radians(177.37016)
                                       -pass_ut*math.sqrt(6.5138398e10/214994.57**3))
@@ -258,8 +258,19 @@ def check_c112_wide_pass():
             point.TERRAINHEIGHT=4350
             return point
         orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
-        nodes=c1_stack(env,orbit,geo,982.1,2869.78)
-        env['TIME'].SECONDS=7283762-epoch
+        def contact(ut,retro,normal):
+            # Boot 014 jumped from 54.364 km long to 3.091 km short.
+            # Simulate first contact switching from flats to a near ridge.
+            if far_height is None:
+                height=2000 if normal*mirror>0 else 0
+            elif ut>pass_ut-450:
+                height=far_height
+            else:
+                height=2540 if retro<14.1 else 4640
+            return orbit(ut,retro,normal,elevation=height)
+        contact.postburn=orbit.postburn
+        nodes=c1_stack(env,contact,geo,982.1,2869.78)
+        env['TIME'].SECONDS=(7283762 if far_height is None else 7289284)-epoch
         first=env['_targetGroundAngleAt'](pass_ut)
         assert abs(math.radians(first['ANGLE'])*world.RADIUS-10988)<5
         late=orbit(7372032.757-epoch,85.37,-40*mirror,elevation=2000)
@@ -269,8 +280,8 @@ def check_c112_wide_pass():
         measure=env['_evalGeometricDeorbitNode']
         def terrain(ut,retro,la,lo,lead,aim,normal=0):
             row=measure(ut,retro,la,lo,lead,aim,normal)
-            if row['VALID'] and row['CROSS']>15000:
-                row.update(orbit(ut,retro,normal,elevation=2000))
+            if row['VALID']:
+                row.update(contact(ut,retro,normal))
                 row['ERR']=row['DOWNFIELD']-aim
             return row
         env.update(_targetDeorbitFixedPasses=lambda *a:PassList([first]),
@@ -283,7 +294,37 @@ def check_c112_wide_pass():
         assert result is None and env['poweredAccepted'] and not nodes
         assert env['leadPolicy']['CAPTURE_DIST']<=750 and env['solved']['CROSS']<=2000
         assert all(abs(t['NORMAL'])<=40 for t in trials) and count.value<=24
-    print('PASS: C1.12 first Mun pass keeps the correct turn across unequal terrain, fits range and validates powered descent under both normal conventions')
+        if far_height is not None:
+            assert abs(right['DOWNFIELD']-54364)<100 and right['CROSS']<30
+            assert any(t['DOWNFIELD']<0 for t in trials) and env['widePreview']
+            assert not any(10000<=t['DOWNFIELD']<=20000 for t in trials)
+            assert env['poweredPass']==2 and count.value==len(trials)+2<=12
+            assert env['solved']['NORMAL']*mirror<0 and env['solved']['UT']>right['UT']
+            assert env['leadPolicy']['VALID'] and env['leadPolicy']['REASON']=='powered-range'
+            assert not env['_targetDeorbitSolutionAccepted'](right,10000,20000)
+    print('PASS: C1.12 keeps both normal conventions and validates powered capture across a terrain jump that skips the entire 10-20 km seed band')
+
+
+def check_wide_preview_guards():
+    env,_,count,trials=fixture()
+    env.update(fleet.profile('mun_lander_return'))
+    env['SHIP'].ORBIT=NS(ECCENTRICITY=.0003)
+    env['_targetDeorbitCrossAuthority']=lambda _:2000
+    preview=env['_targetWidePreview']
+    seed=solver.impact(7371608.9,13.68,-29.51,54364-15000,20)
+    assert preview(seed,10000,20000)
+    for changes in (dict(CROSS=251),dict(DOWNFIELD=-3091),dict(DOWNFIELD=320000),
+                    dict(DOWNFIELD=float('nan')),dict(NORMAL=41),dict(DV=2000),
+                    dict(HAS_IMPACT=False),dict(VALID=False)):
+        assert not preview({**seed,**changes},10000,20000),changes
+    for key,value in (('LANDING_POWERED_LEAD',0),('LANDING_FLEXIBLE_SITE',1),
+                      ('TARGET_DEORBIT_RESERVE_DV',0),('DEORBIT_MIN_FPA',25)):
+        old=env[key]
+        env[key]=value
+        assert not preview(seed,10000,20000),key
+        env[key]=old
+    assert not trials and count.value==0
+    print('PASS: only a well-aligned, bounded powered overshoot can request a wide preview, with no burn or legacy change')
 
 
 def check_arch_late_seed():
@@ -350,7 +391,7 @@ def check_timing_refusals():
         base=solver.impact(1000,30,0,12379-15000,679)
         base['ERR']=-81731
         before=base.copy()
-        result=env['_targetDeorbitTimeShift'](base,33.48,30.29,120,94110)
+        result=env['_targetDeorbitTimeShift'](base,33.48,30.29,120,94110,False)
         assert result==base==before and 1<=count.value<=3,fault
     print('PASS: invalid timing proposals preserve the original seed under geometry, budget, light, lead and abort guards')
 
@@ -574,6 +615,7 @@ if __name__=='__main__':
     check_c1_timing()
     check_arch_pass()
     check_c112_wide_pass()
+    check_wide_preview_guards()
     check_arch_late_seed()
     check_timing_refusals()
     check_daylight_turn()

@@ -255,6 +255,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
     ).
     LOCAL foundGeometry IS FALSE.
     LOCAL acceptedSolution IS FALSE.
+    LOCAL widePreview IS FALSE.
     LOCAL bestAccepted IS LEXICON("VALID", FALSE).
     LOCAL bestAcceptedGeometry IS LEXICON("VALID", FALSE).
     LOCAL bestAcceptedCross IS 999999999.
@@ -332,6 +333,8 @@ GLOBAL FUNCTION targetedDeorbitAt {
                         minLead, minRetroDv, maxRetroDv, seedRetroDv,
                         desiredDownfield, minDownfield, maxDownfield).
                 }
+                SET widePreview TO wide AND solved["VALID"] AND ABS(solved["UT"]-candidateUT) < 0.01
+                    AND _targetWidePreview(solved,minDownfield,maxDownfield).
                 LOCAL newClosest IS FALSE.
                 LOCAL merit IS _targetDeorbitMerit(solved, minDownfield, maxDownfield).
                 IF merit < closestMerit {
@@ -345,7 +348,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
                 IF NOT solved["VALID"] {
                     mLogDetail("Window " + (orbitScan + 1)
                         + " geometry did not solve a valid deorbit.").
-                } ELSE IF _targetDeorbitSolutionAccepted(solved,
+                } ELSE IF widePreview OR _targetDeorbitSolutionAccepted(solved,
                         minDownfield, maxDownfield) {
                     SET geometryAcceptedCount TO geometryAcceptedCount+1.
                     // Correction may move the burn time. Geometry must pass
@@ -368,10 +371,11 @@ GLOBAL FUNCTION targetedDeorbitAt {
                             SET bestAcceptedCross TO crossTrack.
                         }
 
-                        IF _targetDeorbitRefineDone(solved,minDownfield,maxDownfield) {
+                        IF widePreview OR _targetDeorbitRefineDone(solved,minDownfield,maxDownfield) {
                             SET acceptedSolution TO TRUE.
                             IF LANDING_POWERED_LEAD > 0 {
                                 mLog("STATS deorbit seed crossM=" + ROUND(crossTrack,0)
+                                    + " downfieldM=" + ROUND(solved["DOWNFIELD"],0) + " widePreview=" + widePreview
                                     + " preferredCrossM=" + ROUND(preferredCrossTrack,0)
                                     + " hardCrossM=" + ROUND(_targetDeorbitCrossAuthority(solved),0)
                                     + " trialsLeft=" + (TARGET_DEORBIT_MAX_EVALUATIONS-_deorbitEvaluations)
@@ -545,7 +549,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
             IF poweredPass = 1 AND poweredReason = "insufficient-braking-lead"
                     AND NOT leadPolicy["VALID"] AND _targetWidePassEnabled()
                     AND _deorbitEvaluations+4 <= TARGET_DEORBIT_MAX_EVALUATIONS {
-                SET timed TO _targetDeorbitTimeShift(solved,targetLat,targetLng,minLead,desiredDownfield).
+                SET timed TO _targetDeorbitTimeShift(solved,targetLat,targetLng,minLead,desiredDownfield,widePreview).
             }
             IF timed["UT"] <> solved["UT"] {
                 SET solved TO timed.
@@ -1375,6 +1379,20 @@ GLOBAL FUNCTION deorbitTurnEstimate {
     RETURN LEXICON("VALID",TRUE,"TURN",turn,"RETRO",retro,"LATERAL",lateral,"DV",cost).
 }
 
+// A terrain ridge can make the first TR intersection jump across the
+// entire legacy range band. A well-aligned overshoot on the approaching
+// quadrant can still initialize the powered model. Never use for admission.
+LOCAL FUNCTION _targetWidePreview {
+    PARAMETER solved.
+    PARAMETER minDownfield.
+    PARAMETER maxDownfield.
+    RETURN _targetWidePassEnabled() AND solved["VALID"] AND solved["HAS_IMPACT"]
+        AND solved["DOWNFIELD"] > maxDownfield
+        AND TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM > 0
+        AND solved["CROSS"] <= 1000*TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM
+        AND _targetDeorbitSolutionAccepted(solved,minDownfield,SHIP:BODY:RADIUS*CONSTANT:PI/2).
+}
+
 // Near-circular airless parking orbit. Rotate the post-burn tangent toward
 // the future site while decreasing its magnitude to intersect the surface.
 // A normal impulse alone adds speed and can prevent an impact.
@@ -1429,6 +1447,13 @@ LOCAL FUNCTION _targetDeorbitWideSeed {
         LOCAL ranged IS _targetDeorbitRangeSeed(best,targetLat,targetLng,minLead,
             desiredDownfield,minDownfield,maxDownfield,minDv,maxDv).
         IF _targetDeorbitImproves(ranged,best,minDownfield,maxDownfield) { SET best TO ranged. }
+    }
+    IF NOT _targetDeorbitRefineDone(best,minDownfield,maxDownfield)
+            AND _targetWidePreview(seed,minDownfield,maxDownfield) {
+        mLog("STATS deorbit wide-preview normal=" + ROUND(seed["NORMAL"],2)
+            + " seedDownM=" + ROUND(seed["DOWNFIELD"]) + " rangedDownM=" + ROUND(best["DOWNFIELD"])
+            + " crossM=" + ROUND(seed["CROSS"]) + " trials=" + _deorbitEvaluations).
+        RETURN seed.
     }
     IF NOT _targetDeorbitRefineDone(best,minDownfield,maxDownfield) {
         SET best TO _refineDeorbitFootprint(best,targetLat,targetLng,minLead,
@@ -1670,6 +1695,7 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
     PARAMETER targetLng.
     PARAMETER minLead.
     PARAMETER aim.
+    PARAMETER fromQuarterTurn.
     LOCAL period IS SHIP:ORBIT:PERIOD.
     IF NOT (period > 0 AND period < 1e30 AND SHIP:BODY:RADIUS > 0) { RETURN base. }
     LOCAL speed IS 2*CONSTANT:PI*SHIP:BODY:RADIUS/period.
@@ -1678,6 +1704,15 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
     LOCAL epoch IS base["UT"]+shiftSec.
     LOCAL retro IS base["RETRO"].
     LOCAL normalDv IS base["NORMAL"].
+    // The wide seed had a quarter orbit of lateral leverage. Shifting it
+    // later shortens the arc to the waypoint. Preserve the measured sign
+    // and estimate the new turn there, not at the remote ballistic impact.
+    IF fromQuarterTurn {
+        LOCAL leverage IS COS(360*shiftSec/period).
+        IF leverage <= 0 { RETURN base. }
+        SET normalDv TO MAX(-TARGET_DEORBIT_NORMAL_DV_CAP,
+            MIN(TARGET_DEORBIT_NORMAL_DV_CAP,normalDv/leverage)).
+    }
     LOCAL trial IS _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv).
     IF ABORT OR NOT trial["VALID"] OR NOT trial["HAS_IMPACT"] { RETURN base. }
     // The moon has rotated under the new arc. Measure the native normal
@@ -1687,7 +1722,16 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
         IF normalDv > 0 { SET probeDv TO -1. }
         LOCAL probe IS _evalGeometricDeorbitNode(epoch,retro,targetLat,targetLng,minLead,aim,normalDv+probeDv).
         IF ABORT { RETURN base. }
-        LOCAL correction IS _targetNormalResponse(trial,probe,probeDv,0).
+        // On a long overshoot, centering the distant impact can pull the
+        // powered stop away from the waypoint. Keep the estimated turn as
+        // far as the cross-track limit allows, leaving a preferred-width
+        // margin for the measured response. Recheck both footprints below.
+        LOCAL crossAim IS 0.
+        IF fromQuarterTurn AND trial["CROSS"] > 0 {
+            LOCAL room IS MAX(0,_targetDeorbitCrossAuthority(trial)-1000*TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM).
+            SET crossAim TO trial["SIGNED_CROSS"]/trial["CROSS"]*room.
+        }
+        LOCAL correction IS _targetNormalResponse(trial,probe,probeDv,crossAim).
         IF NOT correction["VALID"] { RETURN base. }
         // A zero-cross solution can exceed the cap while the bounded turn
         // still fits the corridor. Measure it before rejecting the time shift.
