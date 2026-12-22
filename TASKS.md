@@ -129,8 +129,9 @@ original investigations, completed changes and superseded plans. Use the
   `STATS hop setup`, cutoff Ap, ascent clearance, any recovery climb,
   approach impulse and touchdown miss. Repeat with an intermediate ridge
   and a flat hop. C1.7 to Lenbal's Flat (18.224 km) can test the extended
-  range gate and 5 km ceiling. Compare predicted burn time and delta-v
-  with the actual Trajectories cutoff and remaining fuel at touchdown.
+  range gate and nearby terrain search. Check the offset, predicted burn
+  time, actual Trajectories cutoff and remaining fuel at touchdown. Test
+  the new 24 km Minmus limit on clear terrain before using it in hills.
 - [ ] Rehearse [rendezvous and docking](docs/RENDEZVOUS.md) in LKO before
   the Minmus surface departure test. Verify tagged ports, closure, abort,
   undocking and retreat with both cores awake.

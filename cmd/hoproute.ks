@@ -7,7 +7,7 @@ PARAMETER returnReserveDv IS 700.
 PARAMETER toleranceM IS 750.
 PARAMETER pitchDeg IS 45.
 PARAMETER maxBurnSeconds IS 90.
-PARAMETER maxApKm IS 5.
+PARAMETER maxApKm IS 6.5.
 PARAMETER hopTwr IS 2.5.
 
 LOCAL FUNCTION _cmdHoproute {
@@ -51,10 +51,7 @@ LOCAL FUNCTION _cmdHoproute {
         IF NOT hopRouteRangeOk(legRange) { RETURN. }
         IF firstLeg AND NOT hopRouteFuelOk(legRange) { RETURN. }
         SET firstLeg TO FALSE.
-        LOCAL grade IS landingTerrainGrade(site[0],site[1],20).
-        IF NOT (grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)) {
-            PRINT "Route site terrain is unknown or exceeds the normal slope limit. Nothing saved.". RETURN.
-        }
+        IF NOT hopSiteSlopeOk(site) { RETURN. }
         SET previousLat TO site[0]. SET previousLng TO site[1].
     }
     LOCAL restore IS hopRouteRestoreSettings().

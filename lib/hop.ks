@@ -37,11 +37,15 @@ GLOBAL FUNCTION hopCeilingM {
 }
 
 // Beyond the original quarter-radius range, require 5% headroom for the
-// nominal range/4 apex and keep the local model inside 1/3 radian.
+// nominal range/4 apex and keep the local model inside 0.4 radian.
+GLOBAL FUNCTION hopRangeLimitM {
+    LOCAL radiusM IS SHIP:BODY:RADIUS.
+    RETURN MAX(radiusM/4,MIN(0.4*radiusM,4*0.95*hopCeilingM())).
+}
+
 GLOBAL FUNCTION hopRouteRangeOk {
     PARAMETER distance.
-    LOCAL radiusM IS SHIP:BODY:RADIUS.
-    LOCAL limitM IS MAX(radiusM/4,MIN(radiusM/3,4*0.95*hopCeilingM())).
+    LOCAL limitM IS hopRangeLimitM().
     IF distance >= 0 AND distance <= limitM { RETURN TRUE. }
     mLogError("STATS hop held reason=range distanceM="+ROUND(distance,1)
         +" limitM="+ROUND(limitM,1)+" ceilingM="+hopCeilingM()).
@@ -105,18 +109,24 @@ LOCAL FUNCTION _hopSurfaceReady {
     RETURN TRUE.
 }
 
+GLOBAL FUNCTION hopSiteSlopeOk {
+    PARAMETER site.
+    LOCAL grade IS landingTerrainGrade(site[0],site[1],20).
+    IF grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE) { RETURN TRUE. }
+    IF grade >= 0 {
+        PRINT "Hop slope "+ROUND(ARCTAN2(grade,1),2)+" deg exceeds "+LANDING_TERRAIN_MAX_SLOPE+" deg.".
+    } ELSE { PRINT "Hop destination terrain unknown.". }
+    PRINT "With a waypoint selected, search nearby with RUNPATH("+CHAR(34)+"0:/cmd/hop.ks"+CHAR(34)+",1000).".
+    RETURN FALSE.
+}
+
 LOCAL FUNCTION _hopDestinationAllowed {
     PARAMETER site.
     IF ABS(site[0]) > 90 OR ABS(site[1]) > 180 { RETURN FALSE. }
     IF NOT vesselLandingPrepareRoles() { RETURN FALSE. }
     LOCAL distance IS geoDistance(SHIP:LATITUDE,SHIP:LONGITUDE,site[0],site[1]).
     IF NOT hopRouteRangeOk(distance) OR NOT hopRouteFuelOk(distance) { RETURN FALSE. }
-    LOCAL grade IS landingTerrainGrade(site[0],site[1],20).
-    IF NOT (grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)) {
-        PRINT "Hop destination terrain is unknown or exceeds the normal slope limit; staying landed.".
-        RETURN FALSE.
-    }
-    RETURN TRUE.
+    RETURN hopSiteSlopeOk(site).
 }
 
 LOCAL FUNCTION _hopScheduleSite {
@@ -204,10 +214,16 @@ GLOBAL FUNCTION hopContinue {
 }
 
 GLOBAL FUNCTION hopWaypoint {
+    PARAMETER site IS 0.
     IF NOT _hopSurfaceReady() { RETURN. }
-    LOCAL wp IS selectedWaypoint().
-    IF wp = 0 { PRINT "Select a navigation waypoint on this body first.". RETURN. }
-    LOCAL site IS LIST(wp:GEOPOSITION:LAT,wp:GEOPOSITION:LNG).
+    // A nearby site selected by the archive command is always reviewed
+    // before launch. Preserve immediate launch for the exact waypoint action.
+    LOCAL rebootNow IS site = 0.
+    IF rebootNow {
+        LOCAL wp IS selectedWaypoint().
+        IF wp = 0 { PRINT "Select a navigation waypoint on this body first.". RETURN. }
+        SET site TO LIST(wp:GEOPOSITION:LAT,wp:GEOPOSITION:LNG).
+    }
     IF NOT _hopDestinationAllowed(site) { RETURN. }
     // Only the outer list changes; existing coordinate pairs are read-only.
     LOCAL sites IS stateGet("hop_route_sites",LIST()):COPY.
@@ -215,7 +231,8 @@ GLOBAL FUNCTION hopWaypoint {
     IF nextIndex < sites:LENGTH { SET sites[nextIndex] TO site. }
     ELSE { sites:ADD(site). }
     stateSet("hop_route_sites",sites).
-    _hopScheduleSite(nextIndex,site).
+    _hopScheduleSite(nextIndex,site,rebootNow).
+    PRINT "Nearby hop saved. Review the coordinates, then REBOOT. to fly.".
 }
 
 GLOBAL FUNCTION hopReturn {

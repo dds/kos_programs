@@ -8,6 +8,7 @@ from check_espoir_fleet import native,Map,Items,profile
 
 REVIEW=(ROOT/'lib/landing_review.ks').read_text()
 COMMAND=(ROOT/'cmd/landsite.ks').read_text()
+NEARBY=(ROOT/'lib/landing_nearby.ks').read_text()
 COMMAND=COMMAND.replace('LOCAL lat IS 999.','LOCAL lat IS fixtureScalar().').replace('LOCAL lng IS 999.','LOCAL lng IS fixtureScalar().')
 BOOT=(ROOT/'lib/boot_lib.ks').read_text()
 
@@ -199,8 +200,8 @@ def check_nearby_site():
             if case=='safe':return .02
             if case in ('none','no-flat') or d<49:return .402358949290864
             return .01 if a>lat else .06
-        env.update(landingTerrainGrade=grade,
-                   _landsiteNearby=lambda *args:entry.call(COMMAND,'_landsiteNearby',env,*args))
+        env.update(landingTerrainGrade=grade,RUNONCEPATH=lambda path:None,
+                   landingNearby=lambda *args:entry.call(NEARBY,'landingNearby',env,*args))
         overrides.update(RETURN_PE=52500,TARGET_DEORBIT_RESERVE_DV=1250,
                          TARGET_LAT=env['TARGET_LAT'],TARGET_LNG=env['TARGET_LNG'],LANDING_RADIO_MODE='OFFLINE')
         before=state.copy();old=overrides.copy()

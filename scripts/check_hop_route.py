@@ -75,7 +75,8 @@ def fixture():
         def HASCHAR(self):return bool(keys)
         def GETCHAR(self):return keys.pop(0)
     env['TERMINAL']=NS(INPUT=Input())
-    for name in ('hopCeilingM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk','_hopSurfaceReady','_hopDestinationAllowed',
+    for name in ('hopCeilingM','hopRangeLimitM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk',
+                 'hopSiteSlopeOk','_hopSurfaceReady','_hopDestinationAllowed',
                  '_hopScheduleSite','hopContinue','hopWaypoint','hopReturn',
                  'hopReviewPhase','hopRouteRestoreSettings','hopSelectSite','hopFinishRoute'):
         env[name]=lambda *args,name=name:execute(name,env,*args)
@@ -239,7 +240,8 @@ def check_command_and_offline_band():
     for unsafe in ('STAGE.','LOCK THROTTLE','REBOOT.','missionOverrideClear','missionProfileBegin'):
         assert unsafe not in mask(cmd),unsafe
     assert 'SHIP:STATUS <> "LANDED"' in source and 'HASNODE' in source
-    assert 'landingTerrainGrade' in source and 'grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)' in source
+    assert 'hopSiteSlopeOk(site)' in source
+    assert 'grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)' in function_body(HOP,'hopSiteSlopeOk')
     assert 'hop_route_restore' in source and 'hop_route_sites' in source
     assert 'bootApplyMissionConfig' in source
     assert 'mission_id", "hop"' not in source
@@ -299,27 +301,35 @@ def check_route_command_execution():
 
 
 def check_selected_waypoint_command():
+    from check_espoir_fleet import native
+    nearby_source=(ROOT/'lib/landing_nearby.ks').read_text()
+    from check_entry_landing import call
     cmd=(ROOT/'cmd/hop.ks').read_text()
     assert not command_entrypoint_errors(cmd)
-    assert 'PARAMETER targetLat IS 999.' in cmd and 'PARAMETER targetLng IS 999.' in cmd
+    assert 'PARAMETER targetLat IS "waypoint".' in cmd and 'PARAMETER targetLng IS "".' in cmd
+    assert 'PARAMETER maxApKm IS 6.5.' in cmd and 'PARAMETER maxApKm IS 6.5.' in (ROOT/'cmd/hoproute.ks').read_text()
     command_nodes=without_prints(ks.parse(function_body(cmd,'_cmdHop')))
     route_nodes=without_prints(ks.parse(function_body((ROOT/'cmd/hoproute.ks').read_text(),'_cmdHoproute')))
     waypoint_nodes=without_prints(ks.parse(function_body((ROOT/'lib/utils.ks').read_text(),'selectedWaypoint')))
     def invoke(nodes,env):
-        try:ks.run(nodes,dict(env))
+        # Simulated KSP state changes during a ring scan must be visible
+        # to the command on return. Keep child scripts in their own scopes.
+        try:ks.run(nodes,env if nodes is command_nodes else dict(env))
         except ks.Returned as result:return result.value
     for fault in ('valid','numeric','active','missing','unselected','foreign','abort','node',
                   'airborne','moving','atmosphere','raw','pilot','physical','profile',
-                  'identity','fuel','terrain','active-wrong-phase'):
+                  'identity','fuel','terrain','active-wrong-phase','radius','radius-active','radius-flat',
+                  'radius-steep','radius-low-fuel','radius-moved','radius-warp','radius-node',
+                  'radius-switch','radius-abort','radius-invalid','radius-zero','radius-huge'):
         env,state,updates,events,keys=fixture()
-        active=fault in ('active','active-wrong-phase')
+        active=fault in ('active','active-wrong-phase','radius-active')
         state.update(vehicle='Espoir',mission_id='minmus_contract_lander_return',
                      phase='HOP_REVIEW' if active else 'SURFACE_REVIEW',hop_route_active=active)
         wp=waypoint(1.214,-45.200)
         waypoints=KList([wp]);runs=[]
         env['SHIP'].THRUST=0;env['SHIP'].CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
-        env.update(targetLat=999,targetLng=999,toleranceM=750,pitchDeg=45,
-                   maxBurnSeconds=90,maxApKm=5,hopTwr=2.5,bootPreamble=lambda:None,
+        env.update(targetLat='waypoint',targetLng='',toleranceM=750,pitchDeg=45,
+                   maxBurnSeconds=90,maxApKm=6.5,hopTwr=2.5,bootPreamble=lambda:None,
                    bootLibLoad=lambda *_:None,bootApplyMissionConfig=lambda *_:fault!='profile',
                    HOMECONNECTION=NS(ISCONNECTED=True),ALLWAYPOINTS=lambda:waypoints,
                    SEQUENCE=Items(['LAND_ASSIST','SURFACE_SCIENCE','SURFACE_REVIEW','SURFACE_RETURN_SETUP']),
@@ -335,6 +345,28 @@ def check_selected_waypoint_command():
                     'pitchDeg','maxBurnSeconds','maxApKm','hopTwr'),args))
                 invoke(route_nodes,child)
         env['RUNPATH']=runpath
+        if fault.startswith('radius'):
+            env.update(targetLat=native({'radius-invalid':'bad','radius-zero':0,'radius-huge':2001}.get(fault,1000)),
+                       HOP_MAX_AP_KM=5 if active else 6.5,WARP=0,KUNIVERSE=NS(ACTIVEVESSEL=env['SHIP']),
+                       RUNONCEPATH=runs.append,CONSTANT=NS(PI=math.pi),CEILING=math.ceil,
+                       COS=lambda a:math.cos(math.radians(a)),
+                       landingNearby=lambda *args:call(nearby_source,'landingNearby',env,*args))
+            # The steeper center is reachable. On the first ring the flattest
+            # northern sample is outside this leg's range, so select south.
+            limit=19000 if active else 24000
+            env['geoDistance']=lambda x,y,a,b:limit+5 if a>1.215 else limit-100
+            def terrain(a,b,step):
+                if fault=='radius-moved':wp.GEOPOSITION.LNG=30
+                if fault=='radius-warp':env['WARP']=1
+                if fault=='radius-node':env['HASNODE']=True
+                if fault=='radius-switch':env['KUNIVERSE'].ACTIVEVESSEL=NS()
+                if fault=='radius-abort':env['ABORT']=True
+                if fault=='radius-flat':return .01
+                if fault=='radius-steep':return .5
+                if a>1.215:return 0
+                return .01 if a<1.192 else .20
+            env['landingTerrainGrade']=terrain
+            if fault=='radius-low-fuel':env['STAGE'].DELTAV.VACUUM=1
         if fault=='numeric':env.update(targetLat=1.214,targetLng=-45.200);waypoints.clear()
         if fault=='missing':waypoints.clear()
         if fault=='unselected':wp.ISSELECTED=False
@@ -355,18 +387,26 @@ def check_selected_waypoint_command():
         rebooted=False
         try:invoke(command_nodes,env)
         except Reboot:rebooted=True
-        accepted=fault in ('valid','numeric','active')
+        accepted=fault in ('valid','numeric','active','radius','radius-active','radius-flat')
         assert bool(updates)==accepted,fault
         assert rebooted==(fault=='active'),fault
         assert state['mission_id']==('' if fault=='identity' else 'minmus_contract_lander_return')
         if accepted:
-            assert state['phase']=='HOP' and updates['HOP_TARGET_LAT']==1.214 and updates['HOP_TARGET_LNG']==-45.200
+            assert state['phase']=='HOP'
+            dest=[updates['HOP_TARGET_LAT'],updates['HOP_TARGET_LNG']]
+            if fault in ('radius','radius-active'):
+                assert abs(dest[0]-(1.214-math.degrees(25/60000)))<1e-7 and abs(dest[1]+45.2)<1e-7
+            else:assert dest==[1.214,-45.2]
             if active:
                 assert state['hop_route_restore']==restore and state['hop_route_pending']==1
-                assert state['hop_route_sites'][1]==[1.214,-45.200] and '0:/cmd/hoproute.ks' not in runs
+                assert state['hop_route_sites'][1]==dest and '0:/cmd/hoproute.ks' not in runs
             else:
                 assert state['hop_route_restore']['SEQUENCE']==env['SEQUENCE']
-                assert updates['HOP_RETURN_RESERVE_DV']==700 and state['hop_route_sites']==[[1.214,-45.200]]
+                assert updates['HOP_RETURN_RESERVE_DV']==700 and state['hop_route_sites']==[dest]
+                assert updates['HOP_MAX_AP_KM']==6.5
+        if fault in ('radius-zero','radius-huge','radius-invalid'):
+            assert not runs
+    print('PASS: nearby hop checks actual range, slope, waypoint and vessel, protects fuel and arms without launch even during an active review')
     print('PASS: selected same-body waypoint arms the real first-hop route without ignition, numeric calls still work, active reviews reuse the original return plan, and missing/foreign waypoints or unsafe contexts leave the route unchanged')
 
 
@@ -497,6 +537,11 @@ def check_extended_hop():
     assert arc['OK'] and 45<=arc['PITCH']<47 and 60<arc['SECONDS']<75,arc
     assert 0<arc['FLOOR']<4450<arc['CAP']<=5000 and 100<arc['DV']<115,arc
     assert env['hopRouteFuelOk'](leg,arc['DV'])
+    env['HOP_MAX_AP_KM']=6.5
+    assert env['hopRouteRangeOk'](24000) and not env['hopRouteRangeOk'](24001)
+    far=execute('_hopTerrainPlan',env,24000,env['hopCeilingM']())
+    assert far['OK'] and far['SECONDS']<90 and far['FLOOR']<5940<far['CAP']<=6500,far
+    assert env['hopRouteFuelOk'](24000,far['DV'])
     env['STAGE'].DELTAV.VACUUM=480
     assert env['hopRouteFuelOk'](leg) and not env['hopRouteFuelOk'](leg,arc['DV'])
     env['shipTwr']=lambda:2.6

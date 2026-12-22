@@ -82,6 +82,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/setphase.ks", "PHASE").` | Force a phase, keep the mission |
 | `RUNPATH("0:/cmd/hoproute.ks", LIST(LIST(lat1,lng1),LIST(lat2,lng2)),700).` | Save local airless rocket hops while landed; replace coordinates, review, then reboot. Stops after every landing and prints commands to continue or return. Last argument reserves return dV |
 | `RUNPATH("0:/cmd/hop.ks").` | Suborbital rocket hop to the selected same-body waypoint. First hop saves a route; reboot to launch. At an existing hop review, validates and launches the next selected waypoint through the shared review action |
+| `RUNPATH("0:/cmd/hop.ks",1000).` | Search up to 1,000 m around the selected waypoint for a flatter site. Review the result and reboot to launch |
 | `RUNPATH("0:/cmd/hopnext.ks",3).` | Select site 3 of a saved hop route without igniting; reboot when ready. Omit the number for a site menu; 0 selects the configured return |
 | `RUNPATH("0:/cmd/minmusrecover.ks").` | Select RO8 landing recovery; use argument `"waypoint"` for a visually chosen selected site without SCANsat coverage; then reboot |
 | `RUNPATH("0:/cmd/resetmission.ks").` | Clear the profile; next boot shows the picker |
@@ -159,10 +160,19 @@ loading, and a genuinely missing provider remains a hold.
 body. Run it while landed, idle and linked. Reboot to launch. `cmd/hop` is
 the one-site form. These rocket hops are separate from FDR1's RCS drone missions.
 
-On Minmus the default 5 km ceiling allows legs up to **19 km**. Beyond a
-quarter of the body radius (15 km on Minmus), the nominal peak of one
+For a steep waypoint, run `RUNPATH("0:/cmd/hop.ks",1000).` while landed
+at 1× with a link. Choose a positive radius up to 2,000 m. The search
+checks the pin first, then picks the flattest in-range sample on the
+nearest ring that meets the mission slope limit. It prints the selected
+coordinates, offset, slope and hop distance. Even at an existing hop
+review this form waits for `REBOOT.` to fly. A failed search leaves the
+route unchanged. Keep the waypoint selected until the command finishes.
+
+On Minmus the new manual route default of 6.5 km above launch allows
+legs up to **24 km**. Saved routes with a 5 km ceiling retain a 19 km
+limit. Beyond a quarter of the body radius (15 km on Minmus), the nominal peak of one
 quarter of the distance must fit within 95% of the ceiling. The maximum
-range is one third of the body radius. These longer legs also require
+range is 40% of the body radius. These longer legs also require
 a terrain and thrust calculation before ignition, even on flat ground.
 If a hop is refused, `reason=range` shows distance and limit in metres.
 `vessel-fuel` and `stage-fuel` show available/required vacuum delta-v in

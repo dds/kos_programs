@@ -72,7 +72,7 @@ LOCAL FUNCTION _hopTerrainPlan {
     IF NOT (ABS(rise) < SHIP:BODY:RADIUS AND HOP_TWR > 1) { RETURN rejected. }
     LOCAL extended IS distance > SHIP:BODY:RADIUS/4.
     LOCAL samples IS MAX(16,MIN(64,CEILING(distance/100))).
-    IF extended { SET samples TO MAX(samples,MIN(96,CEILING(distance/200))). }
+    IF extended { SET samples TO MAX(samples,MIN(120,CEILING(distance/200))). }
     LOCAL origin IS LATLNG(SHIP:LATITUDE,SHIP:LONGITUDE):ALTITUDEPOSITION(0).
     LOCAL span IS destination:ALTITUDEPOSITION(0)-origin.
     LOCAL samplesM IS LIST().
