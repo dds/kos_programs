@@ -16,7 +16,7 @@ CORE_FILE_LIMIT = 256 * 1024
 def validate(request):
     if not isinstance(request, dict) or set(request) - {'action', 'boot', 'count', 'craft', 'path'}:
         raise ValueError('Unknown diagnostic request fields')
-    if request.get('action') not in ('status', 'crash', 'logs', 'fetch', 'vessel'):
+    if request.get('action') not in ('status', 'crash', 'logs', 'fetch', 'vessel', 'entries'):
         raise ValueError('Unknown diagnostic action')
     if request.get('boot', 'previous') not in ('previous', 'current'):
         raise ValueError('Boot must be previous or current')
@@ -330,5 +330,20 @@ def collect(request, home=None, run=run_command):
                                      bytes=stat.st_size, mtime=stat.st_mtime))
                 except (OSError, ValueError):
                     continue
-            result['logs'] = sorted(logs, key=lambda item: item['mtime'], reverse=True)[:request.get('count', 12)]
+            recent = sorted(logs, key=lambda item: item['mtime'], reverse=True)
+            if action == 'entries':
+                # Pull only tagged footprint records from a bounded number
+                # of recent boot logs plus the current game's debug mirror.
+                boots = [item['path'] for item in recent if '/boot_' in item['path']]
+                sources = [read_tail(home / 'Kerbal Space Program/KSP.log', TEXT_LIMIT)]
+                for relative in boots[:50]:
+                    sources.append(read_tail(archive_log(root, relative), 64 * 1024))
+                pattern = re.compile(r'STATS (?:sample-entry (?:reference|interface|released|touchdown)|aerobrake-assist result) .*?\bflight=')
+                lines = [line for source in sources for line in source.get('text', '').splitlines()
+                         if len(line) <= 2048 and pattern.search(line)]
+                files['entries.log'] = dict(text='\n'.join(lines[-500:]), truncated=len(lines) > 500)
+                if not any('text' in source for source in sources):
+                    result['warnings'] = ['No readable boot logs or KSP.log.']
+            else:
+                result['logs'] = recent[:request.get('count', 12)]
     return result

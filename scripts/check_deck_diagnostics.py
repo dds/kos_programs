@@ -56,6 +56,16 @@ def check_archive_reads():
             raise AssertionError('symlink escaped archive')
         tail = remote.read_tail(log, 5)
         assert tail['text'] == 'last\n' and tail['truncated']
+        mirror = home / 'Kerbal Space Program/KSP.log'
+        mirror.parent.mkdir()
+        mirror.write_text('unrelated\n[LOG] ENTRY ship S7.1 STATS sample-entry reference flight=4 core=X\n')
+        log.write_text('I7.2 STATS aerobrake-assist result appliedDv=541 flight=4 core=X\n'
+                       'S9.0 STATS sample-entry touchdown flight=4 core=X\n')
+        (flight / 'boot_002_core.log').symlink_to(outside)
+        outside.write_text('STATS sample-entry reference flight=5 core=Z\n')
+        report = remote.collect(WRAPPER['arguments'](['entries']), home)
+        rows = report['files']['entries.log']['text'].splitlines()
+        assert len(rows) == 3 and all('flight=4 core=X' in line for line in rows)
         # sysfs/procfs report zero or page-sized stat lengths for tiny values.
         class Virtual:
             def stat(self):

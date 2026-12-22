@@ -44,6 +44,17 @@ GLOBAL AEROBRAKE_ENTRY_LEAD IS 900.
 
 LOCAL KSC_LAT IS -0.10.
 LOCAL KSC_LNG IS -74.25.
+
+// Surface-relative snapshot. The release row records this after separation
+// confirmation, separately from the altitude and airspeed at the command.
+GLOBAL FUNCTION capsuleTrackLog {
+    LOCAL vel IS SHIP:VELOCITY:SURFACE.
+    RETURN " flight="+stateGetNum("launch_time",0)+" core="+CORE:PART:UID
+        +" ut="+ROUND(TIME:SECONDS,2)+" lat="+ROUND(SHIP:LATITUDE,6)+" lng="+ROUND(SHIP:LONGITUDE,6)
+        +" alt="+ROUND(SHIP:ALTITUDE,1)+" north="+ROUND(VDOT(vel,HEADING(0,0):FOREVECTOR),2)
+        +" east="+ROUND(VDOT(vel,HEADING(90,0):FOREVECTOR),2)+" vs="+ROUND(SHIP:VERTICALSPEED,2)
+        +" mass="+ROUND(SHIP:MASS,5).
+}
 LOCAL CORRECTION_TOLERANCE IS 50000.   // 50km default
 LOCAL MAX_CORRECTION_DV IS 20.         // cap total correction burn
 LOCAL PE_CORRECTION_TOLERANCE IS 1000. // 1km final reentry Pe cleanup
@@ -303,9 +314,14 @@ GLOBAL FUNCTION phaseAerobrake {
             IF NOT inPass {
                 SET inPass TO TRUE.
                 SET passNum TO passNum + 1.
-                mLog("STATS aerobrake pass=" + passNum + " in"
-                    + " entryKm=" + ROUND(SHIP:ALTITUDE / 1000, 1)
-                    + " vel=" + ROUND(SHIP:VELOCITY:ORBIT:MAG, 0)).
+                IF stateGet("phase","") = "SAMPLE_ENTRY" AND SHIP:ALTITUDE > 60000 {
+                    mLogSummary("STATS sample-entry interface pass="+passNum
+                        +" vel="+ROUND(SHIP:VELOCITY:ORBIT:MAG,1)+capsuleTrackLog()).
+                } ELSE {
+                    mLog("STATS aerobrake pass=" + passNum + " in"
+                        + " entryKm=" + ROUND(SHIP:ALTITUDE / 1000, 1)
+                        + " vel=" + ROUND(SHIP:VELOCITY:ORBIT:MAG, 0)).
+                }
             }
             // In a pass: heat-shield-forward, let drag bleed the energy.
             UNTIL SHIP:ALTITUDE > atmHeight

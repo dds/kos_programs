@@ -19,6 +19,7 @@ def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('status', help='Memory, GPU counters and process states; no process arguments')
+    commands.add_parser('entries', help='Measure recent capsule footprints from the last 50 boot logs and KSP.log')
     crash = commands.add_parser('crash', help='Kernel/session journal and bounded KSP/Player log tails')
     crash.add_argument('--boot', choices=('previous', 'current'), default='previous')
     logs = commands.add_parser('logs', help='List recent archived flight and diagnostic logs')
@@ -62,6 +63,10 @@ def save_report(report):
 
 def summary(report, directory):
     print('Saved diagnostics: ' + str(directory))
+    if report['action'] == 'entries':
+        from entry_footprint import measurements
+        rows = report['files']['entries.log']['text'].splitlines()
+        print('\n'.join(measurements(rows)) or 'No paired-format capsule records found.')
     if report['action'] == 'status':
         print(report['commands']['memory'].get('stdout', '').strip())
     for snapshot in report.get('vessels', []):

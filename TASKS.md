@@ -48,6 +48,14 @@ original investigations, completed changes and superseded plans. Use the
   orbit with Trajectories, chutes and active-stage fuel. Check the stay alarm,
   impact prediction, burn cutoff, reboot recovery and handoff to DESCENT.
   Compare actual splashdown with the last valid prediction.
+- [ ] **C1 capsule targeting** — Capture complete pre-assist, release and
+  touchdown records on Mun and Minmus returns. Run `scripts/deck-diagnostics entries`
+  and test `cmd/entrycheck.ks` offsets on independent flights. C1.8 splashed
+  1,059.1 km from KSC and Minmus C1.4 landed 910.9 km away. Neither recovery
+  distance includes a bearing. Rank feasible escape windows by predicted
+  KSC miss, then open water with clearance for measured errors. Verify any
+  optional correction in Kerbin SOI before the assist and protect the Pe
+  corridor, fuel reserve and release guards.
 
 ## Development priorities
 
@@ -101,14 +109,11 @@ original investigations, completed changes and superseded plans. Use the
 - [ ] Verify stable touchdown after warp, science box retention through
   release, no transmission of protected records and explicit rendezvous
   target selection. Check solar cache reuse after four panels become two.
-- [ ] Check the new 49.5 km Minmus release and the 58 km fallback above
-  2,700 m/s. Compare `ENTRY` in KSP.log with C1.2 at UT 6835125.0.
-  Its 1,136 m/s assist ended at 122.25 km. The fixed 58 km plan released
-  at 57.83 km and 2,272 m/s with science aboard. Verify an older C1 route with
-  `cmd/capsulereturn.ks` before entry.
-- [ ] Check shielded Mun 44 km entry with the Minmus assist policy. Verify
-  KSC targeting, cutoff and release at 58 km above 2,700 m/s or 49.5 km
-  otherwise. C1.5 flew the previous passive 45/56 km plan. At UT 6847000.6
+- [x] Verified assisted 49.5 km separation on Mun C1.6 and C1.8 and
+  Minmus C1.4. They released at 49.46–49.48 km at 2,534, 2,596 and 2,139 m/s
+  respectively and reached the surface.
+- [ ] Verify fast 58 km release above 2,700 m/s. C1.5 flew the previous
+  passive 45/56 km plan. At UT 6847000.6
   separation was confirmed at 55.90 km and 3,064 m/s. The separator was
   already at 100%. The Science Jr. exploded just before shield collision
   warnings and core loss. Cause unconfirmed. Test the assist before changing

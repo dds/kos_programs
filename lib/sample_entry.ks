@@ -2,6 +2,19 @@
 // release on descent. Older powered plans can skip.
 @LAZYGLOBAL OFF.
 
+// Join boot logs across staging and reboots. Only take the unpowered
+// reference on a clean approach with time left before the assist.
+LOCAL FUNCTION _sampleReferenceLog {
+    IF HASNODE { RETURN " reference=unavailable". }
+    LOCAL ref IS capsuleEntryReference(aerobrakeApEntryEta(SHIP:BODY:ATM:HEIGHT)).
+    IF NOT ref["ok"] { RETURN " reference=unavailable". }
+    RETURN " reference=ballistic ut="+ROUND(ref["ut"],2)
+        +" lat="+ROUND(ref["lat"],6)+" lng="+ROUND(ref["lng"],6)
+        +" course="+ROUND(ref["course"],4)+" hs="+ROUND(ref["hs"],2)+" vs="+ROUND(ref["vs"],2)
+        +" radius="+SHIP:BODY:RADIUS+" dv="+ROUND(STAGE:DELTAV:VACUUM,1)
+        +" mass="+ROUND(SHIP:MASS,5)+" origin="+stateGet("landing_orbit_ready","unknown").
+}
+
 LOCAL FUNCTION _samplePassiveEntry {
     SET AEROBRAKE_AP_BURN TO 0.
     SET AEROBRAKE_PE_TARGETING TO 0.
@@ -92,8 +105,8 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
         RETURN FALSE.
     }
     _samplePassiveEntry().
-    mLog("STATS sample-entry released altitude="+releaseHeight+" airspeed="+releaseSpeed
-        +" gate="+gate+" stored="+sampleStored()).
+    mLogSummary("STATS sample-entry released altitude="+releaseHeight+" airspeed="+releaseSpeed
+        +" gate="+gate+" stored="+sampleStored()+capsuleTrackLog()).
     RETURN TRUE.
 }
 
@@ -243,6 +256,11 @@ GLOBAL FUNCTION phaseSampleEntry {
     mLog("STATS sample-entry prepare wakeUt="+wakeUt+" Pe="+SHIP:PERIAPSIS
         +" minPe="+peLow+" maxPe="+peHigh+" firstPass="+firstPass).
     _aerobrakeSolarWait(wakeUt).
+    IF assistedGate AND NOT ABORT AND NOT phaseShouldYield AND wakeUt+300 > TIME:SECONDS+60 {
+        mLogSummary("STATS sample-entry reference flight="+plan["launch"]+" core="+plan["core"]
+            +" Pe="+ROUND(SHIP:PERIAPSIS,1)+" nominal="+plan["releaseAlt"]+" assist="+AEROBRAKE_AP_BURN
+            +_sampleReferenceLog()).
+    }
     IF assistedGate AND _sampleEntryReady(plan,peLow,peHigh) { aerobrakeStow(). }
     IF plan:HASKEY("releaseAlt") AND _sampleEntryReady(plan,peLow,peHigh) {
         // Turn while the propulsion stack can still contribute torque.

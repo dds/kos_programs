@@ -56,6 +56,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/returntokerbin.ks").` | Full automated moon→Kerbin return (escape/MCC/aerobrake/descent) |
 | `RUNPATH("0:/cmd/returnshallow.ks").` | 53 km moon→Kerbin return; keep engine/tank through aerobraking, then separate for parachute descent |
 | `RUNPATH("0:/cmd/returncheck.ks").` | Plan a 53 km Mun/Minmus→Kerbin departure for review, with KSC targeting off; prints cost, remaining fuel and predicted Pe without burning or changing phase |
+| `RUNPATH("0:/cmd/entrycheck.ks").` | Read-only Kerbin capsule preview. Supply measured along-track and rightward offsets in km to estimate touchdown, KSC miss and nearby ocean options |
 | `RUNPATH("0:/cmd/aeroassist.ks",1).` | Enable fuel-assisted aerobraking at the next boot; `0` disables (RO9 defaults enabled) |
 | `RUNPATH("0:/cmd/entrynow.ks").` | Resume blocked AEROBRAKE immediately in passive surface-retrograde mode, then normal DESCENT; retains interrupted burn/node, no reboot or powered corrections |
 | `RUNPATH("0:/cmd/reentryresume.ks").` | Verify an already-achieved Kerbin Pe repair after a tiny-residual abort; accepts only a stopped safe orbit and matching/deleted node, then operator reboots |
@@ -1945,6 +1946,48 @@ the separator and shield immediately. A reboot after confirmed separation
 continues passive entry. Generated returns keep their saved policy,
 including older passive Mun plans (45/56 km), vacuum separation (0)
 and powered skip plans (42 km).
+
+#### Measuring a C1 return to KSC or open water
+
+The Mun escape planner favors KSC longitude. Minmus currently chooses a
+fuel-efficient escape. Both capsule routes protect the entry corridor and
+disable late impact nudges. Neither guarantees a landing near the pad.
+
+1. Use a linked boot before `SAMPLE_ENTRY`. Let the normal return run.
+   The probe automatically logs where its unpowered path would cross
+   Kerbin's atmosphere, the assist result if fired, separation and touchdown.
+   The optional `interface` row samples actual flight if the pass loop sees
+   the crossing. The `released` row distinguishes release altitude and
+   airspeed from the position and velocity after separation is confirmed.
+2. After recovery run `scripts/deck-diagnostics entries` on the host. It
+   checks the latest 50 archived boot logs and the tail of KSP.log. For
+   saved copies use `python3 scripts/entry_footprint.py boot_*.log KSP.log`.
+   The report pairs records by return launch time and core ID. A positive
+   `alongKm` is forward from the unpowered crossing and a positive `rightKm`
+   is right of that course. Kerbin's rotation is already included.
+3. Test the measured pair on a **different, comparable flight**. Compare
+   origin, entry velocity and course, Pe, mass, expected assist and release
+   policy. Use a linked, stopped prompt in Kerbin space at 1× with Abort
+   clear and over ten minutes to Pe. Run once without a node, then optionally
+   repeat with one proposed correction more than a minute away on the
+   inbound patch. Its predicted Pe must stay within 43.5–44.5 km. This
+   compares geometry only. Fuel and burn feasibility still need validation.
+   With no arguments `entrycheck` prints just the reference. Substitute the
+   measured numbers below.
+
+```ks
+RUNPATH("0:/cmd/entrycheck.ks", alongKm, rightKm, 100).
+```
+
+The last argument is a **trial search radius in km**, initially 100.
+The command samples the predicted spot and five rings around it, then
+searches out from KSC longitude in 2° steps along the predicted touchdown
+latitude. All 121 terrain readings must be deeper than 10 m. Small islands
+can fall between samples. An ocean candidate may require an unreachable
+change to the flight path. Changing longitude alone leaves the displayed
+latitude error. This preview creates no nodes and never steers or burns.
+Record independent prediction errors before using them to size the search
+radius. Keep 58 km and 49.5 km separations separate when calibrating.
 
 #### Espoir Minmus landers
 

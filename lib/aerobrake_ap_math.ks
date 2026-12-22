@@ -117,6 +117,38 @@ GLOBAL FUNCTION aerobrakeApEntryEta {
     RETURN MAX(0,ETA:PERIAPSIS-beforePe).
 }
 
+// Reference before the optional energy burn. GEOPOSITIONOF sees current
+// axes. Rotate to crossing UT and differentiate the rotating ground track.
+GLOBAL FUNCTION capsuleEntryReference {
+    PARAMETER dt.
+    LOCAL world IS SHIP:BODY.
+    LOCAL invalid IS LEXICON("ok",FALSE).
+    IF world:NAME <> "Kerbin" OR SHIP:ORBIT:HASNEXTPATCH
+            OR NOT CAREER():CANMAKENODES OR world:ROTATIONPERIOD <= 0 {
+        RETURN invalid.
+    }
+    LOCAL h IS world:ATM:HEIGHT.
+    IF NOT (dt > 5 AND dt < 1e9) { RETURN invalid. }
+    LOCAL ut IS TIME:SECONDS+dt.
+    LOCAL point IS POSITIONAT(SHIP,ut).
+    LOCAL here IS world:GEOPOSITIONOF(point).
+    LOCAL before IS POSITIONAT(SHIP,ut-0.5).
+    LOCAL after IS POSITIONAT(SHIP,ut+0.5).
+    LOCAL g0 IS world:GEOPOSITIONOF(before).
+    LOCAL g1 IS world:GEOPOSITIONOF(after).
+    LOCAL rate IS 360/world:ROTATIONPERIOD.
+    LOCAL scale IS (world:RADIUS+h)*CONSTANT:PI/180.
+    LOCAL dl IS g1:LNG-g0:LNG-rate.
+    LOCAL eastSpeed IS scale*COS(here:LAT)*ARCTAN2(SIN(dl),COS(dl)).
+    LOCAL northSpeed IS scale*(g1:LAT-g0:LAT).
+    LOCAL vs IS world:ALTITUDEOF(after)-world:ALTITUDEOF(before).
+    IF NOT (ABS(world:ALTITUDEOF(point)-h) < 200 AND ABS(here:LAT) < 89.5 AND vs < 0
+            AND northSpeed^2+eastSpeed^2 > 1) { RETURN invalid. }
+    LOCAL lon IS here:LNG-rate*(ut-TIME:SECONDS).
+    RETURN LEXICON("ok",TRUE,"ut",ut,"lat",here:LAT,"lng",ARCTAN2(SIN(lon),COS(lon)),
+        "course",ARCTAN2(eastSpeed,northSpeed),"hs",SQRT(northSpeed^2+eastSpeed^2),"vs",vs).
+}
+
 GLOBAL FUNCTION aeroApPredict {
     PARAMETER ctx.
     PARAMETER delay.

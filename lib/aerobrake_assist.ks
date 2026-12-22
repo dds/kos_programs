@@ -374,7 +374,7 @@ GLOBAL FUNCTION aerobrakeApAssist {
     IF plan["ENTERED"] { stateSet("aerobrake_ap_entered",TRUE). }
     LOCK STEERING TO SHIP:SRFRETROGRADE.
     SET LOG_ARCHIVE_DEFERRED TO priorDeferral.
-    mLog("STATS aerobrake-assist result reason=" + control["REASON"]
+    mLogSummary("STATS aerobrake-assist result reason=" + control["REASON"]
         + " cutoffAlt="+SHIP:ALTITUDE+" releaseAlt="+releaseAlt
         + " appliedDv=" + control["APPLIED"] + " forecastDv=" + plan["DV"]
         + " peakFacingErr=" + control["PEAK_FACING_ERR"]
@@ -382,6 +382,6 @@ GLOBAL FUNCTION aerobrakeApAssist {
         + " Ap=" + SHIP:APOAPSIS + " Pe=" + SHIP:PERIAPSIS + " qAtm=" + SHIP:Q
         + " remainingDv=" + _aeroApRemainingDv() + " reserveDv=" + control["RESERVE"]
         + " retainedReserveDv=" + aerobrakeApReserveDv()
-        + " cutoffOk=" + stopped).
+        + " cutoffOk=" + stopped+" flight="+stateGetNum("launch_time",0)+" core="+CORE:PART:UID).
     RETURN plan.
 }

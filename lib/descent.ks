@@ -207,8 +207,15 @@ GLOBAL FUNCTION phaseDescent {
         WAIT UNTIL SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED".
     }
 
-    mLog("Touchdown: " + SHIP:STATUS + " at " + ROUND(SHIP:GEOPOSITION:LAT, 4)
-        + "," + ROUND(SHIP:GEOPOSITION:LNG, 4)).
+    IF stateGet("phase","") = "SAMPLE_DESCENT" {
+        mLogSummary("STATS sample-entry touchdown flight="+stateGetNum("launch_time",0)
+            +" core="+CORE:PART:UID+" body="+SHIP:BODY:NAME+" ut="+ROUND(TIME:SECONDS,2)
+            +" status="+SHIP:STATUS+" lat="+ROUND(SHIP:LATITUDE,6)+" lng="+ROUND(SHIP:LONGITUDE,6)
+            +" alt="+ROUND(SHIP:ALTITUDE,1)).
+    } ELSE {
+        mLogSummary("Touchdown: " + SHIP:STATUS + " at " + ROUND(SHIP:GEOPOSITION:LAT, 4)
+            + "," + ROUND(SHIP:GEOPOSITION:LNG, 4)).
+    }
 
     // Final log archive after landing
     IF HOMECONNECTION:ISCONNECTED {
