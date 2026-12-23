@@ -91,6 +91,26 @@ def fixture(body='Minmus'):
     return env,ship,saved,events,released,nodes
 
 
+def check_pad():
+    # Both separators on C1 reported STAGED even with stagingEnabled=False
+    # and istg=-1. Stage zero is a real stage, including on a disabled engine.
+    for idx,stage,flag in ((1,-1,True),(2,-1,False),(1,0,True),(2,1,False),(1,-2,False)):
+        env,ship,saved,events,released,nodes=fixture('Mun')
+        ship.STATUS='PRELAUNCH'
+        ship.BODY.NAME=Name('Kerbin')
+        saved['phase']='SCAN_CHECK'
+        for i in (1,2):
+            dc=ship.PARTSTAGGED('scansat_decoupler'+str(i))[0]
+            dc.STAGED=True
+            if idx==i: dc.STAGE,dc.STAGED=stage,flag
+        env['xferSeq']=env['SEQUENCE']
+        env['nextPhase']=lambda seq:events.append(seq[seq.index(saved['phase'])+1])
+        env['phaseScanCheck']()
+        assert events==(['PRELAUNCH'] if stage==-1 else ['hold']), (idx,stage,flag,events)
+        assert not released and not nodes
+    print('PASS: pad inventory accepts inactive stage -1 and blocks assigned or invalid stages on either payload')
+
+
 def check_deployment():
     for body in ('Minmus','Mun','Kerbin'):
         env,ship,saved,events,released,nodes=fixture(body)
@@ -160,7 +180,7 @@ def check_holds():
                   'node','fuel','intent','interrupted','wrong-id','wrong-body','carrier','tilt','height'):
         env,s,saved,_,released,_=fixture()
         dc=s.PARTSTAGGED('scansat_decoupler1')[0]
-        if fault=='staging': dc.STAGED=True
+        if fault=='staging': dc.STAGE=0
         if fault=='swapped': dc.CHILDREN[0].TAG='scansat_core2'
         if fault=='empty': dc.CHILDREN.clear()
         if fault=='invalid': dc.EJECTIONFORCE=-1
@@ -188,6 +208,7 @@ if __name__=='__main__':
     deps,phases,bands=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     assert 'maneuver' not in closure(phases['scan_pair']+['scan_station'],deps)
     assert 'maneuver' in closure(phases['scan_dispose'],deps)
+    check_pad()
     check_deployment()
     check_manual_clearance()
     check_holds()

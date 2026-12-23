@@ -31,18 +31,22 @@ LOCAL FUNCTION _scanPayload {
     LOCAL info IS relayPayloadInfo(idx).
     LOCAL tagName IS "scansat_core"+idx.
     IF NOT info["OK"] {
-        PRINT "Check " + RELAY_TAG_PREFIX+idx+" ("+info["REASON"]+").". RETURN FALSE.
+        LOCAL detail IS "".
+        IF info:HASKEY("DC") { SET detail TO " stage="+info["DC"]:STAGE. }
+        mLogWarn("STATS scan-check tag="+RELAY_TAG_PREFIX+idx+" reason="+info["REASON"]+detail).
+        RETURN FALSE.
     }
     LOCAL cores IS SHIP:PARTSTAGGED(tagName).
     IF cores:LENGTH <> 1 OR NOT info["UIDS"]:CONTAINS(cores[0]:UID)
             OR NOT cores[0]:HASMODULE("ModuleCommand") OR NOT cores[0]:HASMODULE("kOSProcessor")
             OR info["COMMAND"] <> 1 {
-        PRINT "Expected one tagged OKTO under its own separator, "+tagName+".". RETURN FALSE.
+        mLogWarn("Expected one tagged OKTO under its own separator, "+tagName+"."). RETURN FALSE.
     }
     LOCAL scanners IS 0.
     FOR p IN info["PARTS"] { IF p:HASMODULE("SCANsat") { SET scanners TO scanners+1. } }
-    PRINT tagName+" radar="+scanners+" relay="+info["RELAYS"]+" solar="+info["PANELS"]
-        +" EC="+ROUND(info["EC"],1)+"/"+info["CAPACITY"]+" separation="+info["FORCE"].
+    mLog("STATS scan-check tag="+tagName+" stage="+info["DC"]:STAGE+" staged="+info["DC"]:STAGED
+        +" radar="+scanners+" relay="+info["RELAYS"]+" solar="+info["PANELS"]
+        +" EC="+ROUND(info["EC"],1)+"/"+info["CAPACITY"]+" separation="+info["FORCE"]).
     IF info["FORCE"] = 0 { PRINT "Zero force. Nudge the carrier clear by hand after release.". }
     RETURN scanners > 0 AND info["FORCE"] >= 0 AND info["FORCE"] < 1e30.
 }
@@ -65,13 +69,13 @@ LOCAL FUNCTION _scanCarrierPower {
             }
         }
     }
-    IF NOT panel OR charge <= 0 { PRINT "Check retained carrier power.". RETURN FALSE. }
+    IF NOT panel OR charge <= 0 { mLogWarn("Check retained carrier power."). RETURN FALSE. }
     RETURN CORE:PART:HASMODULE("ModuleCommand").
 }
 
 GLOBAL FUNCTION scanPairInventory {
     IF CORE:TAG <> "main_core" OR NOT _scanCarrier() OR HASNODE {
-        PRINT "Use main_core on the active, idle carrier at 1x with no maneuver.". RETURN FALSE.
+        mLogWarn("Use main_core on the active, idle carrier at 1x with no maneuver."). RETURN FALSE.
     }
     LOCAL firstOk IS _scanPayload(1).
     LOCAL secondOk IS _scanPayload(2).
@@ -79,8 +83,12 @@ GLOBAL FUNCTION scanPairInventory {
 }
 
 GLOBAL FUNCTION phaseScanCheck {
-    IF NOT _scanPolicy() OR SHIP:STATUS <> "PRELAUNCH" OR NOT scanPairInventory() {
-        PRINT "SCAN_CHECK held. Verify both branches before launching.". yieldToPrompt(). RETURN.
+    IF NOT _scanPolicy() OR SHIP:STATUS <> "PRELAUNCH" {
+        mLogWarn("SCAN_CHECK requires the matching pair mission on the launchpad.").
+        yieldToPrompt(). RETURN.
+    }
+    IF NOT scanPairInventory() {
+        mLogWarn("SCAN_CHECK held. Verify both branches before launching."). yieldToPrompt(). RETURN.
     }
     nextPhase(xferSeq).
 }

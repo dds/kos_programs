@@ -86,7 +86,9 @@ GLOBAL FUNCTION relayPayloadInfo {
     IF parts:LENGTH = 0 { RETURN out. }
     IF RELAY_VERIFY_HARDWARE > 0 {
         SET out["REASON"] TO "disable-payload-staging-in-VAB".
-        IF dc:STAGED { RETURN out. }
+        // STAGED exposes module.staged, which can stay true with staging
+        // disabled in the VAB. Require the part to have no stage assignment.
+        IF dc:STAGE <> -1 { RETURN out. }
         SET out["REASON"] TO "missing-command-relay-or-solar".
         IF out["COMMAND"] = 0 OR out["RELAYS"] = 0 OR out["PANELS"] < RELAY_MIN_PANELS { RETURN out. }
         SET out["REASON"] TO "insufficient-payload-battery".

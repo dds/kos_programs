@@ -156,7 +156,7 @@ def check_release_and_context_guards():
         if fault=='carrier-command':env['CORE'].PART.modules.clear()
         if fault=='carrier-battery':env['CORE'].PART.RESOURCES[0].CAPACITY=100
         if fault=='carrier-jam':env['carrier_antenna'].GETMODULE('ModuleDeployableAntenna').DOEVENT=lambda _:None
-        if fault=='payload-staged':ship.PARTSTAGGED('relay_1')[0].STAGED=True
+        if fault=='payload-staged':ship.PARTSTAGGED('relay_1')[0].STAGE=0
         if fault=='payload-direct':ship.PARTSTAGGED('relay_1')[0].CHILDREN[1].NAME=fleet.Text('restock-antenna-stack-2')
         if fault=='fuel':env['STAGE'].DELTAV.VACUUM=900
         if fault=='nan-fuel':env['STAGE'].DELTAV.VACUUM=math.nan

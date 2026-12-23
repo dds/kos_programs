@@ -80,7 +80,7 @@ class Part:
     def __init__(self,uid,name='part',tag='',modules=None,resources=()):
         self.UID=Text(uid);self.NAME=Text(name);self.TAG=Text(tag)
         self.modules={} if modules is None else modules
-        self.RESOURCES=Items(resources);self.CHILDREN=Items();self.ISDECOUPLED=False;self.STAGED=False;self.EJECTIONFORCE=0
+        self.RESOURCES=Items(resources);self.CHILDREN=Items();self.ISDECOUPLED=False;self.STAGED=False;self.STAGE=-1;self.EJECTIONFORCE=0
     def HASMODULE(self,name):return str(name) in self.modules
     def GETMODULE(self,name):assert str(name) in self.modules,name;return self.modules[str(name)]
     def ISTYPE(self,name):return name=='Separator' and self.HASMODULE('ModuleAnchoredDecoupler')
@@ -231,7 +231,7 @@ def check_inventory_and_release_guards():
         dc=ship.PARTSTAGGED('relay_1')[0];parts=dc.CHILDREN
         if fault=='tag':dc.TAG=Text('wrong')
         if fault=='duplicate':ship.PARTS.append(dc)
-        if fault=='staged':dc.STAGED=True
+        if fault=='staged':dc.STAGED=True;dc.STAGE=1
         if fault=='core':parts.append(env['CORE'].PART)
         if fault=='nested':parts.append(ship.PARTSTAGGED('relay_2')[0])
         if fault=='command':parts[0].modules.clear()
