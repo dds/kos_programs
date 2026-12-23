@@ -68,9 +68,11 @@ def fairing_release():
     fair = body((ROOT / 'lib/launch_payload.ks').read_text(), 'phaseFairing')
     assert 'GLOBAL FAIRING_COAST_ALT IS 0.' in launch
     assert 'GLOBAL EXTEND_ALT IS 73500.' in launch
-    assert 'SET FAIRING_COAST_ALT TO 65000.' in (ROOT / 'craft/Espoir.ks').read_text()
+    espoir = (ROOT / 'craft/Espoir.ks').read_text()
+    assert 'SET FAIRING_COAST_ALT TO 74000.' in espoir
+    assert 'SET EXTEND_ALT TO 76000.' in espoir
 
-    def release(coast=65000, change=None, **conditions):
+    def release(coast=74000, change=None, **conditions):
         ship = SimpleNamespace(ALTITUDE=65000, STATUS='FLYING', VERTICALSPEED=200,
             CONTROL=SimpleNamespace(MAINTHROTTLE=0, PILOTMAINTHROTTLE=0),
             Q=0.0005, THRUST=0, BODY=SimpleNamespace(ATM=SimpleNamespace(HEIGHT=70000)),
@@ -84,10 +86,12 @@ def fairing_release():
             clock.SECONDS = round(clock.SECONDS + dt, 3)
             if change:
                 change(clock.SECONDS, ship, stage, env)
-            if clock.SECONDS >= 2:
-                ship.ALTITUDE = 72000
+            if clock.SECONDS >= 3 and not change:
+                ship.ALTITUDE = 74000
+                ship.Q = ship.THRUST = 0
+                ship.VERTICALSPEED = 100
 
-        env = dict(SHIP=ship, TIME=clock, STAGE=stage, ABORT=False, launchSeq=[],
+        env = dict(SHIP=ship, TIME=clock, STAGE=stage, ABORT=False, launchSeq=[], MAX=max,
                    FAIRING_ALT=72000, FAIRING_COAST_ALT=coast, fixture_wait=wait,
                    stateGet=lambda key, default: default,
                    _deployFairing=lambda: events.append(clock.SECONDS),
@@ -95,20 +99,23 @@ def fairing_release():
         run(fair, env)
         return events
 
-    assert release() == [0.5, 'next']
-    for conditions in (dict(coast=0), dict(ALTITUDE=64999), dict(THRUST=1),
-                       dict(Q=0.002), dict(VERTICALSPEED=-10)):
-        assert release(**conditions) == [2, 'next']
-    assert release(STATUS='ORBITING', ALTITUDE=71500, PERIAPSIS=71000) == [0, 'next']
-    assert release(change=lambda t, s, stage, env: env.update(ABORT=True)) == []
+    # Reported flight reached the old 65 km gate during a coast. Require
+    # vacuum even if an older cached craft still sets the low threshold.
+    for conditions in (dict(), dict(coast=65000, Q=0), dict(ALTITUDE=72000, Q=0),
+                       dict(ALTITUDE=81000, Q=0, THRUST=1), dict(ALTITUDE=75000, Q=0.00001),
+                       dict(ALTITUDE=75000, Q=0, VERTICALSPEED=-10)):
+        assert release(**conditions) == [5, 'next']
+    assert release(coast=0, ALTITUDE=72000, THRUST=1) == [0, 'next']
+    assert release(STATUS='ORBITING', ALTITUDE=71500, PERIAPSIS=71000, Q=0) == [2, 'next']
+    assert release(ALTITUDE=75000, Q=0, change=lambda t, s, stage, env: env.update(ABORT=True)) == []
 
     def interrupted(t, ship, stage, env):
-        ship.CONTROL.MAINTHROTTLE = int(t == 0.4)
-        if t == 0.8:
+        ship.CONTROL.MAINTHROTTLE = int(t == 1)
+        if t == 2.8:
             stage.NUMBER -= 1
 
-    assert release(change=interrupted) == [1.3, 'next']
-    print('PASS: fairing coast, staging, normal altitude, stable orbit and abort')
+    assert release(ALTITUDE=75000, Q=0, change=interrupted) == [4.8, 'next']
+    print('PASS: Espoir vacuum coast, staging resets, legacy profile, stable orbit and abort')
 
 
 def launch_geometry():

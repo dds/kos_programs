@@ -86,7 +86,7 @@ def fixture(body='Minmus'):
         ship.ORBIT=relay.Orbit(ship.BODY,ship.BODY.RADIUS+node.ORBIT.PERIAPSIS)
         return True
     env.update(getTarget=lambda:Name(cfg['TARGET_']),VDOT=dot,fixture_targets=lambda:[ship,*released],MOD=lambda x,y:x%y,SIN=lambda x:math.sin(math.radians(x)),
-               EXISTS=lambda p:p=='1:/cmd/scanpair.ksm',launchSeq=cfg['SEQUENCE'],EXTEND_ALT=73000,
+               EXISTS=lambda p:p=='1:/cmd/scanpair.ksm',launchSeq=cfg['SEQUENCE'],EXTEND_ALT=76000,FAIRING_COAST_ALT=74000,
                TERMINAL=NS(INPUT=Keys()),UNCHAR=ord,MIN=min,
                CHAR=lambda x:Text(chr(int(x))),missionOverrideUpdate=env.update,
                stateSaveReloadState=reload_,planLowerPe=lower,executeManeuver=execute,
@@ -137,6 +137,31 @@ def check_ants():
     assert env['safeDeployAntennas']()
     assert all(not m.calls for m in branches[1])
     print('PASS: ANTS and recovery leave all inboard antennas and panels stowed')
+
+
+def check_clearance():
+    for outcome in ('ok','still-covered','failed','abort'):
+        env,ship,saved,events,_,_=fixture('Kerbin')
+        ship.ALTITUDE=77000
+        ship.Q=0
+        fairing=relay.Module(['Deploy'] if outcome=='still-covered' else [])
+        ship.PARTS.append(relay.Part('base',tag='main_fairing',modules={'ModuleProceduralFairing':fairing}))
+        if outcome!='failed': saved['fairing_deployed']='true'
+        a=ship.PARTSTAGGED('scansat_decoupler1')[0].CHILDREN
+        hardware=[a[1].GETMODULE('ModuleDeployableAntenna'),a[2].GETMODULE('ModuleDeployableSolarPanel')]
+        start=env['TIME'].SECONDS
+        def wait(dt):
+            assert all(not m.calls for m in hardware)
+            env['TIME'].SECONDS+=dt
+            elapsed=env['TIME'].SECONDS-start
+            if outcome=='abort':env['ABORT']=True
+            ship.Q=0.001 if 2<elapsed<3 else 0
+        env['fixture_wait']=wait
+        env['phaseExtendAnts']()
+        assert events==([] if outcome=='abort' else ['next'])
+        assert all(bool(m.calls)==(outcome=='ok') for m in hardware)
+        if outcome=='ok': assert env['TIME'].SECONDS-start>=7.9
+    print('PASS: ANTS waits five seconds in vacuum and stays folded on unconfirmed release or abort')
 
 
 def check_deployment():
@@ -313,6 +338,7 @@ if __name__=='__main__':
     assert 'maneuver' in closure(phases['scan_dispose'],deps)
     check_pad()
     check_ants()
+    check_clearance()
     check_deployment()
     check_clearance_dwell()
     check_early_deploy()

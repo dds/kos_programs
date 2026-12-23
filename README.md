@@ -279,13 +279,20 @@ The new default still needs flight calibration for each ascent profile.
 
 Tag the stock procedural fairing base **`main_fairing`** and include `FAIR`
 in the mission sequence. Deployment waits for `FAIRING_ALT` (default 72 km)
-or a stable orbit above the atmosphere. Espoir also allows release from
-65 km on ascent after 0.5 s with throttle idle, thrust at or below 1 N,
-dynamic pressure at or below 0.001 atm and the same stage ready throughout.
-Continuous burns still allow release at 72 km. Set `FAIRING_COAST_ALT` to
-zero in the mission to disable early release (the default for other craft).
-The antenna and panel threshold stays at 73.5 km on Espoir. Untagged
-fairings are skipped.
+or a stable orbit above the atmosphere. Untagged fairings are skipped.
+
+Espoir waits for **74 km** on ascent and two seconds of zero dynamic
+pressure, idle throttle and thrust at or below 1 N on the same stage.
+Continuous burns delay release. A stable orbit above the atmosphere
+also permits the coast check. A positive `FAIRING_COAST_ALT` enables
+this policy and sets the minimum ascent altitude, with a floor of
+2 km above the atmosphere. Other craft default to altitude-only release.
+
+Espoir's `ANTS` phase waits for **76 km** or a stable orbit. With a
+tagged fairing it then waits five seconds in vacuum before opening
+the panels and antennas. If release is unconfirmed, the hardware stays
+folded and ascent continues to `PARK`. Inspect the fairing and power
+before continuing. Keep the fairing out of staging and action groups.
 
 Maneuver burns use the active stage's remaining fuel before advancing to
 the next engine. Separation and engine ignition may occupy separate stage

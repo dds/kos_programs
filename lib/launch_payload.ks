@@ -17,33 +17,33 @@ GLOBAL FUNCTION phaseFairing {
         mLogWarn("Unsafe FAIRING_ALT=" + fairingAlt + "m; using 71500m.").
         SET fairingAlt TO 71500.
     }
-    IF SHIP:ALTITUDE < fairingAlt {
-        LOCAL early IS FAIRING_COAST_ALT >= 10000 AND FAIRING_COAST_ALT < fairingAlt.
-        LOCAL quietSince IS -1.
-        LOCAL quietStage IS -1.
-        IF early {
-            mLog("FAIR: waiting for coast from " + FAIRING_COAST_ALT/1000
-                + "km or release at " + fairingAlt/1000 + "km.").
+    // A coast setting requires quiet flight even during a continuous
+    // ascent burn. Older cached Espoir profiles requested 65 km.
+    LOCAL coast IS FAIRING_COAST_ALT > 0.
+    IF coast {
+        SET fairingAlt TO MAX(fairingAlt, MAX(FAIRING_COAST_ALT, SHIP:BODY:ATM:HEIGHT+2000)).
+        mLog("FAIR: waiting for vacuum coast above "+fairingAlt/1000+"km.").
+    } ELSE {
+        mLog("Waiting for fairing alt " + fairingAlt/1000 + "km...").
+    }
+    LOCAL quietSince IS -1.
+    LOCAL quietStage IS -1.
+    UNTIL ABORT {
+        LOCAL stable IS SHIP:STATUS = "ORBITING" AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT.
+        LOCAL highEnough IS SHIP:ALTITUDE >= fairingAlt OR stable.
+        IF highEnough AND NOT coast { BREAK. }
+        IF highEnough AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT AND SHIP:Q = 0
+                AND (stable OR (SHIP:VERTICALSPEED >= 0 AND STAGE:READY))
+                AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
+                AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001 {
+            IF quietSince < 0 OR STAGE:NUMBER <> quietStage {
+                SET quietSince TO TIME:SECONDS.
+                SET quietStage TO STAGE:NUMBER.
+            } ELSE IF TIME:SECONDS - quietSince >= 2 { BREAK. }
         } ELSE {
-            mLog("Waiting for fairing alt " + fairingAlt/1000 + "km...").
+            SET quietSince TO -1.
         }
-        // Keep the normal release and stable-orbit exit even on a continuous burn.
-        UNTIL ABORT OR SHIP:ALTITUDE >= fairingAlt
-                OR (SHIP:STATUS = "ORBITING" AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT) {
-            // Ignore brief throttle cuts and the pause between stages.
-            IF early AND SHIP:ALTITUDE >= FAIRING_COAST_ALT AND SHIP:VERTICALSPEED >= 0
-                    AND SHIP:Q >= 0 AND SHIP:Q <= 0.001 AND STAGE:READY
-                    AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
-                    AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001 {
-                IF quietSince < 0 OR STAGE:NUMBER <> quietStage {
-                    SET quietSince TO TIME:SECONDS.
-                    SET quietStage TO STAGE:NUMBER.
-                } ELSE IF TIME:SECONDS - quietSince >= 0.5 { BREAK. }
-            } ELSE {
-                SET quietSince TO -1.
-            }
-            WAIT 0.1.
-        }
+        WAIT 0.1.
     }
     IF ABORT { RETURN. }
     _deployFairing().
@@ -101,7 +101,28 @@ GLOBAL FUNCTION phaseExtendAnts {
         }
     }
     IF ABORT { RETURN. }
+    IF FAIRING_COAST_ALT > 0 AND SHIP:PARTSTAGGED("main_fairing"):LENGTH > 0 {
+        // Re-run the clearance wait even when rebooting directly into ANTS.
+        LOCAL clearSince IS TIME:SECONDS.
+        UNTIL ABORT {
+            IF SHIP:ALTITUDE <= SHIP:BODY:ATM:HEIGHT OR SHIP:Q <> 0 {
+                SET clearSince TO TIME:SECONDS.
+            } ELSE IF TIME:SECONDS-clearSince >= 5 { BREAK. }
+            WAIT 0.1.
+        }
+        IF ABORT { RETURN. }
+        LOCAL basePart IS SHIP:PARTSTAGGED("main_fairing")[0].
+        IF stateGet("fairing_deployed","false") <> "true"
+                OR NOT basePart:HASMODULE("ModuleProceduralFairing")
+                OR basePart:GETMODULE("ModuleProceduralFairing"):HASEVENT("Deploy") {
+            mLogWarn("ANTS: fairing release unconfirmed. Keeping hardware folded through PARK.").
+            nextPhase(launchSeq). RETURN.
+        }
+    }
     _openExtendBays().
+    IF ABORT { RETURN. }
+    mLog("STATS launch extend altM="+ROUND(SHIP:ALTITUDE,1)
+        +" qAtm="+SHIP:Q+" thrustKN="+ROUND(SHIP:THRUST,3)).
     FOR p IN SHIP:PARTS {
         IF p:HASMODULE("ModuleDeployableSolarPanel") AND NOT stowed:CONTAINS(p:UID) {
             LOCAL sm IS p:GETMODULE("ModuleDeployableSolarPanel").
@@ -168,7 +189,7 @@ LOCAL FUNCTION _deployFairing {
     IF myMod:HASEVENT("Deploy") {
         myMod:DOEVENT("Deploy").
         stateSet("fairing_deployed", "true").
-        mLog("Fairing deployed at " + ROUND(SHIP:ALTITUDE/1000,1) + "km."
+        mLog("STATS launch fairing deployed altM=" + ROUND(SHIP:ALTITUDE,1)
             + " qAtm=" + ROUND(SHIP:Q,6) + " thrustKN=" + ROUND(SHIP:THRUST,3)).
     } ELSE {
         mLogWarn("Fairing Deploy event not available.").

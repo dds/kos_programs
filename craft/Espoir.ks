@@ -4,7 +4,10 @@
 // ============================================================
 
 // The launch library is absent from later flight bands.
-IF DEFINED FAIRING_COAST_ALT { SET FAIRING_COAST_ALT TO 65000. }
+IF DEFINED FAIRING_COAST_ALT {
+    SET FAIRING_COAST_ALT TO 74000.
+    SET EXTEND_ALT TO 76000.
+}
 applyKnownMissionState().
 bootLibLoad("rocket_craft").
 
