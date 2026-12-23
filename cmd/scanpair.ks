@@ -17,8 +17,8 @@ LOCAL FUNCTION _cmdScanPair {
     LOCAL mid IS stateGet("mission_id","").
     IF NOT LIST("mun_scan_pair","minmus_scan_pair","kerbin_scan_pair"):CONTAINS(mid)
             OR stateGet("vehicle","") <> "Espoir" OR stateGet("phase","") <> "SCAN_PAIR"
-            OR NOT (releaseIndex = 1 OR releaseIndex = 2) {
-        PRINT "Only release 1 or 2 at the matching Espoir SCAN_PAIR review.". RETURN.
+            OR NOT (releaseIndex = 1 OR releaseIndex = 2 OR releaseIndex = "verify") {
+        PRINT "Use verify, 1 or 2 at the matching Espoir SCAN_PAIR review.". RETURN.
     }
     IF NOT bootApplyMissionConfig("Espoir",mid,HOMECONNECTION:ISCONNECTED) { RETURN. }
     scanPairReview(releaseIndex).

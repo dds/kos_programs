@@ -4,15 +4,28 @@
 GLOBAL SCAN_SECOND_ALT IS -1.
 GLOBAL SCAN_PLANE_GAP IS -1.
 
-LOCAL FUNCTION _scanCarrier {
+LOCAL FUNCTION _scanCarrierReason {
     LOCAL mainParts IS SHIP:PARTSTAGGED("main_core").
-    RETURN mainParts:LENGTH = 1 AND mainParts[0]:UID = CORE:PART:UID
-        AND CORE:TAG = "main_core" AND SHIP = KUNIVERSE:ACTIVEVESSEL
-        AND NOT ABORT AND WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED
-        AND SHIP:THRUST <= 0.001 AND SHIP:CONTROL:MAINTHROTTLE <= 0
-        AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
-        AND stateGet("burn_pending","false") <> "true"
-        AND stateGet("burn_started","false") <> "true".
+    IF mainParts:LENGTH <> 1 { RETURN "carrier-tags="+mainParts:LENGTH. }
+    IF CORE:TAG <> "main_core" OR mainParts[0]:UID <> CORE:PART:UID { RETURN "wrong-processor". }
+    IF SHIP <> KUNIVERSE:ACTIVEVESSEL { RETURN "carrier-inactive". }
+    IF ABORT { RETURN "abort". }
+    IF WARP <> 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED { RETURN "warp-unsettled". }
+    IF NOT (SHIP:THRUST <= 0.001) { RETURN "thrust="+SHIP:THRUST. }
+    IF NOT (SHIP:CONTROL:MAINTHROTTLE <= 0) { RETURN "throttle="+SHIP:CONTROL:MAINTHROTTLE. }
+    IF NOT (SHIP:CONTROL:PILOTMAINTHROTTLE <= 0) { RETURN "pilot-throttle="+SHIP:CONTROL:PILOTMAINTHROTTLE. }
+    IF stateGet("burn_pending","false") = "true" OR stateGet("burn_started","false") = "true" {
+        RETURN "interrupted-burn".
+    }
+    RETURN "".
+}
+
+LOCAL FUNCTION _scanCarrier { RETURN _scanCarrierReason() = "". }
+
+LOCAL FUNCTION _scanHold {
+    PARAMETER reason.
+    mLogWarn("STATS scan-pair hold reason="+reason).
+    RETURN FALSE.
 }
 
 LOCAL FUNCTION _scanPolicy {
@@ -107,11 +120,21 @@ LOCAL FUNCTION _scanCampaign {
     RETURN stateGet("mission_id","")+":"+stateGetNum("launch_time",0)+":"+CORE:PART:UID.
 }
 
-LOCAL FUNCTION _scanContext {
-    RETURN _scanCarrier() AND NOT HASNODE AND stateGet("phase","") = "SCAN_PAIR"
-        AND _scanPolicy() AND SHIP:BODY:NAME:TOUPPER = getTarget():TOUPPER AND SHIP:STATUS = "ORBITING"
-        AND NOT SHIP:ORBIT:HASNEXTPATCH AND SHIP:PERIAPSIS > MAX(10000,SHIP:BODY:ATM:HEIGHT).
+LOCAL FUNCTION _scanContextReason {
+    LOCAL reason IS _scanCarrierReason().
+    IF reason <> "" { RETURN reason. }
+    IF HASNODE { RETURN "maneuver-node". }
+    IF stateGet("phase","") <> "SCAN_PAIR" { RETURN "phase="+stateGet("phase",""). }
+    IF NOT _scanPolicy() { RETURN "policy mission="+stateGet("mission_id","")+" target="+getTarget()
+        +" alt="+RELAY_ALT+"/"+SCAN_SECOND_ALT+" gap="+SCAN_PLANE_GAP. }
+    IF SHIP:BODY:NAME:TOUPPER <> getTarget():TOUPPER { RETURN "wrong-body". }
+    IF SHIP:STATUS <> "ORBITING" { RETURN "status="+SHIP:STATUS. }
+    IF SHIP:ORBIT:HASNEXTPATCH { RETURN "orbit-transition". }
+    IF NOT (SHIP:PERIAPSIS > MAX(10000,SHIP:BODY:ATM:HEIGHT)) { RETURN "low-pe". }
+    RETURN "".
 }
+
+LOCAL FUNCTION _scanContext { RETURN _scanContextReason() = "". }
 
 LOCAL FUNCTION _scanPlaced {
     PARAMETER craft, idx.
@@ -198,30 +221,37 @@ LOCAL FUNCTION _scanProveRelease {
     PARAMETER idx.
     LOCAL key IS "relay_"+idx.
     LOCAL intent IS stateGet(key+"_intent",LEXICON()).
-    IF stateGet("scan_campaign","") <> _scanCampaign() OR NOT intent:HASKEY("UIDS")
-            OR intent["UIDS"]:LENGTH = 0 OR relayAttachedCount(intent["UIDS"]) <> 0
-            OR SHIP:PARTSTAGGED("scansat_core"+idx):LENGTH <> 0 { RETURN FALSE. }
+    IF stateGet("scan_campaign","") <> _scanCampaign() { RETURN _scanHold("campaign-mismatch"). }
+    IF NOT intent:HASKEY("UIDS") OR intent["UIDS"]:LENGTH = 0 { RETURN _scanHold("missing-release-ids"). }
+    IF relayAttachedCount(intent["UIDS"]) <> 0 OR SHIP:PARTSTAGGED("scansat_core"+idx):LENGTH <> 0 {
+        RETURN _scanHold("payload-still-attached index="+idx).
+    }
     LOCAL nearby IS LIST(). LIST TARGETS IN nearby.
     FOR sat IN nearby {
         IF sat <> SHIP AND NOT sat:ISDEAD AND sat:LOADED AND sat:UNPACKED {
             LOCAL cores IS sat:PARTSTAGGED("scansat_core"+idx).
             IF cores:LENGTH = 1 AND intent["UIDS"]:CONTAINS(cores[0]:UID) {
                 LOCAL proof IS _scanValidate(idx,sat).
-                IF NOT proof["VALID"] { RETURN FALSE. }
+                IF NOT proof["VALID"] {
+                    RETURN _scanHold("proof-failed index="+idx+" parts="+sat:PARTS:LENGTH+"/"+intent["UIDS"]:LENGTH
+                        +" range="+ROUND((sat:POSITION-SHIP:POSITION):MAG,1)+" clear="+relayClearOf(sat)
+                        +" orbit="+_scanPlaced(sat,idx)+" context="+_scanContextReason()).
+                }
                 stateSet(key+"_record",LEXICON("TIME",TIME:SECONDS,"PERIOD",sat:ORBIT:PERIOD,
                     "VALID",TRUE,"UID",cores[0]:UID)).
                 RETURN _scanSelectLeg(idx).
             }
         }
     }
-    RETURN FALSE.
+    RETURN _scanHold("released-core-not-in-physics-range index="+idx).
 }
 
 GLOBAL FUNCTION scanPairReview {
     PARAMETER requested IS 0.
-    IF NOT _scanContext() { PRINT "Requires this carrier at idle SCAN_PAIR in the target orbit.". RETURN FALSE. }
+    LOCAL reason IS _scanContextReason().
+    IF reason <> "" { RETURN _scanHold(reason). }
     LOCAL campaign IS stateGet("scan_campaign","").
-    IF campaign <> "" AND campaign <> _scanCampaign() { RETURN FALSE. }
+    IF campaign <> "" AND campaign <> _scanCampaign() { RETURN _scanHold("campaign-mismatch"). }
     LOCAL idx IS 1.
     IF scanReleased(1) {
         IF scanReleased(2) { RETURN _scanSelectLeg(2). }
@@ -236,9 +266,10 @@ GLOBAL FUNCTION scanPairReview {
             OR stateGet("relay_2_intent",LEXICON()):LENGTH > 0 { RETURN FALSE. }
     IF stateGet("relay_"+idx+"_intent",LEXICON()):LENGTH > 0
             OR stateGet("relay_"+idx+"_record",LEXICON()):LENGTH > 0 {
-        IF (requested = idx OR requested = 0) AND _scanProveRelease(idx) { RETURN TRUE. }
+        IF (requested = idx OR requested = 0 OR requested = "verify") AND _scanProveRelease(idx) { RETURN TRUE. }
         PRINT "Verify only. Once clear, repeat scanpair with index "+idx+". No replay.". RETURN FALSE.
     }
+    IF requested = "verify" { RETURN _scanHold("no-pending-release index="+idx). }
     IF NOT _scanReady(idx) { PRINT "Check polar orbit, payload, active engine and reserve.". RETURN FALSE. }
     IF requested <> idx {
         LOCAL commandPath IS "0:/cmd/scanpair.ks".

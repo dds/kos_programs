@@ -317,6 +317,34 @@ def check_early_deploy():
     print('PASS: B accepts fresh Space once clear or sustained 100 m separation, ignoring stale and unsafe keys')
 
 
+def check_carrier_recovery():
+    env,ship,saved,events,released,_=fixture('Kerbin')
+    assert not env['scanPairReview']('verify') and not released
+    dc=ship.PARTSTAGGED('scansat_decoupler1')[0].GETMODULE('ModuleAnchoredDecoupler')
+    original=dc.DOEVENT
+    def close_release(event):
+        original(event)
+        place(released[0],1)
+    dc.DOEVENT=close_release
+    assert not env['scanPairReview'](1) and not saved['relay_1_record']['VALID']
+    sat=released[0]
+    sat.ORBIT.LAN=63.179
+    place(sat,81)
+    ship.CONTROL.PILOTMAINTHROTTLE=.01
+    assert env['_scanContextReason']()=='pilot-throttle=0.01'
+    assert not env['scanPairReview']('verify')
+    ship.CONTROL.PILOTMAINTHROTTLE=0
+    for field,reason in [('ABORT','abort'),('HASNODE','maneuver-node'),('WARP','warp-unsettled')]:
+        env[field]=True
+        assert env['_scanContextReason']()==reason and not env['scanPairReview']('verify')
+        env[field]=False
+    assert saved['phase']=='SCAN_PAIR' and not saved['relay_1_record']['VALID']
+    assert env['scanPairReview']('verify') and saved['phase']=='SHAPE'
+    assert abs(env['SHAPE_LAN']-71.179)<1e-6 and env['SHAPE_PE']==env['SHAPE_AP']==87000
+    assert len(released)==1 and 'relay_2_intent' not in saved
+    print('PASS: Kerbin release recovery validates A at 81 m, preserves idle guards, never commands a separator')
+
+
 def check_manual_clearance():
     env,ship,saved,events,released,_=fixture()
     assert env['scanPairReview'](1)
@@ -390,5 +418,6 @@ if __name__=='__main__':
     check_deployment()
     check_clearance_dwell()
     check_early_deploy()
+    check_carrier_recovery()
     check_manual_clearance()
     check_holds()

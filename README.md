@@ -4892,8 +4892,10 @@ and disposal. Automatic burn staging is disabled.
 With zero force, keep the carrier active and both vessels loaded at 1×.
 Once the separator has fired, gently move the carrier away to at least
 15 m, check that distance is increasing and cut thrust. If verification
-held, repeat the same indexed command or reboot the carrier to verify
-from the saved release record. Neither retries a recorded separation.
+held, run `RUNPATH("0:/cmd/scanpair.ks","verify").` on the carrier.
+This checks the recorded payload and prepares the next leg without firing
+a separator. A hold prints `STATS scan-pair hold reason=...`. Reboot
+when the carrier confirms the release.
 The carrier must verify both payloads before disposal.
 
 Once in an independent orbit, B opens its antennas and panels after
