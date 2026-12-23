@@ -249,7 +249,11 @@ GLOBAL FUNCTION scanPairReview {
     }
     stateSet("scan_campaign",_scanCampaign()).
     IF NOT relayReleasePayload(idx,_scanContext@,_scanValidate@,idx = 1) {
-        PRINT "Inspect release. If separated, nudge clear to 15 m, stop thrust, repeat index "+idx+" for verification.".
+        IF stateGet("relay_"+idx+"_intent",LEXICON()):LENGTH = 0 {
+            PRINT "No separation commanded. Check hold reason above before retrying.".
+        } ELSE {
+            PRINT "Release recorded. If separated, nudge clear to 15 m, stop thrust, repeat index "+idx+" for verification.".
+        }
         RETURN FALSE.
     }
     RETURN _scanSelectLeg(idx).

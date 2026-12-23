@@ -164,6 +164,53 @@ def check_clearance():
     print('PASS: ANTS waits five seconds in vacuum and stays folded on unconfirmed release or abort')
 
 
+def check_release_alignment():
+    for fault in ('none','spin','off-axis','abort','event','late-drift'):
+        env,ship,saved,events,released,_=fixture('Kerbin')
+        dc=ship.PARTSTAGGED('scansat_decoupler1')[0]
+        if fault=='event':dc.GETMODULE('ModuleAnchoredDecoupler').events.clear()
+        rate=2*math.pi/ship.ORBIT.PERIOD
+        assert rate>0.0033
+        clock=env['TIME']
+        start=clock.SECONDS
+        ship.PROGRADE=NS(FOREVECTOR=0.)
+        held=[]
+        # Capture the value of the lock from the source's snapshot-vs-live
+        # comparison. Facing uses its own marker while the vessel slews.
+        ship.FACING.FOREVECTOR=NS(degrees=25.)
+        def angle(a,b):
+            if a is ship.FACING.FOREVECTOR:return abs(a.degrees-b)
+            held.append(a)
+            return abs(a-b)
+        env['VANG']=angle
+        def lock(command):
+            assert command=='LOCK STEERING TO aim'
+            env['steering_lock'][0]=True
+        def wait(dt):
+            clock.SECONDS+=dt
+            elapsed=clock.SECONDS-start
+            ship.PROGRADE=NS(FOREVECTOR=math.degrees(rate*elapsed))
+            if fault=='abort':env['ABORT']=True
+            # Take longer to turn than the first snapshot stays valid.
+            if elapsed>=10 and fault!='off-axis':
+                ship.FACING.FOREVECTOR.degrees=held[-1]
+            ship.ANGULARVEL.MAG=rate if elapsed<12 or fault=='spin' else 0
+        env.update(fixture_wait=wait,fixture_lock=lock)
+        if fault=='late-drift':
+            def event_available(name):
+                ship.ANGULARVEL.MAG=rate
+                return name=='Decouple'
+            dc.GETMODULE('ModuleAnchoredDecoupler').HASEVENT=event_available
+        ok=env['scanPairReview'](1)
+        assert ok==(fault=='none') and not env['steering_lock'][0],fault
+        if ok:
+            assert len(released)==1 and 13<=saved['relay_1_intent']['TIME']-start<16
+        else:
+            assert not released and 'relay_1_intent' not in saved and not dc.ISDECOUPLED
+            if fault in ('spin','off-axis'):assert clock.SECONDS-start>=45
+    print('PASS: moving Kerbin prograde, long slew and fresh settling, spin, drift, Abort and unavailable separator')
+
+
 def check_deployment():
     for body in ('Minmus','Mun','Kerbin'):
         env,ship,saved,events,released,nodes=fixture(body)
@@ -339,6 +386,7 @@ if __name__=='__main__':
     check_pad()
     check_ants()
     check_clearance()
+    check_release_alignment()
     check_deployment()
     check_clearance_dwell()
     check_early_deploy()
