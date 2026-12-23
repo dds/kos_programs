@@ -106,12 +106,7 @@ GLOBAL FUNCTION phaseAbort {
         + " lng=" + ROUND(SHIP:GEOPOSITION:LNG, 4)).
 
     // Antennas back out so the log archive has a link.
-    FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("ModuleDeployableAntenna") {
-            LOCAL am IS p:GETMODULE("ModuleDeployableAntenna").
-            IF am:HASEVENT("Extend Antenna") { am:DOEVENT("Extend Antenna"). }
-        }
-    }
+    extendCarrierAntennas(stowedRelayParts()).
     WAIT 3.
     IF HOMECONNECTION:ISCONNECTED {
         archiveLog().

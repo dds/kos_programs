@@ -195,13 +195,15 @@ def check_cache_is_not_executed():
     env,files,events,_=fixture()
     files['0:/lib/core.ks']='SET KEEP_WARP TO 0.'
     files['0:/lib/next.ks']='SET simulated_throttle TO 1.'
-    env.update(BOOT_CACHE_PENDING=True,BOOT_CACHE_LIBS=Items([Text('next')]))
+    files['0:/cmd/scanpair.ks']=(ROOT/'cmd/scanpair.ks').read_text()
+    env.update(BOOT_CACHE_PENDING=True,BOOT_CACHE_LIBS=Items([Text('next'),Text('cmd/scanpair')]))
     env['bootLibLoadList'](Items([Text('core')]))
     assert env['BOOT_CACHE_PENDING'] and '1:/lib/next.ksm' not in files
     env['SHIP'].STATUS='LANDED'
     env['bootCacheNextBand']()
     assert not env['BOOT_CACHE_PENDING'] and 'simulated_throttle' not in env
     assert '1:/lib/next.ksm' in files
+    assert '1:/cmd/scanpair.ksm' in files
     assert [event[1] for event in events if event[0]=='run']==['1:/lib/core.ksm']
     keep=function_body(BOOT,'bootCleanup').split('LOCAL kr IS',1)[0]+'RETURN kl.'
     env.update(vn='RO9',wl=Items([Text('core')]),missionVehicle='RO9')

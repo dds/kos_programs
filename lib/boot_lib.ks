@@ -795,7 +795,9 @@ GLOBAL FUNCTION bootCleanup {
     SET rm TO rm + bootPruneDir("1:/lib", kl).
     SET rm TO rm + bootPruneDir("1:/craft", LIST(vn)).
     SET rm TO rm + bootPruneDir("1:/roles", kr).
-    SET rm TO rm + bootPruneDir("1:/cmd", LIST()).
+    LOCAL keepCommands IS LIST().
+    IF BOOT_CACHE_LIBS:CONTAINS("cmd/scanpair") { keepCommands:ADD("scanpair"). }
+    SET rm TO rm + bootPruneDir("1:/cmd", keepCommands).
     SET rm TO rm + bootPruneMissionPlans(missionVehicle, stateGet("mission_id", "")).
     IF EXISTS("1:/zombie") {
         DELETEPATH("1:/zombie").

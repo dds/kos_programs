@@ -4863,21 +4863,23 @@ and disposal. Automatic burn staging is disabled.
    carrier `main_core` and each relay's command part with its processor
    `scansat_core1` or `scansat_core2`. Put each under its matching
    `scansat_decoupler1` or `scansat_decoupler2`. Disable normal staging
-   on both separators. Leave independent power, propulsion and preferably
-   a radio on the carrier.
+   on both separators. Leave independent power, propulsion and a radio
+   on the carrier if possible. After A leaves, B's radios remain folded.
 2. Boot all three with an archive link on the pad. Check both relay
    terminals say they are waiting for independent orbit. Select the
    mission on `main_core`. The launch check inspects both branches.
    At an idle prompt with both attached, `RUNPATH("0:/cmd/scanpair.ks").`
    repeats the inventory without releasing anything.
-3. ANTS opens the first relay's panels after fairing release. Both
-   antennas can deploy normally. Leave the second relay's panels folded
-   in the editor and out of any deploy-all action groups.
+3. ANTS opens A's antennas and panels after fairing release. Leave B's
+   antennas and panels folded in the editor and out of deploy-all action
+   groups. The second release checks that the hardware is still stowed.
 4. At the first SCAN_PAIR prompt on the carrier, review clearance and run
    `RUNPATH("0:/cmd/scanpair.ks",1).` at 1×. Wait for `A released` and
    use `REBOOT.` to shape the second orbit. At its SCAN_PAIR prompt use
-   `RUNPATH("0:/cmd/scanpair.ks",2).` Wait for `B released`, check the
-   separation path, then `REBOOT.` to dispose of the carrier. The target
+   `RUNPATH("0:/cmd/scanpair.ks",2).` The prompt will offer the cached
+   `RUNPATH("1:/cmd/scanpair.ksm",2).` when available. This avoids reading
+   the archive if A took the link. Wait for `B released` and verify B's
+   antennas and panels have opened before `REBOOT.` for disposal. The target
    Pe is −5 km at either moon and 25 km at Kerbin.
 
 With zero force, keep the carrier active and both vessels loaded at 1×.
@@ -4887,10 +4889,14 @@ held, repeat the same indexed command or reboot the carrier to verify
 from the saved release record. Neither retries a recorded separation.
 The carrier must verify both payloads before disposal.
 
-Each detached relay checks for an independent orbit and clearance before
-opening any folded panels and aiming for the Sun. For nearby vessels it
-requires at least 10 m between centers and 5 m between projected bounds
-on two checks a second apart. Watch for obstructions along the panel swing.
+Once in an independent orbit, B opens its antennas and panels after
+**60 seconds clear at 1×**. It can deploy earlier if no other vessel is
+within 100 m for one second, or if you press **Space in the focused
+`scansat_core2` terminal** after clearance. Space outside that terminal
+can stage the active ship. Early keys are discarded. Every path requires
+at least one second with 10 m between centers and 5 m between projected
+bounds. Warp, lost clearance or a sampling gap over two seconds resets
+the timer. Watch for obstructions along the panel swing.
 The relay requests scanning at 60% charge and stops it at 30%. Check the
 relay terminals and SCANsat status before leaving physics range.
 

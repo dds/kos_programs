@@ -54,32 +54,19 @@ GLOBAL FUNCTION phaseFair {
     phaseFairing().
 }
 
-// Inboard radar panels cannot swing through the carrier. Index the entire
-// tagged branch, including panels on children of the experiment or battery.
-LOCAL FUNCTION _launchStowedPanels {
-    LOCAL ids IS LIST().
-    LOCAL pending IS SHIP:PARTSTAGGED("scansat_decoupler2").
-    LOCAL i IS 0.
-    UNTIL i >= pending:LENGTH {
-        LOCAL part_ IS pending[i].
-        ids:ADD(part_:UID).
-        FOR child IN part_:CHILDREN { pending:ADD(child). }
-        SET i TO i+1.
-    }
-    RETURN ids.
-}
-
 GLOBAL FUNCTION phaseExtendAnts {
     // Nothing deployable -> nothing to wait for. Fixed antennas
     // and fixed panels need no altitude gate (flight-found: a
     // craft with only fixed antennas stalled here twice).
+    LOCAL stowed IS stowedRelayParts().
+    IF stowed:LENGTH > 0 { mLog("STATS ANTS scansat_core2 antennas and panels reserved for deployment after separation."). }
     LOCAL deployables IS FALSE.
     IF SHIP:PARTSTAGGED("extend_bay"):LENGTH > 0 {
         SET deployables TO TRUE.
     }
     FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("ModuleDeployableAntenna")
-                OR p:HASMODULE("ModuleDeployableSolarPanel") {
+        IF NOT stowed:CONTAINS(p:UID) AND (p:HASMODULE("ModuleDeployableAntenna")
+                OR p:HASMODULE("ModuleDeployableSolarPanel")) {
             SET deployables TO TRUE.
         }
     }
@@ -115,8 +102,6 @@ GLOBAL FUNCTION phaseExtendAnts {
     }
     IF ABORT { RETURN. }
     _openExtendBays().
-    LOCAL stowed IS _launchStowedPanels().
-    IF stowed:LENGTH > 0 { mLog("Keeping scansat_core2 panels folded until clear."). }
     FOR p IN SHIP:PARTS {
         IF p:HASMODULE("ModuleDeployableSolarPanel") AND NOT stowed:CONTAINS(p:UID) {
             LOCAL sm IS p:GETMODULE("ModuleDeployableSolarPanel").
@@ -124,12 +109,7 @@ GLOBAL FUNCTION phaseExtendAnts {
         }
     }
     mLog("Solar panels deployed.").
-    FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("ModuleDeployableAntenna") {
-            LOCAL am IS p:GETMODULE("ModuleDeployableAntenna").
-            IF am:HASEVENT("Extend Antenna") { am:DOEVENT("Extend Antenna"). }
-        }
-    }
+    extendCarrierAntennas(stowed).
     mLog("Antennas deployed.").
     // Stall instrumentation — flight-found twice: the mainline
     // froze between the line above and nextPhase for ~40s during

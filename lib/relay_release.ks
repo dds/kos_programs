@@ -23,20 +23,26 @@ GLOBAL FUNCTION relayAlignRelease {
 
 GLOBAL FUNCTION relayReleasePayload {
 
-    PARAMETER idx, contextCheck, validateReleased, allowPanels IS TRUE.
+    PARAMETER idx, contextCheck, validateReleased, deployBeforeRelease IS TRUE.
     IF stateGet("relay_"+idx+"_record",LEXICON()):LENGTH > 0
             OR stateGet("relay_"+idx+"_intent",LEXICON()):LENGTH > 0 { RETURN FALSE. }
     LOCAL info IS relayPayloadInfo(idx).
     IF NOT info["OK"] OR NOT contextCheck:CALL() { RETURN FALSE. }
     IF NOT relayAlignRelease(contextCheck) { RETURN FALSE. }
     IF NOT thrustCutoffOk() { UNLOCK STEERING. RETURN FALSE. }
-    relayActivatePayload(info,allowPanels).
-    LOCAL deadline IS TIME:SECONDS+30.
-    UNTIL relayAntennaReady(info) OR TIME:SECONDS >= deadline OR NOT contextCheck:CALL() { WAIT 0.1. }
-    IF NOT relayAntennaReady(info) OR NOT contextCheck:CALL() { UNLOCK STEERING. RETURN FALSE. }
+    IF deployBeforeRelease {
+        relayActivatePayload(info).
+        LOCAL deadline IS TIME:SECONDS+30.
+        UNTIL relayAntennaReady(info) OR TIME:SECONDS >= deadline OR NOT contextCheck:CALL() { WAIT 0.1. }
+        IF NOT relayAntennaReady(info) { UNLOCK STEERING. RETURN FALSE. }
+    }
     // Recheck the complete branch after alignment/deployment waits.
     SET info TO relayPayloadInfo(idx).
-    IF NOT info["OK"] { UNLOCK STEERING. RETURN FALSE. }
+    IF NOT info["OK"] OR NOT contextCheck:CALL() { UNLOCK STEERING. RETURN FALSE. }
+    IF NOT deployBeforeRelease AND NOT relayPayloadStowed(info) {
+        mLogWarn("Release held. Verify folded antennas and panels before separation.").
+        UNLOCK STEERING. RETURN FALSE.
+    }
     LOCAL dc IS info["DC"].
     LOCAL root IS info["PARTS"][0].
     LOCAL key IS "relay_"+idx.

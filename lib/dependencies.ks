@@ -55,7 +55,7 @@ GLOBAL FUNCTION dependencyLibs {
         "landing_disposal", LIST("landing_config", "landing_math", "vessel_hardware"),
         "landing", LIST("landing_main", "landing_divert"),
         "landing_site", LIST("landing_config"),
-        "abort", LIST(),
+        "abort", LIST("recovery"),
         "launch", LIST("launch_payload"),
         "launch_core", LIST("orbit", "countdown", "launch_window", "thrust_cutoff", "utils", "recovery"),
         "launch_payload", LIST("launch_core"),

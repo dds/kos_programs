@@ -190,6 +190,11 @@ GLOBAL FUNCTION missionTypeCacheRoots {
                 IF phaseName = currentPhase { SET seen TO TRUE. }
             }
             IF parked { RETURN roots. }
+            // The carrier can lose its archive link when A leaves. Cache the
+            // explicit release command as data only, never execute it at boot.
+            IF SEQUENCE:CONTAINS("SCAN_PAIR") AND (currentPhase = "SHAPE" OR currentPhase = "SCAN_PAIR") {
+                roots:ADD("cmd/scanpair").
+            }
             // After release A the carrier returns to SHAPE. Keep that band
             // through the release review alongside the forward disposal leg.
             IF currentPhase = "SCAN_PAIR" AND SEQUENCE:CONTAINS("SHAPE") {

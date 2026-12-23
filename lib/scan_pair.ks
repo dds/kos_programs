@@ -186,7 +186,7 @@ LOCAL FUNCTION _scanSelectLeg {
     } ELSE {
         IF NOT scanReleased(1) { RETURN FALSE. }
         stateSaveReloadState("SCAN_CARRIER_ONLY","SCAN_DISPOSE","SCAN_DISPOSE").
-        PRINT "B released. Check clearance. REBOOT. for carrier disposal.".
+        PRINT "B released. Stay at 1x. Check B antennas and panels before REBOOT. for disposal.".
     }
     RETURN TRUE.
 }
@@ -241,8 +241,10 @@ GLOBAL FUNCTION scanPairReview {
     }
     IF NOT _scanReady(idx) { PRINT "Check polar orbit, payload, active engine and reserve.". RETURN FALSE. }
     IF requested <> idx {
+        LOCAL commandPath IS "0:/cmd/scanpair.ks".
+        IF EXISTS("1:/cmd/scanpair.ksm") { SET commandPath TO "1:/cmd/scanpair.ksm". }
         PRINT "Review orbit and separation path. Release only with".
-        PRINT "RUNPATH("+CHAR(34)+"0:/cmd/scanpair.ks"+CHAR(34)+","+idx+").".
+        PRINT "RUNPATH("+CHAR(34)+commandPath+CHAR(34)+","+idx+").".
         RETURN FALSE.
     }
     stateSet("scan_campaign",_scanCampaign()).

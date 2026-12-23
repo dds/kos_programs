@@ -9,16 +9,36 @@ GLOBAL FUNCTION archiveFlightLog {
     RETURN TRUE.
 }
 
-GLOBAL FUNCTION safeDeployAntennas {
-    LOCAL safe IS SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED"
-        OR SHIP:VELOCITY:SURFACE:MAG < 50.
-    IF NOT safe { RETURN FALSE. }
+// The inboard SCANsat owns deployment after separation. Exclude its
+// entire branch from launch and recovery, including parts under batteries.
+GLOBAL FUNCTION stowedRelayParts {
+    LOCAL ids IS LIST().
+    LOCAL pending IS SHIP:PARTSTAGGED("scansat_decoupler2").
+    LOCAL i IS 0.
+    UNTIL i >= pending:LENGTH {
+        LOCAL part_ IS pending[i].
+        ids:ADD(part_:UID).
+        FOR child IN part_:CHILDREN { pending:ADD(child). }
+        SET i TO i+1.
+    }
+    RETURN ids.
+}
+
+GLOBAL FUNCTION extendCarrierAntennas {
+    PARAMETER stowed.
     FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("ModuleDeployableAntenna") {
+        IF p:HASMODULE("ModuleDeployableAntenna") AND NOT stowed:CONTAINS(p:UID) {
             LOCAL am IS p:GETMODULE("ModuleDeployableAntenna").
             IF am:HASEVENT("Extend Antenna") { am:DOEVENT("Extend Antenna"). }
         }
     }
+}
+
+GLOBAL FUNCTION safeDeployAntennas {
+    LOCAL safe IS SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED"
+        OR SHIP:VELOCITY:SURFACE:MAG < 50.
+    IF NOT safe { RETURN FALSE. }
+    extendCarrierAntennas(stowedRelayParts()).
     mLog("Antennas deployed (recovery).").
     RETURN TRUE.
 }

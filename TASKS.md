@@ -18,10 +18,11 @@ original investigations, completed changes and superseded plans. Use the
   terrain, powered capture, arrival reserve and preburn revalidation. The
   synthetic replay reaches powered validation but cannot verify shadows.
 
-- [ ] **Espoir scanner pairs** — Flight-test the three processors on the
-  shared boot. Confirm only A opens panels in ANTS, B waits through a
-  zero-force release and both relays scan and point at the Sun once clear.
-  Verify both operator stops, second LAN, carrier link and disposal Pe.
+- [ ] **Espoir scanner pairs** — C1 reached Mun transfer. Confirm only A
+  opens antennas and panels in ANTS. Check B's zero-force release, the
+  60 s clearance timer, 100 m and terminal Space shortcuts, and both
+  relays' scanning and solar aim. Verify second LAN, carrier link, cached
+  release command and disposal Pe.
 
 - [ ] **Operational parking trim** — C1.3 recovered XING, captured and
   reached LANDING_REVIEW with 2,886.5 m/s. At UT 6537913.7 the 0.887 m/s

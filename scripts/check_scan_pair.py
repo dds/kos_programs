@@ -18,6 +18,11 @@ class Name(Text):
     TOLOWER=property(lambda s:Text(s.lower()))
 
 
+class Keys(list):
+    HASCHAR=property(bool)
+    def GETCHAR(self):return self.pop(0)
+
+
 def place(vessel, distance):
     vessel.UNPACKED=vessel.LOADED=True
     vessel.ISDEAD=False
@@ -81,10 +86,12 @@ def fixture(body='Minmus'):
         ship.ORBIT=relay.Orbit(ship.BODY,ship.BODY.RADIUS+node.ORBIT.PERIAPSIS)
         return True
     env.update(getTarget=lambda:Name(cfg['TARGET_']),VDOT=dot,fixture_targets=lambda:[ship,*released],MOD=lambda x,y:x%y,SIN=lambda x:math.sin(math.radians(x)),
+               EXISTS=lambda p:p=='1:/cmd/scanpair.ksm',launchSeq=cfg['SEQUENCE'],EXTEND_ALT=73000,
+               TERMINAL=NS(INPUT=Keys()),UNCHAR=ord,MIN=min,
                CHAR=lambda x:Text(chr(int(x))),missionOverrideUpdate=env.update,
                stateSaveReloadState=reload_,planLowerPe=lower,executeManeuver=execute,
                mLogSummary=lambda *_:None,phaseShouldYield=False,xferSeq=cfg['SEQUENCE'])
-    for src in (PAIR,DISPOSE,STATION,(ROOT/'lib/launch_payload.ks').read_text()):
+    for src in (PAIR,DISPOSE,STATION,(ROOT/'lib/launch_payload.ks').read_text(),(ROOT/'lib/recovery.ks').read_text()):
         src=src.replace('LIST TARGETS IN nearby.', 'SET nearby TO fixture_targets().')
         for name in re.findall(r'(?:LOCAL|GLOBAL) FUNCTION (\w+)',src):
             env[name]=lambda *args,n=name,s=src:relay.invoke(s,n,env,*args)
@@ -111,12 +118,33 @@ def check_pad():
     print('PASS: pad inventory accepts inactive stage -1 and blocks assigned or invalid stages on either payload')
 
 
+def check_ants():
+    env,ship,_,events,_,_=fixture('Mun')
+    ship.ALTITUDE=85000
+    # Two antennas on each OKTO, with one nested under the command part.
+    branches=[]
+    for idx in (1,2):
+        parts=ship.PARTSTAGGED('scansat_decoupler'+str(idx))[0].CHILDREN
+        extra=relay.Part('ant-extra'+str(idx),modules={'ModuleDeployableAntenna':relay.Module(['Extend Antenna'])})
+        parts[0].CHILDREN.append(extra)
+        ship.PARTS.append(extra)
+        branches.append([parts[1].GETMODULE('ModuleDeployableAntenna'),
+                         extra.GETMODULE('ModuleDeployableAntenna'),
+                         parts[2].GETMODULE('ModuleDeployableSolarPanel')])
+    env['phaseExtendAnts']()
+    assert events==['next'] and all(m.calls for m in branches[0])
+    ship.STATUS='LANDED'
+    assert env['safeDeployAntennas']()
+    assert all(not m.calls for m in branches[1])
+    print('PASS: ANTS and recovery leave all inboard antennas and panels stowed')
+
+
 def check_deployment():
     for body in ('Minmus','Mun','Kerbin'):
         env,ship,saved,events,released,nodes=fixture(body)
         assert env['SEQUENCE'][0]=='SCAN_CHECK' and env['SEQUENCE'][-4:]==['SHAPE','SCAN_PAIR','SCAN_DISPOSE','DONE']
         assert env['scanPairInventory']() and not env['scanStationFree']()
-        stowed=env['_launchStowedPanels']()
+        stowed=env['stowedRelayParts']()
         assert 'sol2-0' in stowed and 'sol1-0' not in stowed
         assert not env['scanPairReview']() and not env['scanPairReview'](2) and not released
         assert env['scanPairReview'](1) and len(released)==1 and saved['phase']=='SHAPE'
@@ -135,11 +163,86 @@ def check_deployment():
             env.update(SHIP=sat,CORE=NS(PART=sat.PARTS[0],TAG='scansat_core'+str(idx)))
             assert env['scanStationFree']() and env['scanStationClear']()
             panel=sat.PARTS[2].GETMODULE('ModuleDeployableSolarPanel')
+            antenna=sat.PARTS[1].GETMODULE('ModuleDeployableAntenna')
+            assert antenna.calls==(['Extend Antenna'] if idx==1 else [])
             assert panel.calls==(['Extend Solar Panel'] if idx==1 else [])
-            env['relayActivatePayload'](relay.Map(PARTS=sat.PARTS))
-            assert panel.calls[-1]=='Extend Solar Panel'
+            start=env['TIME'].SECONDS
+            env['_stationDeploy']()
+            assert env['TIME'].SECONDS-start==(1 if idx==1 else 60)
+            assert panel.calls[-1]=='Extend Solar Panel' and antenna.calls==['Extend Antenna']
             assert sat.PERIAPSIS>=70000
     print('PASS: two explicit releases, actual LAN wrap, carrier-only disposal at all three bodies')
+
+
+def check_clearance_dwell():
+    env,ship,saved,events,released,_=fixture('Mun')
+    assert env['scanPairReview'](1)
+    ship.ORBIT.LAN=env['SHAPE_LAN']
+    ship.ORBIT.a=ship.BODY.RADIUS+env['SHAPE_AP']
+    saved['phase']='SCAN_PAIR'
+    branch=ship.PARTSTAGGED('scansat_decoupler2')[0].CHILDREN
+    antenna=branch[1].GETMODULE('ModuleDeployableAntenna')
+    panel=branch[2].GETMODULE('ModuleDeployableSolarPanel')
+    for module,extended in ((antenna,'Retract Antenna'),(panel,'Retract Solar Panel')):
+        original=module.events
+        module.events={extended}
+        assert not env['scanPairReview'](2) and len(released)==1 and 'relay_2_intent' not in saved
+        module.events=original
+    assert env['scanPairReview'](2)
+    sat=released[-1]
+    place(released[0],1000)
+    place(sat,1)
+    env.update(SHIP=sat,CORE=NS(PART=sat.PARTS[0],TAG='scansat_core2'))
+    clock=env['TIME']
+    start=clock.SECONDS
+    def wait(dt):
+        assert not antenna.calls and not panel.calls
+        clock.SECONDS+=dt
+        elapsed=clock.SECONDS-start
+        if elapsed==20: place(sat,16)
+        if elapsed==30: place(sat,8)
+        if elapsed==31: place(sat,16)
+        env['WARP']=1 if elapsed==40 else 0
+        if elapsed==50: clock.SECONDS+=20
+    env['fixture_wait']=wait
+    env['_stationDeploy']()
+    assert clock.SECONDS-start==130 and antenna.calls==['Extend Antenna'] and panel.calls==['Extend Solar Panel']
+    print('PASS: B requires 60s of fresh clearance after proximity, warp and a sampling gap')
+
+
+def check_early_deploy():
+    for trigger in ('space','distance'):
+        env,ship,saved,events,released,_=fixture()
+        assert env['scanPairReview'](1)
+        ship.ORBIT.LAN=env['SHAPE_LAN']
+        ship.ORBIT.a=ship.BODY.RADIUS+env['SHAPE_AP']
+        saved['phase']='SCAN_PAIR'
+        assert env['scanPairReview'](2)
+        sat=released[-1]
+        place(released[0],1000)
+        place(sat,2)
+        env.update(SHIP=sat,CORE=NS(PART=sat.PARTS[0],TAG='scansat_core2'))
+        keys=env['TERMINAL'].INPUT
+        keys.append(' ')
+        clock=env['TIME']
+        start=clock.SECONDS
+        def wait(dt):
+            clock.SECONDS+=dt
+            elapsed=clock.SECONDS-start
+            if elapsed==1: keys.append(' ')  # unsafe, never queue
+            if elapsed==4: place(sat,99)
+            if elapsed==6: keys.append('x')
+            if elapsed==8: place(sat,100)
+            if elapsed==8.5: place(sat,99)
+            if elapsed==12:
+                if trigger=='space': keys.append(' ')
+                else: place(sat,100)
+        env['fixture_wait']=wait
+        env['_stationDeploy']()
+        assert clock.SECONDS-start==(12 if trigger=='space' else 13)
+        assert sat.PARTS[1].GETMODULE('ModuleDeployableAntenna').calls==['Extend Antenna']
+        assert sat.PARTS[2].GETMODULE('ModuleDeployableSolarPanel').calls==['Extend Solar Panel']
+    print('PASS: B accepts fresh Space once clear or sustained 100 m separation, ignoring stale and unsafe keys')
 
 
 def check_manual_clearance():
@@ -209,6 +312,9 @@ if __name__=='__main__':
     assert 'maneuver' not in closure(phases['scan_pair']+['scan_station'],deps)
     assert 'maneuver' in closure(phases['scan_dispose'],deps)
     check_pad()
+    check_ants()
     check_deployment()
+    check_clearance_dwell()
+    check_early_deploy()
     check_manual_clearance()
     check_holds()
