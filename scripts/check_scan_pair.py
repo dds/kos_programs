@@ -78,17 +78,47 @@ def fixture(body='Minmus'):
     saved.update(vehicle='Espoir',mission_id=cfg['MISSION_ID'],phase='SCAN_PAIR')
     def reload_(reason,phase,band):
         saved.update(phase=phase,reload_next_band=band)
+    class DisposalNode:
+        NORMAL=0
+        RADIALOUT=0
+        def __init__(self,pe):
+            self.TIME=env['TIME'].SECONDS+2
+            self.radius=ship.BODY.RADIUS+ship.APOAPSIS
+            self.v=math.sqrt(ship.BODY.MU/self.radius)
+            self.PROGRADE=math.sqrt(ship.BODY.MU*(2/self.radius-2/(self.radius+ship.BODY.RADIUS+pe)))-self.v
+        @property
+        def BURNVECTOR(self):return Vec((self.PROGRADE,self.NORMAL,0))
+        DELTAV=property(lambda s:s.BURNVECTOR)
+        @property
+        def ORBIT(self):
+            speed2=(self.v+self.PROGRADE)**2+self.NORMAL**2
+            a=1/(2/self.radius-speed2/ship.BODY.MU)
+            return NS(BODY=ship.BODY,PERIAPSIS=2*a-self.radius-ship.BODY.RADIUS)
     def lower(pe):
-        nd=NS(TIME=env['TIME'].SECONDS+2,ORBIT=NS(BODY=ship.BODY,PERIAPSIS=pe),DELTAV=NS(MAG=46))
+        nd=DisposalNode(pe)
         env['fixture_add'](nd)
         return nd
-    def execute():
+    def execute(trim,guard):
         node=nodes[0]
-        assert node.TIME-env['TIME'].SECONDS>=180
-        events.append(('dispose',node.ORBIT.PERIAPSIS))
+        assert trim==0 and node.TIME-env['TIME'].SECONDS>=180
+        assert abs(math.degrees(math.atan2(abs(node.NORMAL),-node.PROGRADE))-20)<1e-7
+        ship.FACING.FOREVECTOR=node.BURNVECTOR.NORMALIZED
+        env.get('before_ignition',lambda:None)()
+        if not guard.CALL(node):
+            env['fixture_remove'](node)
+            events.append('veto')
+            return False
+        events.append(('dispose',round(node.ORBIT.PERIAPSIS,5)))
         env['fixture_remove'](node)
         ship.ORBIT=relay.Orbit(ship.BODY,ship.BODY.RADIUS+node.ORBIT.PERIAPSIS)
         return True
+    ship.UP=NS(VECTOR=Vec((0,0,1)))
+    ship.PROGRADE.FOREVECTOR=Vec((1,0,0))
+    ship.VELOCITY=NS(ORBIT=Vec((100,0,0)))
+    env.update(POSITIONAT=lambda v,t:v.POSITION,TAN=lambda d:math.tan(math.radians(d)))
+    class NodeList:
+        LENGTH=property(lambda s:len(nodes))
+    env['ALLNODES']=NodeList()
     env.update(getTarget=lambda:Name(cfg['TARGET_']),VDOT=dot,fixture_targets=lambda:[ship,*released],MOD=lambda x,y:x%y,SIN=lambda x:math.sin(math.radians(x)),
                EXISTS=lambda p:p=='1:/cmd/scanpair.ksm',launchSeq=cfg['SEQUENCE'],EXTEND_ALT=76000,FAIRING_COAST_ALT=74000,
                TERMINAL=NS(INPUT=Keys()),UNCHAR=ord,MIN=min,
@@ -291,9 +321,13 @@ def check_deployment():
         assert not env['scanPairReview'](1) and len(released)==1
         assert env['scanPairReview'](2) and len(released)==2
         assert env['scanDisposalReady']() and saved['phase']=='SCAN_DISPOSE'
+        for i,satellite in enumerate(released):
+            place(satellite,200*(i+1))
+            satellite.VELOCITY=ship.VELOCITY
         env['phaseScanDispose']()
         assert ('dispose',25000 if body=='Kerbin' else -5000) in events and 'next' in events and not nodes,(body,events,nodes)
         for idx,sat in enumerate(released,1):
+            place(sat,idx*20)
             env.update(SHIP=sat,CORE=NS(PART=sat.PARTS[0],TAG='scansat_core'+str(idx)))
             assert env['scanStationFree']() and env['scanStationClear']()
             panel=sat.PARTS[2].GETMODULE('ModuleDeployableSolarPanel')
@@ -306,6 +340,39 @@ def check_deployment():
             assert panel.calls[-1]=='Extend Solar Panel' and antenna.calls==(['Extend Antenna'] if idx==1 else B_CLEAR)
             assert sat.PERIAPSIS>=70000
     print('PASS: two explicit releases, actual LAN wrap, carrier-only disposal at all three bodies')
+
+
+def check_disposal_clearance():
+    for fault in ('close-turn','close-node','unsafe-both','mirror','live-close','closing','exhaust','spin','damage'):
+        env,ship,saved,events,released,nodes=fixture('Kerbin')
+        assert env['scanPairReview'](1)
+        ship.ORBIT.LAN=env['SHAPE_LAN']
+        ship.ORBIT.a=ship.BODY.RADIUS+env['SHAPE_AP']
+        saved['phase']='SCAN_PAIR'
+        assert env['scanPairReview'](2)
+        a,b=released
+        a.VELOCITY=b.VELOCITY=ship.VELOCITY
+        place(a,5000)
+        place(b,200)
+        line=Vec((-200,200*math.tan(math.radians(20)),0))
+        if fault=='close-turn':place(b,15)
+        if fault=='close-node':env['POSITIONAT']=lambda v,t:Vec((60,0,0)) if v==b else v.POSITION
+        if fault=='spin':ship.ANGULARVEL.MAG=.01
+        if fault in ('mirror','unsafe-both'):b.POSITION=line
+        if fault=='unsafe-both':a.POSITION=Vec((line[0],-line[1],0))
+        def ignition():
+            if fault=='mirror':assert nodes[0].NORMAL<0
+            if fault=='live-close':place(b,7.6)
+            if fault=='closing':b.VELOCITY=NS(ORBIT=Vec((100,4,0)))
+            if fault=='exhaust':b.POSITION=-line
+            if fault=='damage':b.PARTS.pop()
+        env['before_ignition']=ignition
+        env['phaseScanDispose']()
+        assert not nodes and not env['steering_lock'][0],fault
+        assert ('next' in events)==(fault=='mirror'),(fault,events)
+        assert ('veto' in events)==(fault in ('live-close','closing','exhaust')),(fault,events)
+        assert (events[-1]=='hold')==(fault!='mirror'),fault
+    print('PASS: near-field slew, mirrored escape, both paths obstructed and live ignition clearance after coast')
 
 
 def check_clearance_dwell():
@@ -478,6 +545,7 @@ if __name__=='__main__':
     check_release_alignment()
     check_radio_interlocks()
     check_deployment()
+    check_disposal_clearance()
     check_clearance_dwell()
     check_early_deploy()
     check_carrier_recovery()

@@ -209,7 +209,7 @@ LOCAL FUNCTION _scanSelectLeg {
     } ELSE {
         IF NOT scanReleased(1) { RETURN FALSE. }
         stateSaveReloadState("SCAN_CARRIER_ONLY","SCAN_DISPOSE","SCAN_DISPOSE").
-        PRINT "B released. Stay at 1x. Check B antennas and panels before REBOOT. for disposal.".
+        PRINT "B released. Stay at 1x. Check antennas and panels. Get 100 m clear before disposal REBOOT.".
     }
     RETURN TRUE.
 }

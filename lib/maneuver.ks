@@ -96,6 +96,7 @@ LOCAL FUNCTION _burnWaitAbort {
 
 GLOBAL FUNCTION executeManeuver {
     PARAMETER parkingTrimLimit IS 0.
+    PARAMETER ignitionCheck IS "".
     LOCAL resumeRequested IS BURN_RESUME_REQUESTED.
     SET BURN_RESUME_REQUESTED TO FALSE.
     // A throttle lock does not clear the pilot setting it overrides.
@@ -282,6 +283,21 @@ GLOBAL FUNCTION executeManeuver {
             + " remainingDv=" + ROUND(nd:DELTAV:MAG, 4)
             + " setupDv=" + ROUND(bdv, 4)
             + " angularRate=" + ROUND(SHIP:ANGULARVEL:MAG, 4)).
+    }
+    // A caller can veto an unflown burn after the KAC wait. Never
+    // authorize a later generic resume of an unsafe disposal node.
+    IF ignitionCheck <> "" AND NOT ignitionCheck:CALL(nd) {
+        UNLOCK STEERING.
+        LOCAL stopped IS thrustCutoffOk().
+        LOCAL restored IS burnThrustRestore().
+        IF aid <> "" { DELETEALARM(aid). }
+        IF stopped AND restored AND NOT resuming AND NOT ABORT AND HASNODE
+                AND NEXTNODE = nd AND ALLNODES:LENGTH = 1 AND ABS(nd:TIME-ntm) < 0.5 {
+            _ren(ntm).
+            _cpb("ignition-check").
+        }
+        mLogWarn("Pre-ignition check failed. No burn. Check clearance and node before retrying.").
+        RETURN FALSE.
     }
     LOCAL ie IS VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR).
     IF ie > 15 {

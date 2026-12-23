@@ -65,7 +65,10 @@ def check_physical_controls_and_integration():
         assert env['burnThrustRestore']() and [eng.THRUSTLIMIT for eng in engines]==[100,50,0]
     execute=function_body(BURN,'executeManeuver')
     assert execute.index('burnThrustRestore()')<execute.index('_burnLimitThrust(bdv)')
-    assert execute.count('burnThrustRestore()')==5
+    assert execute.count('burnThrustRestore()')==6
+    veto=execute[execute.index('IF ignitionCheck'):execute.index('LOCAL ie IS VANG')]
+    assert veto.index('thrustCutoffOk()')<veto.index('burnThrustRestore()')<veto.index('_cpb(')
+    assert execute.index('IF ignitionCheck')<execute.index('stateSet("burn_started"')
     assert 'engine_thrust_restore' not in function_body(BURN,'_cpb') # Separate durable restore intent.
     assert 'bootLibLoad("burn_limits")' in function_body(BOOT,'bootPreamble')
     print('PASS: restoration refuses nonzero/invalid controls or inactive craft and retains intent; normal/failure/missed-window executor exits share exact restoration and boot recovers interrupted preparation')

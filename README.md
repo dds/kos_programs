@@ -4894,9 +4894,20 @@ and disposal. Automatic burn staging is disabled.
    retracts B's antennas automatically before detaching B. Each release
    requires the requested antenna position for three seconds and checks
    it again before firing. A timeout holds the carrier for inspection.
-   Wait for `B released` and verify B's
-   antennas and panels have opened before `REBOOT.` for disposal. The target
-   Pe is −5 km at either moon and 25 km at Kerbin.
+   Wait for `B released` and verify B's antennas and panels have opened.
+6. Let the carrier drift at least **100 m clear and moving away** before
+   `REBOOT.` for disposal. The carrier needs 30 m of space to turn 20°
+   off prograde before planning. Its disposal burn aims 20° out of plane
+   from retrograde and tries the opposite side if the first path is blocked.
+   Target Pe remains −5 km at either moon and 25 km at Kerbin.
+
+The carrier checks predicted separation at the node and live separation
+before ignition. It holds inside 100 m or if a nearby vessel is within
+30 m of the thrust or exhaust line after allowing for 15 seconds of
+relative drift at ignition. If held, check separation and the node before
+retrying. After the burn, the carrier compares part IDs on identifiable
+loaded relays. This cannot detect a broken hinge on a still-attached part
+or verify unloaded relays.
 
 With zero force, keep the carrier active and both vessels loaded at 1×.
 Once the separator has fired, gently move the carrier away to at least
