@@ -379,7 +379,7 @@ LOCAL FUNCTION _logSolarSearchGuard {
 // calls validate/reuse it before searching. Every decision is by measured
 // flow, so no panel-layout assumption is needed:
 //   1. Validate the saved axis against its measured peak, when available.
-//   2. Otherwise measure the six panel-part axes.
+//   2. Otherwise try the preferred panel axes, saving 6 for last.
 //   3. Fine-tune the winner with measured tilts, then cache and hold it.
 // ============================================================
 GLOBAL FUNCTION orientForSolar {
@@ -422,7 +422,19 @@ GLOBAL FUNCTION orientForSolar {
     RETURN success.
 }
 
-// Cache first; otherwise measure six axes, refine their winner and hold it.
+// Without a comparable peak, require useful net power before skipping
+// further turns. A full battery cannot show a gain, but must not drain.
+LOCAL FUNCTION _solarChargeProven {
+    PARAMETER deadlineUt.
+    IF ABORT OR deadlineUt-TIME:SECONDS <= SOLAR_SETTLE_SECONDS+2 { RETURN FALSE. }
+    LOCAL before IS shipPowerFraction().
+    LOCAL charging IS shipBatteriesCharging(1,SOLAR_CHARGE_CHECK_MIN_DELTA).
+    RETURN (charging OR (before >= SOLAR_CHARGE_FULL_EC AND shipPowerFraction() >= before))
+        AND NOT ABORT AND WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED
+        AND NOT _solarSunOccluded() AND shipSolarFlow() > 0.
+}
+
+// Cache first; otherwise measure candidate axes, refine the winner and hold it.
 // No tracking probe, inferred panel type, or mid-scan attitude-dependent axes.
 LOCAL FUNCTION _solarOrient {
     PARAMETER forceSearch.
@@ -506,29 +518,37 @@ LOCAL FUNCTION _solarOrient {
     LOCAL side IS inv * pf:TOPVECTOR.
     LOCAL other IS inv * pf:STARVECTOR.
     LOCAL cands IS LIST(primary,side,-1 * primary,other,-1 * side,-1 * other).
-    mLog("Solar search: six fixed-panel axes for best energy flow.").
+    // Keep the original panel-frame IDs in diagnostics, independent of order.
+    mLog("Solar search order 5,2,3,4,1,6. Forced scans measure all six.").
     LOCAL bestFlow IS -1.
     LOCAL bestAxis IS primary.
     LOCAL note IS "best of 6".
-    LOCAL i IS 0.
-    UNTIL i >= cands:LENGTH {
-        IF NOT _solarAimSettle(cands[i],deadlineUt,lockSteering,"fixed-" + (i+1)) { RETURN FALSE. }
+    FOR axisId IN LIST(5,2,3,4,1,6) {
+        LOCAL trial IS cands[axisId-1].
+        IF NOT _solarAimSettle(trial,deadlineUt,lockSteering,"fixed-" + axisId) { RETURN FALSE. }
         LOCAL flow IS shipSolarFlow().
         IF flow < 0 {
             mLogWarn("Solar: no readable flow/exposure fields; search stopped.").
             UNLOCK STEERING.
             RETURN FALSE.
         }
-        mLog("STATS solar sample axis=" + (i + 1) + "/6 flow=" + ROUND(flow, 2)).
-        IF flow > bestFlow {
+        mLog("STATS solar sample axis=" + axisId + "/6 flow=" + ROUND(flow, 2)).
+        LOCAL improved IS flow > bestFlow.
+        IF improved {
             SET bestFlow TO flow.
-            SET bestAxis TO cands[i].
+            SET bestAxis TO trial.
         }
         IF NOT forceSearch AND referenceFlow > 0 AND flow >= referenceFlow * SOLAR_REUSE_RATIO {
             SET note TO "reference reached".
             BREAK.
         }
-        SET i TO i + 1.
+        IF NOT forceSearch AND referenceFlow <= 0 AND improved AND flow > 0 AND axisId <> 6 {
+            IF _solarChargeProven(deadlineUt) {
+                SET note TO "charge verified".
+                BREAK.
+            }
+            IF ABORT { IF NOT lockSteering { UNLOCK STEERING. } RETURN FALSE. }
+        }
     }
 
     IF bestFlow <= 0 {

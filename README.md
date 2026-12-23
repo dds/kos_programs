@@ -4638,8 +4638,15 @@ the flow threshold. SOI, scanner and relay coasts explicitly retain the solar
 steering lock; `steeringHeld` distinguishes this from an aim-only call that
 releases control. The target follows the Sun, with no intentional spin. These
 solar tolerances leave maneuver, landing and reentry pointing checks intact.
-Solar validates the cached axis first. If discovery is needed, it measures the
-six panel-part axes, then fine-tunes the winner. Four nearby tilts measure the
+Solar validates the cached axis first. If discovery is needed, it tries
+**5 → 2 → 3 → 4 → 1 → 6** in the first panel's frame. The numbers in the
+log still identify the same physical directions. Automatic searches stop
+at 90% of a comparable saved peak by default. Without a peak, a new best
+direction qualifies if solar flow stays positive and charge rises by more
+than 0.01 EC in one second, or holds steady at 99.5% or higher. Side 6 is
+the fallback. A forced search measures all six.
+
+The search then fine-tunes the winner. Four nearby tilts measure the
 flow gradient in two directions; a cosine estimate proposes a final direction,
 which is accepted only if its measured flow improves on the winner. This uses
 total panel flow, so multiple panel groups contribute. It is a bounded local
@@ -4663,12 +4670,8 @@ occluded and flow is zero. A forced search still runs.
 Fresh discoveries require a settled final return and positive daylight flow
 before replacing the cache.
 
-There is no tracking probe or inferred panel-type branch. Each turn snapshots
-a complete target attitude; the live lock follows Sun motion without using
-the vessel's changing attitude as its reference. The six candidates use
-quarter-turn steps. Automatic discovery can stop its coarse pass at a settled
-candidate reaching 90% of a valid saved peak; forced searches measure all six.
-Alignment, flow, eclipse and cache safeguards remain.
+Each turn snapshots a complete target attitude. The live lock follows Sun
+motion without using the vessel's changing attitude as its reference.
 Solar temporarily uses `SOLAR_MIN_IPU` (2000 by default), restoring the
 prior setting after success/failure or at the next boot after interruption.
 Boot-log archive copying is deferred during the search, so status messages

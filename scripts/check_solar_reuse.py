@@ -13,7 +13,7 @@ from check_runtime_contracts import KList
 SOURCE = (ROOT / 'lib/solar.ks').read_text() + (ROOT / 'lib/solar_readout.ks').read_text()
 SOURCE = SOURCE.replace('SAS OFF.', 'SET SAS TO FALSE.').replace('UNLOCK STEERING.', 'unlock().')
 # KerboScript concatenates scalar values into strings; Python does not.
-SOURCE = SOURCE.replace('"fixed-" + (i+1)', 'fixedLabel(i+1)')
+SOURCE = SOURCE.replace('"fixed-" + axisId', 'fixedLabel(axisId)')
 AERO = (ROOT/'lib/aerobrake.ks').read_text()
 PHASES = (ROOT/'lib/phases.ks').read_text()
 ks.SOURCES += '\n' + SOURCE+'\n'+AERO+'\n'+PHASES
@@ -68,6 +68,8 @@ def environment():
     env.update({name:float(value) for name,value in
                 re.findall(r'GLOBAL (SOLAR_\w+) IS (\d+(?:\.\d+)?)\.',SOURCE)})
     env['LEXICON'] = lambda *xs: Shares(zip(xs[::2],xs[1::2]))
+    env['shipBatteriesCharging'] = lambda *_: False
+    env['_solarChargeProven'] = lambda deadline: ks.call('_solarChargeProven',env,deadline)
     env['_solarShares'] = lambda: ks.call('_solarShares',env)
     env['_solarRetainedReference'] = lambda panels: ks.call('_solarRetainedReference',env,panels)
     env['solarPanelInfo'] = lambda: ks.call('solarPanelInfo', env)
@@ -422,15 +424,10 @@ def check_search_axis_route():
         env,*_=environment()
         expression=re.search(r'LOCAL cands IS (.*?)\.',function_body(SOURCE,'_solarOrient'))[1]
         axes=evaluate(expression,env|dict(primary=primary,side=side,other=other))
-        old=Items((primary,-primary,side,-side,other,-other))
-        angle=lambda aa,bb:math.degrees(math.atan2(float(np.linalg.norm(np.cross(aa,bb))),float(np.dot(aa,bb))))
-        assert len(axes)==6
-        assert all(any(np.linalg.norm(axis-candidate)<1e-10 for candidate in axes) for axis in old)
-        assert len({tuple(np.round(axis,8)) for axis in axes})==6
-        assert all(abs(angle(aa,bb)-90)<1e-8 for aa,bb in zip(axes,axes[1:]))
-        old_travel=sum(angle(aa,bb) for aa,bb in zip(old,old[1:]))
-        new_travel=sum(angle(aa,bb) for aa,bb in zip(axes,axes[1:]))
-        assert abs(old_travel-720)<1e-6 and abs(new_travel-450)<1e-6
+        expected=(primary,side,-primary,other,-side,-other)
+        assert len(axes)==6 and np.allclose(axes,expected)
+        order=evaluate(re.search(r'FOR axisId IN (LIST\(.*?\))',SOURCE)[1],env)
+        assert order==[5,2,3,4,1,6]
     # Execute the reordered full search with fixed panels on every possible
     # +/- part axis; the maximum must survive the ordering change.
     for wanted in (Vec(axis)*sign for axis in np.eye(3) for sign in (-1,1)):
@@ -443,11 +440,11 @@ def check_search_axis_route():
         assert ks.call('orientForSolar',env,True)
         assert finishes[-1][2]=='best of 6' and np.linalg.norm(finishes[-1][0]-wanted)<1e-10
         assert reading[0]==10
-    print('PASS: 60 rotated/reflected frames retain all six panel axes with fixed 90-degree steps; full scans recover every winning axis without a tracking probe')
+    print('PASS: 60 rotated/reflected frames retain panel IDs and prioritize 5,2,3,4,1,6; full scans recover every winning axis without a tracking probe')
 
 
 def check_reference_early_exit():
-    for stop_at in ('fixed-1','fixed-2'):
+    for stop_at in ('fixed-5','fixed-2','fixed-1','fixed-6'):
         env,saved,attempts,finishes,_,reading=environment()
         def aim(axis,deadline,keep,label,*_):
             attempts.append(label)
@@ -475,6 +472,43 @@ def check_reference_early_exit():
     assert ks.call('orientForSolar',env,True)
     assert finishes[-1][2]=='best of 6' and len(attempts)==7
     print('PASS: automatic discovery stops at a settled near-peak candidate; invalid benchmarks and forced scans retain all six; constant tracking-panel flow needs no special inference')
+
+
+def check_fallback_axis():
+    order=['fixed-'+str(i) for i in (5,2,3,4,1,6)]
+    for stop,full in ((1,False),(1,True),(2,False),(5,False),(6,False)):
+        env,saved,attempts,finishes,_,reading=environment()
+        saved.clear()
+        def aim(axis,deadline,keep,label,*_):
+            attempts.append(label)
+            if label!='best-hold':reading[0]=len(attempts)
+            return True
+        def charging(dt,minimum):
+            assert dt==1 and minimum==.01
+            env['TIME'].SECONDS+=dt
+            return not full and len(attempts)>=stop
+        env.update(_solarAimSettle=aim,shipBatteriesCharging=charging,shipPowerFraction=lambda:1 if full else .5)
+        assert ks.call('orientForSolar',env)
+        assert attempts==order[:stop]+['best-hold'],attempts
+        assert finishes[-1][2]==('charge verified' if stop<6 else 'best of 6')
+    # A usable benchmark takes precedence over a merely rising battery.
+    env,saved,attempts,finishes,_,reading=environment()
+    def weak(axis,deadline,keep,label,*_):
+        attempts.append(label)
+        reading[0]=10 if label in ('fixed-6','best-hold') else 8
+        return True
+    env.update(_solarAimSettle=weak,shipBatteriesCharging=lambda *_:True)
+    assert ks.call('orientForSolar',env)
+    assert attempts==['cache',*order,'best-hold'] and finishes[-1][2]=='reference reached'
+    env,saved,attempts,finishes,_,reading=environment()
+    saved.clear()
+    def abort_during_check(*_):
+        env['ABORT']=True
+        return True
+    env.update(_solarAimSettle=weak,shipBatteriesCharging=abort_during_check)
+    assert not ks.call('orientForSolar',env)
+    assert attempts==['fixed-5'] and not finishes and 'solar_axis' not in saved
+    print('PASS: fresh searches stop on net charging or steady full EC, keep 6 for weak results and respect Abort')
 
 
 def check_shared_search_budget():
@@ -531,13 +565,13 @@ def check_cached_hold_tolerance():
             return ks.call('_solarAimSettle',env,axis,deadline,keep,label,*tolerance)
         env['_solarAimSettle']=settle
         assert ks.call('orientForSolar',env,force,True,True,12)==expected
-        assert used[0]==(('fixed-1',()) if force else ('cache',(10,)))
+        assert used[0]==(('fixed-5',()) if force else ('cache',(10,)))
         assert env['TIME'].SECONDS<=12
         if expected:
             assert len(attempts)==1 and finishes[0][2]=='cached axis validated'
             assert 1<=env['TIME'].SECONDS<1.2
         else:assert not finishes and saved==before
-        if flow<9:assert used==[('cache',(10,)),('fixed-1',())]
+        if flow<9:assert used==[('cache',(10,)),('fixed-5',())]
     print('PASS: an eight-degree cached attitude is reused quickly only with near-peak flow; poor flow, excessive drift and forced search keep the stricter measurement path')
 
 
@@ -805,7 +839,7 @@ def check_eclipsed_discovery():
             assert not success and not attempts and not finishes and 'solar_axis_peak' not in saved
             env['_solarSunOccluded']=lambda:False
             assert ks.call('orientForSolar',env,False,True,True)
-        assert attempts[0][0]=='fixed-1'
+        assert attempts[0][0]=='fixed-5'
     print('PASS: automatic discovery waits for light only with eclipse and zero flow, then retries normally')
 
 
@@ -825,7 +859,7 @@ def check_refined_cache_upgrade():
     env,saved,attempts,_,_,_,_=refinement_fixture()
     saved.pop('solar_axis_peak')
     assert ks.call('orientForSolar',env,False,True,True)
-    assert attempts[0][0]=='fixed-1' and not any(row[0]=='cache' for row in attempts)
+    assert attempts[0][0]=='fixed-5' and not any(row[0]=='cache' for row in attempts)
     print('PASS: proven legacy cache refines without six-axis rediscovery, next call only validates; an unbenchmarked legacy axis does not duplicate the first turn')
 
 
@@ -899,6 +933,7 @@ if __name__ == '__main__':
     check_mid_turn_warp()
     check_long_turn_and_timeout_reason()
     check_search_axis_route()
+    check_fallback_axis()
     check_reference_early_exit()
     check_shared_search_budget()
     check_alignment_tolerances()
