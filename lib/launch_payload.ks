@@ -59,14 +59,14 @@ GLOBAL FUNCTION phaseExtendAnts {
     // and fixed panels need no altitude gate (flight-found: a
     // craft with only fixed antennas stalled here twice).
     LOCAL stowed IS stowedRelayParts().
-    IF stowed:LENGTH > 0 { mLog("STATS ANTS scansat_core2 antennas and panels reserved for deployment after separation."). }
+    IF stowed:LENGTH > 0 { mLog("STATS ANTS scansat_core2 antennas opening with A. B panels stay folded until clear."). }
     LOCAL deployables IS FALSE.
     IF SHIP:PARTSTAGGED("extend_bay"):LENGTH > 0 {
         SET deployables TO TRUE.
     }
     FOR p IN SHIP:PARTS {
-        IF NOT stowed:CONTAINS(p:UID) AND (p:HASMODULE("ModuleDeployableAntenna")
-                OR p:HASMODULE("ModuleDeployableSolarPanel")) {
+        IF p:HASMODULE("ModuleDeployableAntenna")
+                OR (p:HASMODULE("ModuleDeployableSolarPanel") AND NOT stowed:CONTAINS(p:UID)) {
             SET deployables TO TRUE.
         }
     }
@@ -130,7 +130,7 @@ GLOBAL FUNCTION phaseExtendAnts {
         }
     }
     mLog("Solar panels deployed.").
-    extendCarrierAntennas(stowed).
+    extendCarrierAntennas(LIST()).
     mLog("Antennas deployed.").
     // Stall instrumentation — flight-found twice: the mainline
     // froze between the line above and nextPhase for ~40s during

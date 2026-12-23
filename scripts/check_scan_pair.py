@@ -14,6 +14,10 @@ DISPOSE=(ROOT/'lib/scan_dispose.ks').read_text()
 STATION=(ROOT/'lib/scan_station.ks').read_text()
 
 
+B_RELEASE=['Extend Antenna','Retract Antenna']
+B_CLEAR=[*B_RELEASE,'Extend Antenna']
+
+
 class Name(Text):
     TOLOWER=property(lambda s:Text(s.lower()))
 
@@ -133,10 +137,14 @@ def check_ants():
                          parts[2].GETMODULE('ModuleDeployableSolarPanel')])
     env['phaseExtendAnts']()
     assert events==['next'] and all(m.calls for m in branches[0])
+    assert [m.calls for m in branches[1]]==[['Extend Antenna'],['Extend Antenna'],[]]
+    for m in branches[1][:2]:
+        m.events={'Extend Antenna'}
+        m.calls.clear()
     ship.STATUS='LANDED'
     assert env['safeDeployAntennas']()
     assert all(not m.calls for m in branches[1])
-    print('PASS: ANTS and recovery leave all inboard antennas and panels stowed')
+    print('PASS: ANTS extends both sets of radios, keeps B panels folded and recovery leaves B alone')
 
 
 def check_clearance():
@@ -149,6 +157,7 @@ def check_clearance():
         if outcome!='failed': saved['fairing_deployed']='true'
         a=ship.PARTSTAGGED('scansat_decoupler1')[0].CHILDREN
         hardware=[a[1].GETMODULE('ModuleDeployableAntenna'),a[2].GETMODULE('ModuleDeployableSolarPanel')]
+        hardware.append(ship.PARTSTAGGED('scansat_decoupler2')[0].CHILDREN[1].GETMODULE('ModuleDeployableAntenna'))
         start=env['TIME'].SECONDS
         def wait(dt):
             assert all(not m.calls for m in hardware)
@@ -204,11 +213,64 @@ def check_release_alignment():
         ok=env['scanPairReview'](1)
         assert ok==(fault=='none') and not env['steering_lock'][0],fault
         if ok:
-            assert len(released)==1 and 13<=saved['relay_1_intent']['TIME']-start<16
+            assert len(released)==1 and 16<=saved['relay_1_intent']['TIME']-start<19
         else:
             assert not released and 'relay_1_intent' not in saved and not dc.ISDECOUPLED
             if fault in ('spin','off-axis'):assert clock.SECONDS-start>=45
     print('PASS: moving Kerbin prograde, long slew and fresh settling, spin, drift, Abort and unavailable separator')
+
+
+def check_radio_interlocks():
+    for idx in (1,2):
+        for fault in ('delay','jam','ambiguous','abort','reversed','lost'):
+            env,ship,saved,_,released,_=fixture('Kerbin')
+            b=ship.PARTSTAGGED('scansat_decoupler2')[0]
+            first=b.CHILDREN[1].GETMODULE('ModuleDeployableAntenna')
+            other=relay.Module(['Extend Antenna'])
+            extra=relay.Part('extra',modules={'ModuleDeployableAntenna':other})
+            extra.SHIP=ship
+            b.CHILDREN.append(extra)
+            ship.PARTS.append(extra)
+            if idx==2:
+                assert env['scanPairReview'](1)
+                ship.ORBIT.LAN=env['SHAPE_LAN']
+                ship.ORBIT.a=ship.BODY.RADIUS+env['SHAPE_AP']
+                saved['phase']='SCAN_PAIR'
+            dc=ship.PARTSTAGGED('scansat_decoupler'+str(idx))[0]
+            sep=dc.GETMODULE('ModuleAnchoredDecoupler')
+            move,opposite=B_RELEASE if idx==1 else reversed(B_RELEASE)
+            assert not env['scanPairReview']() and not env['scanPairReview']('verify')
+            assert first.calls==other.calls==B_RELEASE[:idx-1]
+            clock=env['TIME']
+            moved=[]
+            def animate(name):
+                assert name==move
+                other.calls.append(name)
+                other.events.clear()
+                moved.append(clock.SECONDS)
+            def wait(dt):
+                clock.SECONDS+=dt
+                if moved and clock.SECONDS-moved[0]>=2:
+                    if fault=='abort':env['ABORT']=True
+                    if fault!='jam':other.events={opposite}
+            def check_event(name):
+                if fault=='reversed':other.events={move}
+                if fault=='lost':b.CHILDREN.remove(extra)
+                return name=='Decouple'
+            sep.HASEVENT=check_event
+            if fault=='ambiguous':other.events.add(opposite)
+            other.DOEVENT=animate
+            env['fixture_wait']=wait
+            ok=env['scanPairReview'](idx)
+            assert ok==(fault=='delay') and not env['steering_lock'][0],(idx,fault)
+            assert dc.ISDECOUPLED==ok and len(released)==idx-1+int(ok)
+            key=f'relay_{idx}_intent'
+            if ok:
+                assert first.calls==other.calls==B_RELEASE[:idx]
+                assert saved[key]['TIME']-moved[0]>=5
+            else:
+                assert key not in saved
+    print('PASS: each release waits for both B antennas, blocks jams, ambiguous states, Abort and late changes')
 
 
 def check_deployment():
@@ -236,12 +298,12 @@ def check_deployment():
             assert env['scanStationFree']() and env['scanStationClear']()
             panel=sat.PARTS[2].GETMODULE('ModuleDeployableSolarPanel')
             antenna=sat.PARTS[1].GETMODULE('ModuleDeployableAntenna')
-            assert antenna.calls==(['Extend Antenna'] if idx==1 else [])
+            assert antenna.calls==(['Extend Antenna'] if idx==1 else B_RELEASE)
             assert panel.calls==(['Extend Solar Panel'] if idx==1 else [])
             start=env['TIME'].SECONDS
             env['_stationDeploy']()
             assert env['TIME'].SECONDS-start==(1 if idx==1 else 60)
-            assert panel.calls[-1]=='Extend Solar Panel' and antenna.calls==['Extend Antenna']
+            assert panel.calls[-1]=='Extend Solar Panel' and antenna.calls==(['Extend Antenna'] if idx==1 else B_CLEAR)
             assert sat.PERIAPSIS>=70000
     print('PASS: two explicit releases, actual LAN wrap, carrier-only disposal at all three bodies')
 
@@ -255,11 +317,10 @@ def check_clearance_dwell():
     branch=ship.PARTSTAGGED('scansat_decoupler2')[0].CHILDREN
     antenna=branch[1].GETMODULE('ModuleDeployableAntenna')
     panel=branch[2].GETMODULE('ModuleDeployableSolarPanel')
-    for module,extended in ((antenna,'Retract Antenna'),(panel,'Retract Solar Panel')):
-        original=module.events
-        module.events={extended}
-        assert not env['scanPairReview'](2) and len(released)==1 and 'relay_2_intent' not in saved
-        module.events=original
+    panel.events={'Retract Solar Panel'}
+    assert not env['scanPairReview'](2) and len(released)==1 and 'relay_2_intent' not in saved
+    assert antenna.calls==['Extend Antenna']
+    panel.events={'Extend Solar Panel'}
     assert env['scanPairReview'](2)
     sat=released[-1]
     place(released[0],1000)
@@ -268,7 +329,7 @@ def check_clearance_dwell():
     clock=env['TIME']
     start=clock.SECONDS
     def wait(dt):
-        assert not antenna.calls and not panel.calls
+        assert antenna.calls==B_RELEASE and not panel.calls
         clock.SECONDS+=dt
         elapsed=clock.SECONDS-start
         if elapsed==20: place(sat,16)
@@ -278,7 +339,7 @@ def check_clearance_dwell():
         if elapsed==50: clock.SECONDS+=20
     env['fixture_wait']=wait
     env['_stationDeploy']()
-    assert clock.SECONDS-start==130 and antenna.calls==['Extend Antenna'] and panel.calls==['Extend Solar Panel']
+    assert clock.SECONDS-start==130 and antenna.calls==B_CLEAR and panel.calls==['Extend Solar Panel']
     print('PASS: B requires 60s of fresh clearance after proximity, warp and a sampling gap')
 
 
@@ -312,7 +373,7 @@ def check_early_deploy():
         env['fixture_wait']=wait
         env['_stationDeploy']()
         assert clock.SECONDS-start==(12 if trigger=='space' else 13)
-        assert sat.PARTS[1].GETMODULE('ModuleDeployableAntenna').calls==['Extend Antenna']
+        assert sat.PARTS[1].GETMODULE('ModuleDeployableAntenna').calls==B_CLEAR
         assert sat.PARTS[2].GETMODULE('ModuleDeployableSolarPanel').calls==['Extend Solar Panel']
     print('PASS: B accepts fresh Space once clear or sustained 100 m separation, ignoring stale and unsafe keys')
 
@@ -415,6 +476,7 @@ if __name__=='__main__':
     check_ants()
     check_clearance()
     check_release_alignment()
+    check_radio_interlocks()
     check_deployment()
     check_clearance_dwell()
     check_early_deploy()

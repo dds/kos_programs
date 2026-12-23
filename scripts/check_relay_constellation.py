@@ -74,6 +74,7 @@ class Module:
         assert name in self.events
         self.calls.append(name)
         if name=='Extend Antenna':self.events={'Retract Antenna'}
+        if name=='Retract Antenna':self.events={'Extend Antenna'}
 
 
 class Part:

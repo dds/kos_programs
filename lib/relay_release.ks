@@ -42,9 +42,70 @@ GLOBAL FUNCTION relayAlignRelease {
     RETURN _relayStop("alignment-timeout").
 }
 
-GLOBAL FUNCTION relayReleasePayload {
+// Folded inboard antennas obstruct the outer payload. Move only the
+// attached inboard branch, and leave its panels for its own processor.
+LOCAL FUNCTION _relayPanelsFolded {
+    PARAMETER info.
+    FOR p IN info["PARTS"] {
+        IF p:HASMODULE("ModuleDeployableSolarPanel") {
+            LOCAL panel IS p:GETMODULE("ModuleDeployableSolarPanel").
+            IF panel:HASEVENT("Retract Solar Panel") OR panel:HASEVENT("Retract") { RETURN FALSE. }
+        }
+    }
+    RETURN TRUE.
+}
 
-    PARAMETER idx, contextCheck, validateReleased, deployBeforeRelease IS TRUE.
+LOCAL FUNCTION _relayRadioEvent {
+    PARAMETER ant, extend_.
+    LOCAL names IS LIST("Retract Antenna","Retract").
+    IF extend_ { SET names TO LIST("Extend Antenna","Extend","Deploy"). }
+    FOR ev IN names { IF ant:HASEVENT(ev) { RETURN ev. } }
+    RETURN "".
+}
+
+// The opposite action must be available on every hinge. Neither action
+// (in transit or broken) and both actions (ambiguous) are unsafe.
+LOCAL FUNCTION _relayRadiosReady {
+    PARAMETER info, extended.
+    FOR p IN info["PARTS"] {
+        IF p:HASMODULE("ModuleDeployableAntenna") {
+            LOCAL ant IS p:GETMODULE("ModuleDeployableAntenna").
+            IF _relayRadioEvent(ant,extended) <> "" OR _relayRadioEvent(ant,NOT extended) = "" {
+                RETURN FALSE.
+            }
+        }
+    }
+    RETURN TRUE.
+}
+
+LOCAL FUNCTION _relayPositionRadios {
+    PARAMETER info, extended, contextCheck.
+    IF NOT info["OK"] { RETURN _relayStop(info["REASON"]). }
+    IF NOT _relayPanelsFolded(info) { RETURN _relayStop("inboard-panels-open"). }
+    mLog("STATS relay-release positioning inboard antennas extended="+extended).
+    FOR p IN info["PARTS"] {
+        IF p:HASMODULE("ModuleDeployableAntenna") {
+            IF NOT contextCheck:CALL() { RETURN _relayStop("antenna-context"). }
+            LOCAL ant IS p:GETMODULE("ModuleDeployableAntenna").
+            LOCAL ev IS _relayRadioEvent(ant,extended).
+            IF ev <> "" AND _relayRadioEvent(ant,NOT extended) = "" { ant:DOEVENT(ev). }
+        }
+    }
+    LOCAL deadline IS TIME:SECONDS+30.
+    LOCAL since IS -1.
+    UNTIL TIME:SECONDS >= deadline {
+        IF NOT contextCheck:CALL() { RETURN _relayStop("antenna-context"). }
+        IF _relayRadiosReady(info,extended) {
+            IF since < 0 { SET since TO TIME:SECONDS. }
+            IF TIME:SECONDS-since >= 3 { RETURN TRUE. }
+        } ELSE { SET since TO -1. }
+        WAIT 0.2.
+    }
+    RETURN _relayStop("inboard-antenna-timeout extended="+extended).
+}
+
+GLOBAL FUNCTION relayReleasePayload {
+    PARAMETER idx, contextCheck, validateReleased, inboardIndex IS 0.
     IF stateGet("relay_"+idx+"_record",LEXICON()):LENGTH > 0
             OR stateGet("relay_"+idx+"_intent",LEXICON()):LENGTH > 0 { RETURN FALSE. }
     LOCAL info IS relayPayloadInfo(idx).
@@ -54,23 +115,26 @@ GLOBAL FUNCTION relayReleasePayload {
     }
     IF NOT relayAlignRelease(contextCheck) { RETURN FALSE. }
     IF NOT thrustCutoffOk() { RETURN _relayStop("thrust-cutoff"). }
-    IF deployBeforeRelease {
+    LOCAL outer IS idx <> inboardIndex.
+    LOCAL inboard IS 0.
+    IF inboardIndex > 0 {
+        SET inboard TO relayPayloadInfo(inboardIndex).
+        IF NOT _relayPositionRadios(inboard,outer,contextCheck) { RETURN FALSE. }
+    }
+    IF outer {
         relayActivatePayload(info).
         LOCAL deadline IS TIME:SECONDS+30.
         UNTIL relayAntennaReady(info) OR TIME:SECONDS >= deadline OR NOT contextCheck:CALL() { WAIT 0.1. }
         IF NOT contextCheck:CALL() { RETURN _relayStop("antenna-context"). }
         IF NOT relayAntennaReady(info) { RETURN _relayStop("antenna-timeout"). }
-        IF NOT _relaySettled() {
-            IF NOT relayAlignRelease(contextCheck) { RETURN FALSE. }
-        }
+    }
+    IF NOT _relaySettled() {
+        IF NOT relayAlignRelease(contextCheck) { RETURN FALSE. }
     }
     // Recheck the complete branch after alignment/deployment waits.
     SET info TO relayPayloadInfo(idx).
     IF NOT info["OK"] { RETURN _relayStop(info["REASON"]). }
-    IF deployBeforeRelease AND NOT relayAntennaReady(info) { RETURN _relayStop("antenna-not-ready"). }
-    IF NOT deployBeforeRelease AND NOT relayPayloadStowed(info) {
-        RETURN _relayStop("antennas-or-panels-not-folded").
-    }
+    IF outer AND NOT relayAntennaReady(info) { RETURN _relayStop("antenna-not-ready"). }
     LOCAL dc IS info["DC"].
     LOCAL root IS info["PARTS"][0].
     LOCAL key IS "relay_"+idx.
@@ -78,6 +142,15 @@ GLOBAL FUNCTION relayReleasePayload {
     IF dc:HASMODULE("ModuleDecouple") { SET modu TO dc:GETMODULE("ModuleDecouple"). }
     ELSE { SET modu TO dc:GETMODULE("ModuleAnchoredDecoupler"). }
     IF NOT modu:HASEVENT("Decouple") { RETURN _relayStop("decouple-unavailable"). }
+    IF inboardIndex > 0 {
+        LOCAL fresh IS relayPayloadInfo(inboardIndex).
+        IF NOT fresh["OK"] OR fresh["DC"]:UID <> inboard["DC"]:UID
+                OR fresh["RELAYS"] <> inboard["RELAYS"] OR fresh["UIDS"]:LENGTH <> inboard["UIDS"]:LENGTH
+                OR NOT _relayPanelsFolded(fresh) OR NOT _relayRadiosReady(fresh,outer) {
+            RETURN _relayStop("inboard-clearance-lost").
+        }
+        mLog("STATS relay-release verified inboard="+inboardIndex+" antennasExtended="+outer+" panelsFolded=True").
+    }
     IF NOT contextCheck:CALL() { RETURN _relayStop("release-context"). }
     IF NOT _relaySettled() { RETURN _relayStop("alignment-lost"). }
     mLog("STATS relay-release begin index="+idx+" carrierPeriod="+SHIP:ORBIT:PERIOD

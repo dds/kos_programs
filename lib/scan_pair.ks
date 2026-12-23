@@ -279,7 +279,7 @@ GLOBAL FUNCTION scanPairReview {
         RETURN FALSE.
     }
     stateSet("scan_campaign",_scanCampaign()).
-    IF NOT relayReleasePayload(idx,_scanContext@,_scanValidate@,idx = 1) {
+    IF NOT relayReleasePayload(idx,_scanContext@,_scanValidate@,2) {
         IF stateGet("relay_"+idx+"_intent",LEXICON()):LENGTH = 0 {
             PRINT "No separation commanded. Check hold reason above before retrying.".
         } ELSE {

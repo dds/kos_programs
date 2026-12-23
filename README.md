@@ -4871,21 +4871,27 @@ and disposal. Automatic burn staging is disabled.
    `scansat_core1` or `scansat_core2`. Put each under its matching
    `scansat_decoupler1` or `scansat_decoupler2`. Disable normal staging
    on both separators. Leave independent power, propulsion and a radio
-   on the carrier if possible. After A leaves, B's radios remain folded.
+   on the carrier if possible. Folding B's radios for its own release can
+   cost the carrier its link.
 2. Boot all three with an archive link on the pad. Check both relay
    terminals say they are waiting for independent orbit. Select the
    mission on `main_core`. The launch check inspects both branches.
    At an idle prompt with both attached, `RUNPATH("0:/cmd/scanpair.ks").`
    repeats the inventory without releasing anything.
-3. ANTS opens A's antennas and panels after fairing release. Leave B's
-   antennas and panels folded in the editor and out of deploy-all action
-   groups. The second release checks that the hardware is still stowed.
+3. Start with both relays folded and keep them out of deploy-all groups.
+   After fairing clearance, ANTS opens both sets of antennas and A's panels.
+   B's folded antennas obstruct A on this stack, so check visually that
+   they're extended clear of A. B's panels stay folded until B is free.
 4. At the first SCAN_PAIR prompt on the carrier, review clearance and run
-   `RUNPATH("0:/cmd/scanpair.ks",1).` at 1×. Wait for `A released` and
-   use `REBOOT.` to shape the second orbit. At its SCAN_PAIR prompt use
-   `RUNPATH("0:/cmd/scanpair.ks",2).` The prompt will offer the cached
-   `RUNPATH("1:/cmd/scanpair.ksm",2).` when available. This avoids reading
-   the archive if A took the link. Wait for `B released` and verify B's
+   `RUNPATH("0:/cmd/scanpair.ks",1).` at 1×. The carrier extends B's
+   antennas if needed and checks them before releasing A. Wait for
+   `A released` and use `REBOOT.` to shape the second orbit.
+5. At the next SCAN_PAIR prompt use `RUNPATH("1:/cmd/scanpair.ksm",2).`
+   when cached or `RUNPATH("0:/cmd/scanpair.ks",2).` with a link. This
+   retracts B's antennas automatically before detaching B. Each release
+   requires the requested antenna position for three seconds and checks
+   it again before firing. A timeout holds the carrier for inspection.
+   Wait for `B released` and verify B's
    antennas and panels have opened before `REBOOT.` for disposal. The target
    Pe is −5 km at either moon and 25 km at Kerbin.
 

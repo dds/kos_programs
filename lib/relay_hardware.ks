@@ -169,25 +169,6 @@ GLOBAL FUNCTION relayActivatePayload {
     }
 }
 
-// The inboard payload must still be folded after alignment. Never retract
-// an operator-deployed radio automatically: it may be the last link.
-GLOBAL FUNCTION relayPayloadStowed {
-    PARAMETER info.
-    FOR p IN info["PARTS"] {
-        IF p:HASMODULE("ModuleDeployableAntenna") {
-            LOCAL ant IS p:GETMODULE("ModuleDeployableAntenna").
-            IF ant:HASEVENT("Retract Antenna") OR ant:HASEVENT("Retract")
-                    OR NOT (ant:HASEVENT("Extend Antenna") OR ant:HASEVENT("Extend")
-                        OR ant:HASEVENT("Deploy")) { RETURN FALSE. }
-        }
-        IF p:HASMODULE("ModuleDeployableSolarPanel") {
-            LOCAL panel IS p:GETMODULE("ModuleDeployableSolarPanel").
-            IF panel:HASEVENT("Retract Solar Panel") OR panel:HASEVENT("Retract") { RETURN FALSE. }
-        }
-    }
-    RETURN TRUE.
-}
-
 GLOBAL FUNCTION relayAntennaReady {
     PARAMETER info.
     FOR part_ IN info["PARTS"] {

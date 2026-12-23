@@ -9,8 +9,8 @@ GLOBAL FUNCTION archiveFlightLog {
     RETURN TRUE.
 }
 
-// The inboard SCANsat owns deployment after separation. Exclude its
-// entire branch from launch and recovery, including parts under batteries.
+// Keep the inboard panels folded during launch. Abort and recovery also
+// leave its radios alone because the carrier may be preparing separation.
 GLOBAL FUNCTION stowedRelayParts {
     LOCAL ids IS LIST().
     LOCAL pending IS SHIP:PARTSTAGGED("scansat_decoupler2").
