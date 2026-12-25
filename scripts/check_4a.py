@@ -8,7 +8,7 @@ from check_surface_return import read_settings
 GATE = function_body((ROOT / "lib/crew_lander.ks").read_text(), "crewLanderCheck")
 
 
-def profiles(vehicle, pod):
+def profiles(vehicle):
     settings = {}
     for name in ("kerbin_checkout", "minmus_orbit", "minmus_lander"):
         env, files, events, state = fixture()
@@ -22,7 +22,7 @@ def profiles(vehicle, pod):
             events.clear()
             env["HOMECONNECTION"].ISCONNECTED = linked
             env["bootLibLoad"](Text("craft/" + vehicle))
-            assert f'crewLanderCheck("{pod}"' in env.pop("loaded_main")
+            assert "crewLanderCheck(flightPhase)" in env.pop("loaded_main")
             assert env["bootApplyMissionConfig"](Text(vehicle), Text(name), linked)
             assert env["TARGET_"] == ("KERBIN" if name == "kerbin_checkout" else "MINMUS")
             assert env["SEQUENCE"] == cfg["SEQUENCE"] and state["phase"] == "PRELAUNCH"
@@ -53,25 +53,15 @@ def departures():
     env, _, _, state = fixture()
     release = NS(STAGE=1, STAGED=True, HASMODULE=lambda m: m == "ModuleDecouple")
     tagged, crew = Items(), Items()
-    onion = NS(NAME="kv1Pod", TITLE=Text("KV-1 'Onion' Reentry Module"),
-               HASMODULE=lambda m: m in ("ModuleCommand", "ModuleAnchoredDecoupler"))
-    ar202 = NS(NAME="mumech.MJ2.AR202", TITLE=Text("AR202"), HASMODULE=lambda m: m == "ModuleCommand")
-    parts = Items([onion])
-    env.update(podName="kv1Pod", flightPhase="PRELAUNCH", SEQUENCE=Items(["PARK", "DONE"]),
-               SHIP=NS(BODY=NS(NAME="Kerbin"), PARTS=parts, ROOTPART=onion, CREW=lambda: crew,
+    # No pod name, title or separator is needed for the control check.
+    parts = Items([NS(HASMODULE=lambda m: m == "ModuleCommand")])
+    env.update(flightPhase="PRELAUNCH", SEQUENCE=Items(["PARK", "DONE"]),
+               SHIP=NS(BODY=NS(NAME="Kerbin"), PARTS=parts, CREW=lambda: crew,
                        PARTSTAGGED=lambda tag: tagged if tag == "lander_decoupler" else Items()))
     check = lambda: env["run_body"](GATE)
     assert "command module" in check()
-    parts.append(ar202)
+    parts.append(NS(HASMODULE=lambda m: m == "ModuleCommand"))
     assert check() == "" and state["lander_launch_crew"] == 0
-    onion.NAME = "kv1Pod(Clone)"
-    assert check() == ""
-    env["podName"] = "kv2Pod"
-    assert "found 0" in check()
-    env["podName"] = "kv1Pod"
-    parts.append(NS(NAME="kv1Pod", TITLE=onion.TITLE, HASMODULE=onion.HASMODULE))
-    assert "found 2" in check()
-    parts.pop()
     env["SEQUENCE"].append("LAND_DEORBIT")
     assert "Tag" in check()
     tagged.append(release)
@@ -91,6 +81,6 @@ def departures():
 
 
 if __name__ == "__main__":
-    assert profiles("4A1", "kv1Pod") == profiles("4A2", "kv2Pod")
+    assert profiles("4A1") == profiles("4A2")
     departures()
     print("PASS: 4A test routes, offline profiles, stage boundaries and EVA count")

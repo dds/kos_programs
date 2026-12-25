@@ -20,7 +20,7 @@ GLOBAL FUNCTION main {
             mLogError("Select the 4A2 mission profile and load crew_lander before launch.").
             RETURN.
         }
-        LOCAL issue IS crewLanderCheck("kv2Pod",flightPhase).
+        LOCAL issue IS crewLanderCheck(flightPhase).
         IF issue <> "" { mLogError("4A2 held. " + issue). RETURN. }
     }
     rocketMain(rocketBuildPhaseSequence@, rocketBuildPhaseMap@).
