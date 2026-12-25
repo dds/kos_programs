@@ -66,6 +66,10 @@ original investigations, completed changes and superseded plans. Use the
   orbit with Trajectories, chutes and active-stage fuel. Check the stay alarm,
   impact prediction, burn cutoff, reboot recovery and handoff to DESCENT.
   Compare actual splashdown with the last valid prediction.
+- [ ] **C1 thermal survival** — Mun C1.11 lost its OKTO to overheating
+  after 416 m/s of braking, 43.87 km Pe and release at 57.94 km at
+  2,705 m/s. Test 46 km Pe and the 55 km fast release. Check F3, core
+  temperatures, shield exposure and clearance of the discarded stack.
 - [ ] **C1 capsule targeting** — Capture complete pre-assist, release and
   touchdown records on Mun and Minmus returns. Run `scripts/deck-diagnostics entries`
   and test `cmd/entrycheck.ks` offsets on independent flights. C1.8 splashed

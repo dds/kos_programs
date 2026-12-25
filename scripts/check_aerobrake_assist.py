@@ -328,11 +328,33 @@ def check_mun_c15_entry():
     print(f'PASS: assisted Mun C1.5 replay at 58 km, projected airspeed {ship.VELOCITY.SURFACE.MAG:.0f} m/s, no heating or collision simulation')
 
 
+def check_mun_c111_entry():
+    # C1.11 mass, fuel and approach plane, with the new Pe. No atmospheric
+    # drag or heating model. Check cutoff and clearance through the new gate.
+    env,sim,_,_=fixture(before_entry=295,pe=646000,ap=15145515,available=430.2,
+                        thrust=8/1.23479,isp=290,inclination=45.48)
+    sim['turn_rate']=5
+    env.update(releaseAlt=55000)
+    plan=run_assist(env,46000,46500,45500)
+    ship=env['SHIP']
+    assert plan['OK'] and 400 < sim['actual_dv'] <= 420.2
+    assert 45500 <= sim['min_pe'] <= sim['max_pe'] <= 46500
+    cutoff=env['TIME'].SECONDS
+    for _ in range(600):
+        if ship.ALTITUDE<=55000:break
+        env['fixture_wait'](.25)
+        assert ship.THRUST==0
+    assert 54900 < ship.ALTITUDE <= 55000 and ship.VERTICALSPEED < 0
+    assert env['TIME'].SECONDS-cutoff>=6 and ship.DELTAV.VACUUM>=10
+    assert env['VANG'](ship.FACING.FOREVECTOR,-ship.VELOCITY.SURFACE)<5
+    print(f'PASS: C1.11 at 46 km Pe reaches 55 km aligned at {ship.VELOCITY.SURFACE.MAG:.0f} m/s without drag or heating')
+
+
 def check_capsule_braking():
     # C1-like apoapsis and reserve, then weaker stages that approach
     # the Pe limit and the release deadline respectively.
     for accel in (4.5,2.5,.75):
-        env,sim,data,_=fixture(before_entry=295,pe=644000,ap=47272895,available=1330,thrust=accel)
+        env,sim,data,_=fixture(before_entry=295,pe=646000,ap=47272895,available=1330,thrust=accel)
         sim['turn_rate']=5
         ship=env['SHIP']
         advance=env['fixture_wait']
@@ -343,30 +365,30 @@ def check_capsule_braking():
                 offset=env['VANG'](ship.FACING.FOREVECTOR,-ship.VELOCITY.SURFACE)
                 assert offset<=env['AEROBRAKE_AP_MAX_OFF_RETRO']
                 atmospheric.append(sim['actual_dv'])
-        env.update(releaseAlt=58000,fixture_wait=tick)
-        plan=run_assist(env,44000,44500,43500)
+        env.update(releaseAlt=55000,fixture_wait=tick)
+        plan=run_assist(env,46000,46500,45500)
         assert plan['OK'] and 0<sim['actual_dv']<=1320
         assert ship.THRUST==0 and ship.DELTAV.VACUUM>=10 and not data['aerobrake_ap_active']
-        assert 43500<=sim['min_pe']<=sim['max_pe']<=44500
-        assert ship.ALTITUDE>58500 and data['aerobrake_ap_pass_used']
+        assert 45500<=sim['min_pe']<=sim['max_pe']<=46500
+        assert ship.ALTITUDE>55500 and data['aerobrake_ap_pass_used']
         if accel==.75:
             assert env['control']['REASON']=='capsule-cutoff'
             assert atmospheric[-1]-atmospheric[0]>10 and ship.ALTITUDE<62000
             cutoff=env['TIME'].SECONDS
             for _ in range(500):
-                if ship.ALTITUDE<=58000:break
+                if ship.ALTITUDE<=55000:break
                 tick(.05)
                 assert ship.THRUST==0
-            assert ship.ALTITUDE<=58000 and env['TIME'].SECONDS-cutoff>=6
+            assert ship.ALTITUDE<=55000 and env['TIME'].SECONDS-cutoff>=6
             assert env['VANG'](ship.FACING.FOREVECTOR,-ship.VELOCITY.SURFACE)<5
         elif accel==2.5:
             assert 70000<ship.ALTITUDE<80000 and sim['actual_dv']>1050
             assert plan['REASON']=='capsule-pe-margin'
         else:assert sim['actual_dv']>1319
-        assert not env['_aeroApPlan'](70000,43500,44500,44000,58000)['OK']
-    env,sim,_,_=fixture(before_entry=55,pe=644000,ap=47272895,available=1330,thrust=4.5)
-    env.update(releaseAlt=58000)
-    assert not run_assist(env,44000,44500,43500)['OK'] and sim['actual_dv']==0
+        assert not env['_aeroApPlan'](70000,45500,46500,46000,55000)['OK']
+    env,sim,_,_=fixture(before_entry=55,pe=646000,ap=47272895,available=1330,thrust=4.5)
+    env.update(releaseAlt=55000)
+    assert not run_assist(env,46000,46500,45500)['OK'] and sim['actual_dv']==0
     print('PASS: capsule assist spends surplus, turns to retrograde, tapers for Pe, cuts off before release and declines late ignition')
 
 
@@ -585,6 +607,7 @@ if __name__=='__main__':
     check_finite_plan()
     check_mun_entry()
     check_mun_c15_entry()
+    check_mun_c111_entry()
     check_capsule_clearance()
     check_capsule_braking()
     for turn_rate in (0,5):check_powered_alignment(turn_rate)

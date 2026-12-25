@@ -126,7 +126,8 @@ LOCAL FUNCTION _aeroApPlan {
     LOCAL releaseRadius IS 0.
     IF releaseAlt > 0 {
         IF SHIP:VERTICALSPEED >= 0 OR entryEta < 60 OR reserveDv < aerobrakeApReserveDv() { RETURN skipped. }
-        IF releaseAlt <> 58000 OR releaseAlt >= atmHeight OR SHIP:BODY:NAME <> "Kerbin" { RETURN skipped. }
+        IF (releaseAlt <> 55000 AND releaseAlt <> 58000)
+                OR releaseAlt >= atmHeight OR SHIP:BODY:NAME <> "Kerbin" { RETURN skipped. }
         SET releaseRadius TO bodyRadius+releaseAlt.
     }
     LOCAL ctx IS LEXICON("RELEASE_RADIUS",releaseRadius,"POS",V(rMag,0,0),"VEL",V(vr,vt,0),"MU",SHIP:BODY:MU,

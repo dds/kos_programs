@@ -78,7 +78,7 @@ LOCAL FUNCTION _mccReturnHold {
         + " body=" + SHIP:BODY:NAME
         + " PeKm=" + ROUND(SHIP:PERIAPSIS / 1000, 3)
         + " remainingDv=" + ROUND(SHIP:DELTAV:VACUUM, 1)).
-    IF reason = "fuel-reserve" AND (CAPTURE_PE = 44000 OR CAPTURE_PE = 58000) {
+    IF reason = "fuel-reserve" AND (CAPTURE_PE = 44000 OR CAPTURE_PE = 46000 OR CAPTURE_PE = 58000) {
         PRINT "To release the MCC reserve and keep this corridor, run RUNPATH(" + CHAR(34)
             + "0:/cmd/returnmcc.ks" + CHAR(34) + "," + CHAR(34) + "keep" + CHAR(34) + ",0). Then REBOOT.".
     } ELSE IF reason = "fuel-reserve" AND CAPTURE_PE >= 52000 AND CAPTURE_PE <= 54000 {

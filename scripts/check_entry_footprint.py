@@ -58,19 +58,19 @@ def check_reference():
 def check_trial():
     env = fixture()
     b = env['SHIP'].BODY
-    rp, ra = 644000., 12000000.
+    rp, ra = 646000., 12000000.
     ecc, a = (ra-rp)/(ra+rp), (ra+rp)/2
     anomaly = math.acos((1-670000/a)/ecc)
     before = (anomaly-ecc*math.sin(anomaly))*math.sqrt(a**3/b.MU)
-    patch = NS(BODY=b,HASNEXTPATCH=False,ECCENTRICITY=ecc,PERIAPSIS=44000.,
+    patch = NS(BODY=b,HASNEXTPATCH=False,ECCENTRICITY=ecc,PERIAPSIS=46000.,
                APOAPSIS=ra-b.RADIUS,ETA=NS(PERIAPSIS=1400+before))
     node = NS(ORBIT=patch,ETA=315,TIME=315,RADIALOUT=3,NORMAL=0,PROGRADE=0)
     trial = lambda: invoke(CMD,'_entryTrialEta',env,node,900)
     assert abs(trial()-1400)<1e-5
-    for pe in (43499,44501):
+    for pe in (45499,46501):
         patch.PERIAPSIS=pe
         assert trial()==-1
-    patch.PERIAPSIS=44000
+    patch.PERIAPSIS=46000
     patch.HASNEXTPATCH=True
     assert trial()==-1
     patch.HASNEXTPATCH=False
@@ -134,6 +134,9 @@ def check_logs():
     burn = 'I885.0 STATS aerobrake-assist result reason=cutoff appliedDv=436.25 flight=10 core=abc'
     result, = measurements(lines+[burn])
     assert 'appliedDv=436.2' in result
+    for gate in (55000,58000):
+        result, = measurements([lines[0],lines[1].replace('gate=49500',f'gate={gate}'),lines[2]])
+        assert f'gate={gate}m' in result
     bad = [lines[:-1],lines+[lines[-1].replace('32','39')],lines[:2]+[lines[-1].replace('abc','def')],
            lines[:2]+[lines[-1].replace('lat=32','lat=nan')],lines+[prefix+'interface flight=10 core=abc pass=2']]
     for data in bad:

@@ -405,7 +405,7 @@ def check_contract_two_sites_return():
         assert env['excursionSelect'](fleet.native(dict(after=after)),False)
         assert updates['SEQUENCE'][-1]=='RETURN_SETUP' and not events
     check_assisted_return(cfg)
-    print('PASS: B-plane/capture and SHAPE target15km polar parking without the surveyor contract/review; older high captures retain plane-first preparation, later visits retain return ledgers, and two fresh return boots keep protected first-pass separation and 44km entry')
+    print('PASS: B-plane/capture and SHAPE target15km polar parking without the surveyor contract/review; older high captures retain plane-first preparation, later visits retain return ledgers, and two fresh return boots keep protected first-pass separation and 46km entry')
 
 
 def check_assisted_return(cfg):
@@ -427,8 +427,8 @@ def check_assisted_return(cfg):
         assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
         assert returned['BURN_STAGE_LIMIT']==returned['AEROBRAKE_ARM_CHUTES']==1
         assert returned['AEROBRAKE_AP_BURN']==1 and returned['DESCENT_RELEASE_ALT']==49500
-        assert returned['ESCAPE_PE']==returned['REENTRY_PE']==44000
-        assert returned['MCC_AEROBRAKE_SAFE_PE_MIN']==43500 and returned['MCC_AEROBRAKE_SAFE_PE_MAX']==44500
+        assert returned['ESCAPE_PE']==returned['REENTRY_PE']==46000
+        assert returned['MCC_AEROBRAKE_SAFE_PE_MIN']==45500 and returned['MCC_AEROBRAKE_SAFE_PE_MAX']==46500
         return
     assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','AEROBRAKE','DESCENT','DONE']
     assert returned['ESCAPE_PE']==returned['AEROBRAKE_PE']==58000 and returned['MCC_AEROBRAKE_SAFE_PE_MIN']==57000

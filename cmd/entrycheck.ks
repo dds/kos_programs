@@ -33,7 +33,7 @@ LOCAL FUNCTION _entryTrialEta {
     LOCAL patch IS nd:ORBIT.
     LOCAL world IS SHIP:BODY.
     IF patch:BODY <> world OR patch:HASNEXTPATCH OR NOT (patch:ECCENTRICITY > 0
-            AND patch:ECCENTRICITY < 1 AND patch:PERIAPSIS >= 43500 AND patch:PERIAPSIS <= 44500
+            AND patch:ECCENTRICITY < 1 AND patch:PERIAPSIS >= 45500 AND patch:PERIAPSIS <= 46500
             AND patch:APOAPSIS > world:ATM:HEIGHT AND nd:ETA > 60 AND nd:ETA < unburnedEta) {
         RETURN -1.
     }
@@ -114,7 +114,7 @@ LOCAL FUNCTION _cmdEntryCheck {
     IF entryTrial <> 0 {
         SET dt TO _entryTrialEta(entryTrial,dt).
         SET pe TO entryTrial:ORBIT:PERIAPSIS.
-        PRINT "Using planned node dV="+ROUND(trialVector:MAG,2)+" m/s. Requires C1 Pe 43.5-44.5 km.".
+        PRINT "Using planned node dV="+ROUND(trialVector:MAG,2)+" m/s. Requires C1 Pe 45.5-46.5 km.".
     }
     LOCAL ref IS capsuleEntryReference(dt).
     IF NOT ref["ok"] OR NOT _entryPreviewLive() {

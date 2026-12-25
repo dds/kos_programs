@@ -63,14 +63,21 @@ LOCAL FUNCTION _sampleDescentReleaseSafe {
 
 // Latch the airspeed decision at the first descending crossing. A brief
 // alignment delay or the attempt write must not move the gate mid-release.
+LOCAL FUNCTION _sampleDecisionAltitude {
+    PARAMETER nominal.
+    IF nominal = 49500 { RETURN 55000. }
+    // Preserve fixed 58 km plans and older passive entries.
+    IF nominal = 58000 { RETURN 58000. }
+    RETURN 56000.
+}
+
 LOCAL _sampleGate IS 0.
 LOCAL FUNCTION _sampleReleaseOnDescent {
     LOCAL plan IS stateGet("sample_plan",LEXICON()).
     IF NOT plan:HASKEY("releaseAlt") OR stateGet("sample_capsule_attempt",FALSE) { RETURN FALSE. }
     LOCAL gate IS plan["releaseAlt"].
     IF plan:HASKEY("firstPass") AND plan["firstPass"] {
-        LOCAL decisionAlt IS 56000.
-        IF gate = 49500 OR gate = 58000 { SET decisionAlt TO 58000. }
+        LOCAL decisionAlt IS _sampleDecisionAltitude(gate).
         IF SHIP:ALTITUDE > decisionAlt OR SHIP:VERTICALSPEED >= 0 {
             SET _sampleGate TO 0. RETURN FALSE.
         }
@@ -169,7 +176,7 @@ LOCAL FUNCTION _sampleBrakeLeg {
 LOCAL FUNCTION _sampleVacuumBrake {
     PARAMETER plan.
     // Keep already committed two-leg plans resumable at their saved Pe.
-    IF (REENTRY_PE <> 44000 AND REENTRY_PE <> 52500) OR plan["releaseAlt"] <> 0 { RETURN FALSE. }
+    IF (REENTRY_PE <> 46000 AND REENTRY_PE <> 44000 AND REENTRY_PE <> 52500) OR plan["releaseAlt"] <> 0 { RETURN FALSE. }
     IF NOT stateGet("sample_brake_attempt",FALSE) {
         IF NOT _sampleEntryReady(plan,99500,100500) { RETURN FALSE. }
         _aerobrakeSolarWait(TIME:SECONDS+ETA:PERIAPSIS-600).
@@ -190,7 +197,7 @@ GLOBAL FUNCTION phaseSampleEntry {
     }
     LOCAL dc IS sampleSeparator("return_decoupler").
     LOCAL firstPass IS plan:HASKEY("firstPass") AND plan["firstPass"].
-    // Both Minmus policies need a stopped engine by the earliest release.
+    // Both moon return profiles need a stopped engine by the earliest release.
     // A saved 58 km plan still separates there regardless of airspeed.
     LOCAL assistedGate IS firstPass AND plan:HASKEY("releaseAlt")
         AND (plan["releaseAlt"] = 58000 OR plan["releaseAlt"] = 49500).
@@ -281,11 +288,12 @@ GLOBAL FUNCTION phaseSampleEntry {
                 AND STAGE:NUMBER = 1 AND dc:STAGE = 0 AND AEROBRAKE_AP_STAGE_TAGS:LENGTH = 0 {
             LOCAL priorDeferral IS LOG_ARCHIVE_DEFERRED.
             SET LOG_ARCHIVE_DEFERRED TO 1.
-            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,58000).
+            LOCAL decisionAlt IS _sampleDecisionAltitude(plan["releaseAlt"]).
+            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,decisionAlt).
             IF NOT thrustCutoffOk() { RETURN. }
             // A late cutoff can leave seconds before separation. Keep the
             // retrograde lock and check the gate before archive or alarm I/O.
-            UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:ALTITUDE <= 58000
+            UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:ALTITUDE <= decisionAlt
                     OR SHIP:VERTICALSPEED >= 0 OR ABORT OR phaseShouldYield {
                 WAIT 0.1.
             }

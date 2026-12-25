@@ -34,7 +34,7 @@ LOCAL FUNCTION _cmdCapsulereturn {
     IF dc = 0 OR dc:STAGE <> 0 OR STAGE:NUMBER <> 1 OR NOT sampleCapsuleEquipped() {
         PRINT "Require stage 1, stage-0 return_decoupler and retained chute and charged heat shield.". RETURN.
     }
-    LOCAL aim IS 44000.
+    LOCAL aim IS 46000.
     LOCAL entryPe IS aim.
     LOCAL releaseAlt IS 49500.
     LOCAL reserve IS 50.

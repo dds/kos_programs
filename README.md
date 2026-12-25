@@ -1964,27 +1964,28 @@ At both return setup checks, additional readings already in the retained
 ScienceBox join the manifest automatically once every earlier record is
 verified. A new title still on an experiment must be collected first.
 If held, check the reported reason and reboot at 1× with idle controls.
-The return uses a 10 km parking orbit. Escape and MCC aim for a **44 km**
-Kerbin Pe with a 43.5–44.5 km corridor. Escape favors KSC longitude.
+The return uses a 10 km parking orbit. Escape and MCC aim for a **46 km**
+Kerbin Pe with a 45.5–46.5 km corridor. Escape favors KSC longitude.
 Auto-warp is off.
 
 Shielded Mun and Minmus returns use the same assisted braking policy.
 `SAMPLE_ENTRY` wakes five minutes before atmospheric entry to verify the
 ScienceBox and plan an optional retrograde burn. It protects 10 m/s of
-reserve and the periapsis corridor. At **58 km ASL** on descent, airspeed
+reserve and the periapsis corridor. At **55 km ASL** on descent, airspeed
 above **2,700 m/s** calls for immediate release. Otherwise the stack
-separates at **49.5 km ASL**. The higher gate gives fast returns more
-margin after C1 lost the Science Jr. at 52.9 km. This experimental rule
-cannot guarantee thermal survival or destruction of the discarded stage.
+separates at **49.5 km ASL**. C1.11 lost its OKTO to overheating
+after a 58 km release. The new 55 km release keeps the shield covered
+longer. Thermal survival and debris clearance still need flight testing.
 
 Only the verified `return_decoupler` may fire. Checks include descending
 flight, idle thrust, retained samples, shield and chute, dynamic pressure
 and alignment within 5°. Watch the `ENTRY` lines in KSP.log for the gate and
 `STATS sample-entry released`. If release stays unconfirmed, inspect
 the separator and shield immediately. A reboot after confirmed separation
-continues passive entry. Generated returns keep their saved policy,
-including older passive Mun plans (45/56 km), vacuum separation (0)
-and powered skip plans (42 km).
+continues passive entry. Generated returns keep their saved Pe. The 49.5 km adaptive policy
+uses the updated fast threshold on the next linked boot. Fixed 58 km,
+passive Mun (45/56 km), vacuum (0) and powered skip (42 km) plans keep
+their release rules.
 
 #### Measuring a C1 return to KSC or open water
 
@@ -2009,7 +2010,7 @@ disable late impact nudges. Neither guarantees a landing near the pad.
    policy. Use a linked, stopped prompt in Kerbin space at 1× with Abort
    clear and over ten minutes to Pe. Run once without a node, then optionally
    repeat with one proposed correction more than a minute away on the
-   inbound patch. Its predicted Pe must stay within 43.5–44.5 km. This
+   inbound patch. Its predicted Pe must stay within 45.5–46.5 km. This
    compares geometry only. Fuel and burn feasibility still need validation.
    With no arguments `entrycheck` prints just the reference. Substitute the
    measured numbers below.
@@ -2026,7 +2027,8 @@ can fall between samples. An ocean candidate may require an unreachable
 change to the flight path. Changing longitude alone leaves the displayed
 latitude error. This preview creates no nodes and never steers or burns.
 Record independent prediction errors before using them to size the search
-radius. Keep 58 km and 49.5 km separations separate when calibrating.
+radius. Group flights by Pe and release altitude when calibrating. Keep old
+58 km releases separate from 55 km and 49.5 km releases.
 
 #### Espoir Minmus landers
 
@@ -2087,7 +2089,7 @@ deorbit several orbits later rather than an expensive sideways correction
 on the next pass. A site selected by the automatic light search retains its
 own pass time. The subsequent surface hops use their separate suborbital path.
 
-The contract lander ascends into 15 km parking, then aims for a 44 km
+The contract lander ascends into 15 km parking, then aims for a 46 km
 Kerbin periapsis. Like the Mun C lander it needs a stage-0
 `return_decoupler` below a core, ScienceBox, charged shield and parachute.
 Optionally tag that heat shield `lander_heatshield` or use C1.1’s existing
@@ -2095,8 +2097,8 @@ Optionally tag that heat shield `lander_heatshield` or use C1.1’s existing
 be unique, retain ablator and have the tagged decoupler as a direct child.
 Keep the shield and core on the root side of that joint. Attach the entire
 discardable propulsion and science section to the decoupler's far side.
-The Minmus return protects stage 1 and targets **44 km**. SAMPLE_ENTRY
-verifies the stored science and a 43.5–44.5 km periapsis. About five
+The Minmus return protects stage 1 and targets **46 km**. SAMPLE_ENTRY
+verifies the stored science and a 45.5–46.5 km periapsis. About five
 minutes before atmospheric entry it checks whether the active engine can
 lower apoapsis while keeping Pe in the corridor. It stows deployable hardware
 before ignition and retains at least 10 m/s of planned reserve. As it nears
@@ -2107,10 +2109,10 @@ fuel and trajectory allow. Keep this craft active at 1× through entry.
 Cutoff depends on descent speed and the angle left to turn. The controller
 budgets 3°/s for steering and six seconds for cutoff and handoff, with a
 minimum of 500 m above the release point. The burn is optional.
-The stack tracks surface retrograde. At **58 km ASL** on descent it
+The stack tracks surface retrograde. At **55 km ASL** on descent it
 checks airspeed, even if the assist was skipped. At or below 2,700 m/s
 it keeps the propulsion section until **49.5 km ASL**. Faster entries
-release at 58 km to expose the shield early. The burn still budgets
+release at 55 km to expose the shield early. The burn still budgets
 cutoff for the earlier crossing. Existing plans saved with a fixed 58 km
 release retain it. Separation
 requires verified throttle cutoff, alignment within 5°, safe pressure,
@@ -2126,10 +2128,10 @@ interrupted burn, Abort clear and 1×. Run during the Minmus escape coast
 or inbound at Kerbin outside the atmosphere with at least 900 s to Pe.
 Use **one** command, then `REBOOT.` after the armed message.
 
-- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 44 km entry with braking assistance and the 49.5 km release policy above.
+- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 46 km entry with braking assistance and the 49.5 km release policy above.
 - `RUNPATH("0:/cmd/capsulereturn.ks","brake").` selects experimental vacuum
   braking. MCC first raises Pe to 100 km. A retrograde burn there targets
-  550 km Ap. A second burn at Ap lowers Pe to 44 km, with separation
+  550 km Ap. A second burn at Ap lowers Pe to 46 km, with separation
   before atmospheric entry. The command requires
   850 m/s on the active stage. Each leg validates its own fuel, native node
   and resulting orbit. An interrupted burn requires inspection. Do not
