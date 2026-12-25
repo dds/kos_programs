@@ -52,15 +52,26 @@ def profiles(vehicle, pod):
 def departures():
     env, _, _, state = fixture()
     release = NS(STAGE=1, STAGED=True, HASMODULE=lambda m: m == "ModuleDecouple")
-    tagged, crew, commands = Items(), Items(), Items(["pod"])
+    tagged, crew = Items(), Items()
+    onion = NS(NAME="kv1Pod", TITLE=Text("KV-1 'Onion' Reentry Module"),
+               HASMODULE=lambda m: m in ("ModuleCommand", "ModuleAnchoredDecoupler"))
+    ar202 = NS(NAME="mumech.MJ2.AR202", TITLE=Text("AR202"), HASMODULE=lambda m: m == "ModuleCommand")
+    parts = Items([onion])
     env.update(podName="kv1Pod", flightPhase="PRELAUNCH", SEQUENCE=Items(["PARK", "DONE"]),
-               SHIP=NS(BODY=NS(NAME="Kerbin"), PARTSNAMED=lambda n: Items([1] if n == "kv1Pod" else []),
-                       CREW=lambda: crew, MODULESNAMED=lambda m: commands,
+               SHIP=NS(BODY=NS(NAME="Kerbin"), PARTS=parts, ROOTPART=onion, CREW=lambda: crew,
                        PARTSTAGGED=lambda tag: tagged if tag == "lander_decoupler" else Items()))
     check = lambda: env["run_body"](GATE)
     assert "command module" in check()
-    commands.append("AR202")
+    parts.append(ar202)
     assert check() == "" and state["lander_launch_crew"] == 0
+    onion.NAME = "kv1Pod(Clone)"
+    assert check() == ""
+    env["podName"] = "kv2Pod"
+    assert "found 0" in check()
+    env["podName"] = "kv1Pod"
+    parts.append(NS(NAME="kv1Pod", TITLE=onion.TITLE, HASMODULE=onion.HASMODULE))
+    assert "found 2" in check()
+    parts.pop()
     env["SEQUENCE"].append("LAND_DEORBIT")
     assert "Tag" in check()
     tagged.append(release)

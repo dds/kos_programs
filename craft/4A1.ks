@@ -17,11 +17,11 @@ GLOBAL FUNCTION main {
     IF (SHIP:STATUS = "PRELAUNCH" OR SHIP:STATUS = "LANDED")
             AND LIST("PRELAUNCH","LAUNCH","HOP","SURFACE_RETURN_SETUP"):CONTAINS(flightPhase) {
         IF NOT BOOT_LIB_RAN:CONTAINS("crew_lander") {
-            PRINT "Select the 4A1 mission profile and load crew_lander before launch.".
+            mLogError("Select the 4A1 mission profile and load crew_lander before launch.").
             RETURN.
         }
         LOCAL issue IS crewLanderCheck("kv1Pod",flightPhase).
-        IF issue <> "" { PRINT "4A1 held. " + issue. RETURN. }
+        IF issue <> "" { mLogError("4A1 held. " + issue). RETURN. }
     }
     rocketMain(rocketBuildPhaseSequence@, rocketBuildPhaseMap@).
 }

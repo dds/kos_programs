@@ -4,11 +4,27 @@
 GLOBAL FUNCTION crewLanderCheck {
     PARAMETER podName.
     PARAMETER flightPhase.
-    IF SHIP:PARTSNAMED(podName):LENGTH <> 1 {
-        RETURN "Expected one " + podName + ". Check the vehicle prefix.".
+    // A launch/revert can expose a different live name from the saved part ID.
+    // Count physical command parts once, including the root. Restrict the title
+    // fallback to the matching KV model with its integrated capsule separator.
+    LOCAL model IS "KV-1 ".
+    IF podName = "kv2Pod" { SET model TO "KV-2 ". }
+    LOCAL pods IS 0.
+    LOCAL commands IS 0.
+    FOR p IN SHIP:PARTS {
+        IF p:HASMODULE("ModuleCommand") {
+            SET commands TO commands+1.
+            IF p:NAME = podName OR (p:TITLE:STARTSWITH(model) AND p:HASMODULE("ModuleAnchoredDecoupler")) {
+                SET pods TO pods+1.
+            }
+        }
+    }
+    IF pods <> 1 {
+        RETURN "Expected one " + podName + ", found " + pods + ". Root " + SHIP:ROOTPART:NAME
+            + " (" + SHIP:ROOTPART:TITLE + "), command parts " + commands + ".".
     }
     LOCAL aboard IS SHIP:CREW():LENGTH.
-    IF aboard = 0 AND SHIP:MODULESNAMED("ModuleCommand"):LENGTH < 2 {
+    IF aboard = 0 AND commands < 2 {
         RETURN "Empty capsule needs a separate command module for the uncrewed test.".
     }
     IF flightPhase = "PRELAUNCH" OR flightPhase = "LAUNCH" {

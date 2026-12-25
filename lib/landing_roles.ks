@@ -173,7 +173,9 @@ GLOBAL FUNCTION vesselLandingReleaseAudit {
                         OR moduleName = "ModuleJettison" OR moduleName = "ModuleGimbal"
                         OR moduleName = "FXModuleLookAtConstraint" OR moduleName = "RSE_Engines"
                         // Each ReStock Twitch carries two visual nozzle masks.
-                        OR moduleName = "ModuleRestockDepthMask") {
+                        OR moduleName = "ModuleRestockDepthMask"
+                        // The Pug uses thrust-driven surface dust effects.
+                        OR moduleName = "ModuleSurfaceFX") {
                     SET allowed TO TRUE.
                 }
                 // Espoir retains the already deployed fairing base and spent
