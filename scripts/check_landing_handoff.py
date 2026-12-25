@@ -50,8 +50,20 @@ def check_cached_track_retention():
 def check_shared_radio_policy():
     from check_landing_light import environment
     env=environment(kerbin_longitude=180)
-    env.update(LANDING_REQUIRE_KERBIN=0,LANDING_LIGHT_MODE='ANY',
-               LANDING_DIRECT_KERBIN_BODIES=KList(['Mun','Minmus']))
+    from check_surface_return import read_settings
+    policy=read_settings((ROOT/'lib/landing_radio.ks').read_text(),{},'GLOBAL')
+    env.update({k:KList(v) if isinstance(v,list) else v for k,v in policy.items()})
+    env.update(LANDING_REQUIRE_KERBIN=1,LANDING_LIGHT_MODE='SUNLIT')
+    for name in ('Mun','Minmus'):
+        env['SHIP'].BODY.NAME=name
+        assert env['landingRequireKerbin']()==0
+        light=env['landingPlanningLight'](0,0,env['TIME'].SECONDS,True)
+        assert light['KERBIN']<0 and light['OK']
+        assert not env['landingPlanningLight'](0,180,env['TIME'].SECONDS,True)['OK']
+    env['SHIP'].BODY.NAME='Ike'
+    assert env['landingRequireKerbin']()==1
+    # Removing the relay declaration restores the direct-view fallback.
+    env.update(LANDING_RELAY_BODIES=KList(), LANDING_REQUIRE_KERBIN=0,LANDING_LIGHT_MODE='ANY')
     env['SHIP'].BODY.ORBIT=NS(ECCENTRICITY=.1)
     for name in ('Mun','Minmus'):
         env['SHIP'].BODY.NAME=name
@@ -71,7 +83,7 @@ def check_shared_radio_policy():
     # does not change any physical landing admission limit.
     env['LANDING_RADIO_MODE']='DIRECT'
     assert env['landingLightAt'](0,0,env['TIME'].SECONDS,0,0)['OK']
-    print('PASS: shared Mun/Minmus AUTO policy rejects far-side sites despite legacy0; per-body relays waive direct view across profiles, DIRECT/OFFLINE overrides are explicit and invalid mode holds; committed diversion waiver remains')
+    print('PASS: Mun/Minmus relays waive direct view while retaining sunlight, fallback and explicit radio policies')
 
 
 if __name__=='__main__':

@@ -407,7 +407,7 @@ with tolerance no larger than the approach radius (750m by default), and fits
 normal corrections within the configured cap. The Espoir Minmus landers
 allow up to 110 m/s normal. For distant passes the planner can combine the
 plane turn and deorbit roughly a quarter orbit before the pass. It ranks
-sunlit passes with direct Kerbin view first. The measured trajectory still
+sunlit passes first under the active radio policy. The measured trajectory still
 has to pass the full light, radio, terrain and powered approach checks.
 
 Before the first descent, tag the transfer-to-lander separator
@@ -832,17 +832,16 @@ If revalidation fails while still in orbit, use
 `RUNPATH("0:/cmd/deorbitretry.ks").` then `REBOOT.` to replan the saved target.
 
 Before deorbit, the shared policy in [landing_radio.ks](lib/landing_radio.ks)
-uses `LANDING_RADIO_MODE="AUTO"`. Mun and Minmus are in
-`LANDING_DIRECT_KERBIN_BODIES`; `LANDING_RELAY_BODIES` starts empty. Thus a
-profile's older `LANDING_REQUIRE_KERBIN=0` no longer silently permits a
-far-side landing on those bodies. Once a relay network is ready, add its body
-to `LANDING_RELAY_BODIES` in that one file and sync at a connected boot.
-AUTO then waives the direct Kerbin requirement for that body across profiles.
-Per-flight `DIRECT`, `RELAY` or `OFFLINE` modes explicitly override AUTO.
-This is operator-declared relay coverage, not discovery or verification of a
-live CommNet route. Existing sunlight, terrain and elevation margins remain.
+uses `LANDING_RADIO_MODE="AUTO"`. Mun and Minmus are declared in
+`LANDING_RELAY_BODIES`. Site selection and preburn checks allow far-side
+landings on both moons, including profiles with `LANDING_REQUIRE_KERBIN=1`.
+A connected reboot picks up the policy. The planner assumes relay coverage
+and does not predict live CommNet availability. Removing a moon from the
+relay list restores its direct-view fallback. Explicit per-flight `DIRECT`,
+`RELAY` and `OFFLINE` overrides take precedence. Sunlight and terrain
+checks still apply.
 `cmd/landlight` inherits this policy when its final argument is omitted;
-explicit1 selects DIRECT and explicit0 selects OFFLINE for that flight.
+an explicit 1 selects DIRECT and 0 selects OFFLINE for that flight.
 
 At the operator's explicit request, deorbit no longer requires the complete
 future landing code to be cached before burning. The normal post-burn band
@@ -1940,8 +1939,8 @@ Espoir Mun return landers require the Sun at least 3° above the horizon
 throughout the sampled landing window. At low angles, check local ridge
 shadows. If an older flight has a saved Sun override, set it to 3° at a
 stopped LAND_DEORBIT with no node using
-`RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",1,-1,3).` then `REBOOT.`
-This command requires direct Kerbin visibility at the existing radio margin.
+`RUNPATH("0:/cmd/landlight.ks","policy","SUNLIT",-1,-1,3).` then `REBOOT.`
+This preserves the existing radio policy.
 
 The planner requires 1,250 m/s at predicted approach entry. The Mun C
 profile advances horizontal braking by 350 m and allows up to 350 m more
@@ -3810,7 +3809,7 @@ It leaves the node, mission phase and flight controls alone. Return the log
 for inspection; a diagnostic snapshot is not a new landing plan.
 The light picker and final unflown-node checks screen a wider region for
 flexible economy landings: `LANDING_LIGHT_SITE_RADIUS` defaults to 21 km.
-Sunlight and direct Kerbin view must have enough elevation margin across
+Sunlight and, when required, direct Kerbin view need enough margin across
 that radius, including finite-distance parallax, at each sampled arrival
 time. Rankings also reserve that margin before comparing preferred light
 and radio elevations. Set the radius to `0` to use the point policy.

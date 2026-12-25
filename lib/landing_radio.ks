@@ -1,7 +1,7 @@
 // Shared landing communications policy. Update these lists as relays deploy.
 @LAZYGLOBAL OFF.
 GLOBAL LANDING_DIRECT_KERBIN_BODIES IS LIST("Mun", "Minmus").
-GLOBAL LANDING_RELAY_BODIES IS LIST().
+GLOBAL LANDING_RELAY_BODIES IS LIST("Mun", "Minmus").
 // AUTO uses the body lists; DIRECT requires Kerbin; RELAY/OFFLINE waive it.
 // AUTO honors legacy LANDING_REQUIRE_KERBIN unless relays are declared.
 GLOBAL LANDING_RADIO_MODE IS "AUTO".
