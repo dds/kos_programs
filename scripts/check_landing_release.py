@@ -147,6 +147,7 @@ def check_espoir_release_slot():
     separator.MODULES.extend(['RSE_Coupler','ShipEffectsCollisions'])
     for engine in pair:
         engine.MODULES.extend(['ModuleGimbal','FXModuleLookAtConstraint','RSE_Engines','ShipEffectsCollisions'])
+        engine.MODULES.extend(['ModuleRestockDepthMask'] * 2)  # 4A1 TwitchPodMask1/2
     def accessory(name,modules):
         part=NS(UID=name,NAME=name,TAG=name,STAGE=0,DECOUPLEDIN=0,DECOUPLER=separator,
                 MASS=0,RESOURCES=KList(),MODULES=KList(modules),live=None)
@@ -166,7 +167,8 @@ def check_espoir_release_slot():
     for staged in (False,True):
         plate.STAGED=staged
         assert audit()['OK'] and env['landingBrakeStack']()['VALID'],audit()
-    for part,module in ((separator,'RSE_Unknown'),(adapter,'RSE_Coupler'),(separator,'RSE_Engines'),
+    for part,module in ((adapter,'ModuleRestockDepthMask'),(pair[0],'ModuleRestockUnknown'),
+                        (separator,'RSE_Unknown'),(adapter,'RSE_Coupler'),(separator,'RSE_Engines'),
                         (pair[0],'RSE_Coupler'),(adapter,'ModuleDecouple'),(separator,'ModuleParachute')):
         part.MODULES.ADD(module)
         rejected=audit()

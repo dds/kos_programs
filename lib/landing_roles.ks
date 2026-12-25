@@ -171,7 +171,9 @@ GLOBAL FUNCTION vesselLandingReleaseAudit {
                 LOCAL allowed IS passive:CONTAINS(moduleName).
                 IF arrivals:CONTAINS(part:UID) AND (moduleName = "ModuleEngines" OR moduleName = "ModuleEnginesFX"
                         OR moduleName = "ModuleJettison" OR moduleName = "ModuleGimbal"
-                        OR moduleName = "FXModuleLookAtConstraint" OR moduleName = "RSE_Engines") {
+                        OR moduleName = "FXModuleLookAtConstraint" OR moduleName = "RSE_Engines"
+                        // Each ReStock Twitch carries two visual nozzle masks.
+                        OR moduleName = "ModuleRestockDepthMask") {
                     SET allowed TO TRUE.
                 }
                 // Espoir retains the already deployed fairing base and spent

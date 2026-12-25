@@ -155,6 +155,43 @@ no installed bootstrap replacement is needed. If the active return phase still
 holds, retain the boot log—the warning is not evidence of harmless future-band
 loading, and a genuinely missing provider remains a hold.
 
+### 4A lander qualification
+
+Name the vessel `4A1-Minmus-Lander1` for the single-seat Onion or
+`4A2-Minmus-Lander1` for the two-seat Pea. Use the normal boot on one
+retained processor. The 4A1 VAB build uses the 400 KB AR202 on the pod
+and leaves the pod's own boot disabled. Check the control point faces
+up the rocket, especially on an empty test flight.
+
+Choose one test per launch. The profile sets the destination even when
+the vessel name says Minmus. All three leave auto-warp and science
+transmission off.
+
+| Profile | Flight | Check at the stop |
+| --- | --- | --- |
+| `kerbin_checkout` | Direct ascent to 85 km equatorial LKO | Check staging, attitude, charging, radio link and remaining Torch fuel after circularization. |
+| `minmus_orbit` | Plane-timed launch, transfer and capture into a 15 km polar orbit | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
+| `minmus_lander` | Same orbit, then `LANDING_REVIEW` | Select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").` and `REBOOT.` to plan descent. |
+
+Keep the Torches in stage 2. For the landing mission, tag the **stage 1
+TD-12** between the lander and transfer tanks `lander_decoupler`.
+Keep crossfeed off and both Twitches in stage 1. The approach forecast
+reserves 900 m/s on the retained vehicle. The landing computer leaves
+stage 0 alone.
+
+After touchdown the computer stops for manual science. Collect the
+results into the retained ScienceBox and verify its contents. A scientist
+can reset the Science Jr. and Goo on EVA. Reboard everyone, select the
+next waypoint and run `RUNPATH("0:/cmd/hop.ks").` then `REBOOT.`.
+The departure check compares the number aboard with the launch count.
+It cannot check identities. See [hops](#programmed-surface-hops) for
+subsequent legs and their separate fuel checks.
+
+These tests end in orbit or on the surface. Kerbin return and capsule
+separation are manual. The VAB Onion separator and chute share stage 0.
+Test independent separation and chute deployment uncrewed before relying
+on them for recovery. All four solar panels leave with the propulsion section.
+
 ### Programmed surface hops
 
 `cmd/hoproute` saves 1–16 explicit latitude/longitude pairs on the current

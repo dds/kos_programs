@@ -6,6 +6,7 @@ GLOBAL FUNCTION dependencyLibs {
     RETURN LEXICON(
         "core", LIST("state", "logs", "files", "phases", "dependencies", "config", "mission_type"),
         "capture_config", LIST(),
+        "crew_lander", LIST(),
         "capture", LIST("capture_config", "maneuver", "maneuver_plan", "orbit", "coast_wait", "midcourse", "orbit_burn_recovery"),
         "orbit_burn_recovery", LIST("maneuver"),
         "sample_storage", LIST(),

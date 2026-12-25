@@ -7,6 +7,12 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
+- [ ] **4A qualification** — Run [the three flight tests](README.md#4a-lander-qualification)
+  uncrewed on 4A1. Record Torch delta-v at 85 km, verify the tagged
+  transfer release, then check a waypoint hop and retained ScienceBox.
+  Confirm the actual 4A2 Pea layout. Test pod separation, power, heating
+  and chute sequencing independently before automating crew return.
+
 - [ ] **Surface review menu** — On an Espoir sample return, try **3** and
   `REBOOT.`, then **2** with a local waypoint. Confirm a fresh science
   timer after the hop and choose **1** to start return setup.
