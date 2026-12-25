@@ -9,9 +9,9 @@ SET LIBS_EXTRA TO LIST("crew_lander@LAUNCH").
 SET AUTO_TRANSMIT TO 0.
 SET DONE_SOLAR_ALIGN TO 0.
 SET COAST_AUTO_WARP TO 0.
-// Torches for orbit and transfer, Twitches for descent. Leave capsule and chute alone.
-SET LAUNCH_STAGE_LIMIT TO 2.
-SET BURN_STAGE_LIMIT TO 2.
+// Stage 3 Torches handle orbit and transfer. Reserve the stage 2 Pug for landing.
+SET LAUNCH_STAGE_LIMIT TO 3.
+SET BURN_STAGE_LIMIT TO 3.
 SET SEQUENCE TO LIST("PRELAUNCH","LAUNCH","FAIR","ANTS","PARK","XING","BPLANE",
     "COAST_1HALF","REFINE_BPLANE","COAST_2HALF","CAPTURE","SHAPE","DONE").
 SET PARKING_ALT TO 85000.

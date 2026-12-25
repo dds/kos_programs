@@ -8,8 +8,9 @@ original investigations, completed changes and superseded plans. Use the
 ## Next flight opportunities
 
 - [ ] **4A qualification** — Run [the three flight tests](README.md#4a-lander-qualification)
-  uncrewed on 4A1. Record Torch delta-v at 85 km, verify the tagged
-  transfer release, then check a waypoint hop and retained ScienceBox.
+  uncrewed on 4A1. Parking reached 84.894 × 85.106 km at UT 7506531.
+  Record stage 3 Torch delta-v, verify tagged stage 2 separation and Pug
+  ignition, then check a waypoint hop and science storage in the pod.
   Confirm the actual 4A2 Pea layout. Test pod separation, power, heating
   and chute sequencing independently before automating crew return.
 

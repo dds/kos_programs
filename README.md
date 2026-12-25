@@ -173,14 +173,20 @@ transmission off.
 | `minmus_orbit` | Plane-timed launch, transfer and capture into a 15 km polar orbit | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
 | `minmus_lander` | Same orbit, then `LANDING_REVIEW` | Select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").` and `REBOOT.` to plan descent. |
 
-Keep the Torches in stage 2. For the landing mission, tag the **stage 1
-TD-12** between the lander and transfer tanks `lander_decoupler`.
-Keep crossfeed off and both Twitches in stage 1. The approach forecast
-reserves 900 m/s on the retained vehicle. The landing computer leaves
-stage 0 alone.
+For the landing mission, tag the separator between the lander and
+transfer tanks `lander_decoupler` and keep crossfeed off. The approach
+forecast reserves 900 m/s on the retained vehicle.
+
+| Vehicle | Transfer Torches | Tagged separation and landing engines | Protected stages |
+| --- | --- | --- | --- |
+| 4A1 Onion | 3 | 2 with the Pug | 1 for pod separation and 0 for the chute |
+| 4A2 Pea (planned) | 2 | 1 with the Twitches | 0 |
+
+Preflight checks the separator against the selected profile and verifies
+that a throttleable engine in that stage stays with the lander.
 
 After touchdown the computer stops for manual science. Collect the
-results into the retained ScienceBox and verify its contents. A scientist
+results into the retained pod and verify its contents. A scientist
 can reset the Science Jr. and Goo on EVA. Reboard everyone, select the
 next waypoint and run `RUNPATH("0:/cmd/hop.ks").` then `REBOOT.`.
 The departure check compares the number aboard with the launch count.
@@ -188,9 +194,9 @@ It cannot check identities. See [hops](#programmed-surface-hops) for
 subsequent legs and their separate fuel checks.
 
 These tests end in orbit or on the surface. Kerbin return and capsule
-separation are manual. The VAB Onion separator and chute share stage 0.
-Test independent separation and chute deployment uncrewed before relying
-on them for recovery. All four solar panels leave with the propulsion section.
+separation are manual. Test independent separation and chute deployment
+uncrewed before relying on them for recovery. The current 4A1 retains one
+of its four solar panels on the Onion after separation.
 
 ### Programmed surface hops
 

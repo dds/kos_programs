@@ -16,13 +16,28 @@ GLOBAL FUNCTION crewLanderCheck {
     IF flightPhase = "PRELAUNCH" OR flightPhase = "LAUNCH" {
         IF SHIP:BODY:NAME <> "Kerbin" { RETURN "Check the surface mission before launching.". }
         IF SEQUENCE:CONTAINS("LAND_DEORBIT") {
-            LOCAL releases IS SHIP:PARTSTAGGED("lander_decoupler").
+            LOCAL slot IS LANDING_STAGE_LIMIT.
+            LOCAL releases IS SHIP:PARTSTAGGED(LANDING_RELEASE_DECOUPLER_TAG).
             IF releases:LENGTH <> 1 {
-                RETURN "Tag the transfer separator lander_decoupler.".
+                RETURN "Tag exactly one transfer separator " + LANDING_RELEASE_DECOUPLER_TAG + ".".
             }
-            IF releases[0]:STAGE <> 1 OR NOT releases[0]:STAGED OR NOT releases[0]:HASMODULE("ModuleDecouple") {
-                RETURN "Check the stage 1 lander_decoupler and lander engines.".
+            LOCAL separator IS releases[0].
+            IF separator:STAGE <> slot {
+                RETURN LANDING_RELEASE_DECOUPLER_TAG + " expected stage " + slot + ", found " + separator:STAGE + ".".
             }
+            IF slot < 1 OR LAUNCH_STAGE_LIMIT <= slot OR BURN_STAGE_LIMIT <= slot {
+                RETURN "Launch and orbital staging must stop above the lander stage.".
+            }
+            IF NOT separator:HASMODULE("ModuleDecouple") OR NOT separator:STAGED {
+                RETURN "Enable staging on the tagged transfer separator.".
+            }
+            LOCAL retained IS FALSE.
+            FOR eng IN SHIP:ENGINES {
+                IF eng:STAGE = slot AND eng:DECOUPLEDIN < slot AND NOT eng:THROTTLELOCK {
+                    SET retained TO TRUE.
+                }
+            }
+            IF NOT retained { RETURN "No retained throttleable lander engine in stage " + slot + ".". }
         }
         stateSet("lander_launch_crew",aboard).
     } ELSE {
