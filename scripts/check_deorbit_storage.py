@@ -158,7 +158,14 @@ def check_return_cache():
     assert loaded('LANDING') == landing | {'landing_divert'}
     env['LANDING_FLEXIBLE_SITE']=0
     assert {'landing_brake','landing_coast','science_surface','return_setup','solar','recovery'} <= installed
-    assert not installed & {'launch','launch_payload','flightplan','ui','prelaunch_plan'}
+    assert loaded('SURFACE_REVIEW') <= installed
+    assert not installed & {'launch','launch_payload','flightplan','ui','prelaunch_plan','hop_control','hop'}
+    env.update(SEQUENCE=KList(['HOP','LAND_ASSIST','HOP_REVIEW']),stateGetNum=lambda *_:1)
+    after=loaded('SURFACE_SCIENCE') | loaded('SURFACE_REVIEW') | loaded('RETURN_SETUP') | loaded('HOP')
+    assert after <= retained('LANDING')
+    assert after | loaded('LANDING') <= retained('HOP')
+    env['stateGetNum']=lambda *_:0
+    assert 'science_surface' not in retained('HOP') | retained('LANDING')
     env.update(MISSION_TYPE='surface_return', LAUNCH_PLANE_MODE='', CAPTURE_LAN=-1,
                SEQUENCE=KList(['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']))
     for band in ('PRELAUNCH','LAUNCH'):

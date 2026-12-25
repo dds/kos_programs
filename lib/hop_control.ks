@@ -332,7 +332,8 @@ GLOBAL FUNCTION phaseHop {
         }
         LOCAL landingBudget IS HOP_LANDING_RESERVE_DV
             + 1.5*SHIP:VELOCITY:SURFACE:MAG.
-        IF SHIP:DELTAV:VACUUM <= HOP_RETURN_RESERVE_DV+landingBudget {
+        IF SHIP:DELTAV:VACUUM <= HOP_RETURN_RESERVE_DV+landingBudget
+                OR (SURFACE_RETURN_MIN_DV > 0 AND STAGE:DELTAV:VACUUM <= SURFACE_RETURN_MIN_DV+landingBudget) {
             SET reason TO "return and landing reserve". SET done TO TRUE. SET hopThrottle TO 0.
         }
         IF vesselLandingThrust() <= 0 {

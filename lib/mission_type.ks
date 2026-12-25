@@ -41,6 +41,8 @@ GLOBAL LANDING_REQUIRE_SITE IS 0.
 GLOBAL LANDING_SITE_SCAN_ENABLE IS 0.
 // Local command-selected orbit/site excursions; no automatic relaunch.
 GLOBAL MISSION_EXCURSIONS IS 0.
+// Active-stage floor shared by hop planning and surface ascent.
+GLOBAL SURFACE_RETURN_MIN_DV IS 0.
 
 GLOBAL FUNCTION missionExcursionCommands {
     IF MISSION_EXCURSIONS <= 0 { RETURN. }
@@ -255,6 +257,15 @@ GLOBAL FUNCTION missionTypeCacheRoots {
     LOCAL automatic IS SEQUENCE:CONTAINS("HOP_ROUTE_SETUP") OR SEQUENCE:CONTAINS("HOP_AUTO_REVIEW").
     LOCAL manualRoute IS SEQUENCE:CONTAINS("HOP_REVIEW").
     IF NOT automatic AND NOT manualRoute { RETURN roots. }
+    // A confirmed one-site science hop restores its original mission after
+    // HOP_REVIEW. Retain those files through launch and the airborne reboot.
+    IF manualRoute AND stateGetNum("hop_science_visit",0) > 0 {
+        LOCAL saved IS LIST("hop_control","science_surface","surface_review","return_setup").
+        IF bandKey = "HOP" {
+            missionAppendUnique(saved,LIST("landing_main","landing_coast","landing_brake")).
+        }
+        RETURN saved.
+    }
     IF bandKey = "HOP_ROUTE" {
         RETURN LIST("hop_control","return_setup").
     }

@@ -1,80 +1,12 @@
 // ============================================================
-// hop.ks - Shared surface route settings, selection and review helpers.
+// hop.ks - Surface route selection, restoration and touchdown review.
 // ============================================================
 
 @LAZYGLOBAL OFF.
 
-// --- Config defaults owned by this file ---
-GLOBAL HOP_TARGET_LAT IS 0.
-GLOBAL HOP_TARGET_LNG IS 0.
-GLOBAL HOP_TOLERANCE IS 750.
-GLOBAL HOP_PITCH IS 45.
-GLOBAL HOP_MAX_BURN_SECONDS IS 90.
-GLOBAL HOP_MAX_AP_KM IS 5.
-GLOBAL HOP_TWR IS 2.5.
-GLOBAL HOP_MIN_THRUST_LIMIT IS 1.
-
-GLOBAL HOP_RETURN_RESERVE_DV IS 700.
-GLOBAL HOP_LANDING_RESERVE_DV IS 180.
-
 GLOBAL FUNCTION hopReviewPhase {
     IF stateGet("hop_route_automatic",FALSE) { RETURN "HOP_AUTO_REVIEW". }
     RETURN "HOP_REVIEW".
-}
-
-GLOBAL FUNCTION hopRouteRestoreSettings {
-    RETURN LEXICON("SEQUENCE",SEQUENCE,"TARGET_LAT",TARGET_LAT,"TARGET_LNG",TARGET_LNG,
-        "TARGET_LOCK",TARGET_LOCK,"TARGET_WAYPOINT",TARGET_WAYPOINT,
-        "LANDING_USE_WAYPOINTS",LANDING_USE_WAYPOINTS,"LANDING_FLEXIBLE_SITE",LANDING_FLEXIBLE_SITE,
-        "LANDING_ECONOMY_BRAKE",LANDING_ECONOMY_BRAKE,"LANDING_STAGE_BRAKE_CREDIT",LANDING_STAGE_BRAKE_CREDIT,
-        "LANDING_POWERED_LEAD",LANDING_POWERED_LEAD,"LANDING_STAGE_DISCARD_HSPEED",LANDING_STAGE_DISCARD_HSPEED,
-        "RELOAD_AFTER_LAND_ASSIST",RELOAD_AFTER_LAND_ASSIST).
-}
-
-GLOBAL FUNCTION hopCeilingM {
-    IF HOP_MAX_AP_KM > 1000 { RETURN HOP_MAX_AP_KM. }
-    RETURN HOP_MAX_AP_KM*1000.
-}
-
-// Beyond the original quarter-radius range, require 5% headroom for the
-// nominal range/4 apex and keep the local model inside 0.4 radian.
-GLOBAL FUNCTION hopRangeLimitM {
-    LOCAL radiusM IS SHIP:BODY:RADIUS.
-    RETURN MAX(radiusM/4,MIN(0.4*radiusM,4*0.95*hopCeilingM())).
-}
-
-GLOBAL FUNCTION hopRouteRangeOk {
-    PARAMETER distance.
-    LOCAL limitM IS hopRangeLimitM().
-    IF distance >= 0 AND distance <= limitM { RETURN TRUE. }
-    mLogError("STATS hop held reason=range distanceM="+ROUND(distance,1)
-        +" limitM="+ROUND(limitM,1)+" ceilingM="+hopCeilingM()).
-    RETURN FALSE.
-}
-
-GLOBAL FUNCTION hopRouteBudget {
-    PARAMETER distance.
-    LOCAL gravAcc IS SHIP:BODY:MU/SHIP:BODY:RADIUS^2.
-    LOCAL launchDv IS SQRT(MAX(0,gravAcc*distance)/MAX(0.1,SIN(2*HOP_PITCH))).
-    RETURN HOP_RETURN_RESERVE_DV+HOP_LANDING_RESERVE_DV+3*launchDv.
-}
-
-GLOBAL FUNCTION hopRouteFuelOk {
-    PARAMETER distance.
-    PARAMETER modeledLaunchDv IS 0.
-    LOCAL needed IS MAX(hopRouteBudget(distance),
-        HOP_RETURN_RESERVE_DV+HOP_LANDING_RESERVE_DV+3*modeledLaunchDv).
-    LOCAL stageNeeded IS needed-HOP_RETURN_RESERVE_DV.
-    LOCAL available IS SHIP:DELTAV:VACUUM.
-    LOCAL stageDv IS STAGE:DELTAV:VACUUM.
-    IF available >= needed AND stageDv >= stageNeeded { RETURN TRUE. }
-    LOCAL reason IS "vessel-fuel".
-    IF available >= needed { SET reason TO "stage-fuel". }
-    mLogError("STATS hop held reason="+reason+" distanceM="+ROUND(distance,1)
-        +" vesselDv="+ROUND(available,1)+"/"+ROUND(needed,1)
-        +" stageDv="+ROUND(stageDv,1)+"/"+ROUND(stageNeeded,1)
-        +" returnReserve="+HOP_RETURN_RESERVE_DV).
-    RETURN FALSE.
 }
 
 // Commit a selected next leg only after its HOP phase actually starts.
@@ -109,26 +41,6 @@ LOCAL FUNCTION _hopSurfaceReady {
     RETURN TRUE.
 }
 
-GLOBAL FUNCTION hopSiteSlopeOk {
-    PARAMETER site.
-    LOCAL grade IS landingTerrainGrade(site[0],site[1],20).
-    IF grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE) { RETURN TRUE. }
-    IF grade >= 0 {
-        PRINT "Hop slope "+ROUND(ARCTAN2(grade,1),2)+" deg exceeds "+LANDING_TERRAIN_MAX_SLOPE+" deg.".
-    } ELSE { PRINT "Hop destination terrain unknown.". }
-    PRINT "With a waypoint selected, search nearby with RUNPATH("+CHAR(34)+"0:/cmd/hop.ks"+CHAR(34)+",1000).".
-    RETURN FALSE.
-}
-
-LOCAL FUNCTION _hopDestinationAllowed {
-    PARAMETER site.
-    IF ABS(site[0]) > 90 OR ABS(site[1]) > 180 { RETURN FALSE. }
-    IF NOT vesselLandingPrepareRoles() { RETURN FALSE. }
-    LOCAL distance IS geoDistance(SHIP:LATITUDE,SHIP:LONGITUDE,site[0],site[1]).
-    IF NOT hopRouteRangeOk(distance) OR NOT hopRouteFuelOk(distance) { RETURN FALSE. }
-    RETURN hopSiteSlopeOk(site).
-}
-
 LOCAL FUNCTION _hopScheduleSite {
     PARAMETER siteIndex.
     PARAMETER site.
@@ -148,7 +60,7 @@ GLOBAL FUNCTION hopSelectSite {
     IF index < 0 OR index >= sites:LENGTH OR index <> FLOOR(index) {
         PRINT "Choose a listed site number; no hop selected.". RETURN FALSE.
     }
-    IF NOT _hopDestinationAllowed(sites[index]) { RETURN FALSE. }
+    IF NOT hopDestinationAllowed(sites[index]) { RETURN FALSE. }
     _hopScheduleSite(index,sites[index],rebootNow).
     RETURN TRUE.
 }
@@ -196,6 +108,12 @@ LOCAL FUNCTION _hopFinishRoute {
         missionOverrideUpdate(settings).
         SET nextName TO "SURFACE_RETURN_SETUP".
     }
+    LOCAL visitId IS stateGetNum("hop_science_visit",0).
+    IF visitId > 0 AND NOT economyReturn {
+        SET nextName TO "SURFACE_SCIENCE".
+        stateSet("surface_visit",visitId).
+    }
+    stateRemove("hop_science_visit").
     stateSet("hop_route_active",FALSE).
     stateSet("hop_route_automatic",FALSE).
     stateRemove("hop_site_dwell").
@@ -209,7 +127,7 @@ GLOBAL FUNCTION hopContinue {
     LOCAL sites IS stateGet("hop_route_sites",LIST()).
     LOCAL nextIndex IS stateGetNum("hop_route_index",0)+1.
     IF nextIndex >= sites:LENGTH { _hopFinishRoute(). RETURN. }
-    IF NOT _hopDestinationAllowed(sites[nextIndex]) { RETURN. }
+    IF NOT hopDestinationAllowed(sites[nextIndex]) { RETURN. }
     _hopScheduleSite(nextIndex,sites[nextIndex]).
 }
 
@@ -224,7 +142,7 @@ GLOBAL FUNCTION hopWaypoint {
         IF wp = 0 { PRINT "Select a navigation waypoint on this body first.". RETURN. }
         SET site TO LIST(wp:GEOPOSITION:LAT,wp:GEOPOSITION:LNG).
     }
-    IF NOT _hopDestinationAllowed(site) { RETURN. }
+    IF NOT hopDestinationAllowed(site) { RETURN. }
     // Only the outer list changes; existing coordinate pairs are read-only.
     LOCAL sites IS stateGet("hop_route_sites",LIST()):COPY.
     LOCAL nextIndex IS stateGetNum("hop_route_index",0)+1.
@@ -279,6 +197,10 @@ GLOBAL FUNCTION phaseHopReview {
         yieldToPrompt(). RETURN.
     }
     stateSet("hop_inflight",FALSE).
+    IF stateGetNum("hop_science_visit",0) > 0 {
+        _hopFinishRoute().
+        yieldToPrompt(). RETURN.
+    }
     LOCAL completed IS stateGetNum("hop_route_index",0)+1.
     LOCAL sites IS stateGet("hop_route_sites",LIST()).
     PRINT "Hop landed and settled; brakes set, throttle off. Science/review at the prompt.".

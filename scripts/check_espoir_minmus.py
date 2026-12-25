@@ -376,7 +376,9 @@ def check_contract_two_sites_return():
     assert planned==[(90,255.5)]
     deps,phases,bands=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     assert bands['surface_review']==['surface_review']
-    assert closure(phases['surface_review'],deps)=={'surface_review','thrust_cutoff'}
+    review=closure(phases['surface_review'],deps)
+    assert {'surface_review','thrust_cutoff','hop_plan','utils','vessel_hardware'} <= review
+    assert 'hop_control' not in review
     for phase in seq:assert phase.lower() in phases
     # Two successive command/reboot visits preserve the return tail, settings
     # and spending. They do not launch, stage or burn in the command itself.
@@ -468,9 +470,56 @@ def check_surface_review_stop():
     source=(ROOT/'lib/surface_review.ks').read_text()
     source=source.replace('UNLOCK STEERING.','fixture_unlock().').replace('SAS OFF.','SET SAS TO FALSE.').replace('BRAKES ON.','fixture_brakes().')
     source=re.sub(r'\bPRINT (.*?)\.(?=\s*(?:\n|$))',r'fixture_print(\1).',source,flags=re.S)
-    for fault in ('ok','node','abort','moving','wrong-body','thrust','pilot','pending','burn','deorbit','cutoff'):
-        env,ship,state,events,_,_=fixture(True,'minmus_contract_lander_return')
-        printed=[];env.update(CHAR=lambda n:chr(n),fixture_print=printed.append,fixture_brakes=lambda:events.append('brakes'))
+    import check_hop_route as hop
+    source=source.replace('WAIT 0.2.', 'read_key().').replace('REBOOT.', 'reboot().')
+    for fault in ('prompt','node','abort','moving','wrong-body','thrust','pilot','pending','burn','deorbit','cutoff',
+                  'return','missing','cancel','changed','switch','warp','near','slope','fuel','hop','mun-hop'):
+        profile='mun_lander_return' if fault in ('fuel','mun-hop') else 'minmus_contract_lander_return'
+        env,ship,state,events,updates,world=fixture(True,profile)
+        ship.BODY.NAME=env['TARGET_']
+        ship.LATITUDE=0;ship.LONGITUDE=0
+        state.update(phase='SURFACE_REVIEW',surface_visit=2)
+        env['KUNIVERSE'].TIMEWARP=NS(ISSETTLED=True)
+        # The first key predates the menu. A fresh choice must be required.
+        printed=[];keys=['1']
+        class Input:
+            @property
+            def HASCHAR(self):return bool(keys)
+            def GETCHAR(self):return fleet.Text(keys.pop(0))
+        fresh=iter({'return':'1','prompt':'x3','switch':'1','warp':'1','missing':'23',
+                    'changed':'2Y3','cancel':'2N3','near':'23','slope':'23','fuel':'23',
+                    'hop':'2y','mun-hop':'2Y'}.get(fault,''))
+        def read_key():
+            key=next(fresh)
+            if fault=='changed' and key=='Y':world['waypoint']=hop.waypoint(1,3)
+            if fault=='switch':env['KUNIVERSE'].ACTIVEVESSEL=0
+            if fault=='warp':env['KUNIVERSE'].TIMEWARP.ISSETTLED=False
+            keys.append(key)
+        world['waypoint']=0 if fault=='missing' else hop.waypoint(1,2)
+        env.update(CHAR=chr,fixture_print=printed.append,fixture_brakes=lambda:events.append('brakes'),
+                   TERMINAL=NS(INPUT=Input()),read_key=read_key,ROUND=lambda v,n:fleet.native(round(v,n)),
+                   geoDistance=lambda *args:100 if fault=='near' else 1000,
+                   reboot=lambda:events.append('reboot'),HOP_TOLERANCE=fleet.native(750),HOP_MAX_BURN_SECONDS=90,
+                   HOP_TWR=2.5,HOP_RETURN_RESERVE_DV=700,HOP_MAX_AP_KM=5,MAX=max,
+                   SURFACE_RETURN_MIN_DV=env.get('SURFACE_RETURN_MIN_DV',0))
+        # Execute the shared hop checks and route writer with the same state.
+        def hop_call(name,*args):
+            h.update({k:v for k,v in env.items() if k in ('SHIP','STAGE','SEQUENCE','SURFACE_RETURN_MIN_DV')})
+            return hop.execute(name,h,*args)
+        h,_,_,_,_=hop.fixture()
+        h.update(stateGet=state.get,stateGetNum=state.get,stateSet=env['stateSet'],stateRemove=lambda k:state.pop(k,None),
+                 stateSaveReloadState=env['stateSaveReloadState'],missionOverrideUpdate=env['missionOverrideUpdate'],
+                 geoDistance=env['geoDistance'],landingTerrainGrade=lambda *_:1 if fault=='slope' else 0,
+                 TARGET_LAT=0,TARGET_LNG=0,TARGET_LOCK=1,TARGET_WAYPOINT='',LANDING_USE_WAYPOINTS=0,
+                 LANDING_FLEXIBLE_SITE=0,LANDING_ECONOMY_BRAKE=1,LANDING_STAGE_BRAKE_CREDIT=1,
+                 LANDING_POWERED_LEAD=1,LANDING_STAGE_DISCARD_HSPEED=0,RELOAD_AFTER_LAND_ASSIST=0,
+                 HOP_MAX_AP_KM=6.5,HOP_RETURN_RESERVE_DV=max(700,env['SURFACE_RETURN_MIN_DV']),
+                 bootLibBandForPhase=lambda phase:phase)
+        env['hopDestinationAllowed']=lambda site:hop_call('hopDestinationAllowed',site)
+        env['hopArmRoute']=lambda *args:hop_call('hopArmRoute',*args)
+        for name in re.findall(r'LOCAL FUNCTION (\w+)',source):
+            env[name]=lambda name=name:entry.call(source,name,env)
+        if fault=='mun-hop':env['STAGE'].DELTAV.VACUUM=1700
         if fault=='node':env['HASNODE']=True
         if fault=='abort':env['ABORT']=True
         if fault=='moving':ship.VELOCITY.SURFACE.MAG=1
@@ -480,13 +529,30 @@ def check_surface_review_stop():
         if fault in ('pending','burn','deorbit'):state[{'pending':'burn_pending','burn':'burn_started','deorbit':'deorbit_burn_started'}[fault]]='true'
         if fault=='cutoff':env['thrustCutoffOk']=lambda:False
         entry.call(source,'phaseSurfaceReview',env)
-        assert events[-1]=='hold' and 'advance' not in events
-        assert ('brakes' in events)==(fault=='ok')
-        if fault=='ok':
+        if fault=='return':
+            assert events[-1]=='advance' and not updates
+            continue
+        if fault in ('hop','mun-hop'):
+            assert 'reboot' in events and state['phase']=='HOP' and state['hop_route_sites']==[[1,2]]
+            assert updates['SEQUENCE']==['HOP','LAND_ASSIST','HOP_REVIEW']
+            assert updates['HOP_RETURN_RESERVE_DV']==(1100 if fault=='mun-hop' else 700)
+            state.update(phase='HOP_REVIEW',hop_inflight=True)
+            try:hop.execute('phaseHopReview',h)
+            except hop.Reboot:pass
+            assert state['phase']=='SURFACE_SCIENCE' and state['surface_visit']==3
+            assert not state['hop_route_active'] and not state['hop_inflight']
+            assert updates['SEQUENCE']==env['SEQUENCE']
+            continue
+        assert events[-1]=='hold' and 'advance' not in events and 'reboot' not in events,fault
+        assert not updates and state['phase']=='SURFACE_REVIEW' and state['surface_visit']==2
+        if fault=='prompt':
+            assert 'brakes' in events
             assert any('RUNPATH("0:/cmd/orbit.ks","low")' in row for row in printed)
             assert any('RUNPATH("0:/cmd/visit.ks")' in row for row in printed)
             assert any('RUNPATH("0:/cmd/setphase.ks","SURFACE_RETURN_SETUP")' in row for row in printed)
-    print('PASS: surface review brakes and prints runnable visit/return commands then yields; unsafe context/interruption/cutoff cannot progress or relaunch, no invented KAC deadline')
+        if fault in ('missing','changed','cancel','near','slope','fuel'):
+            assert sum(row.startswith('1  Proceed') for row in printed)==2,fault
+    print('PASS: surface menu waits for fresh input, guards return and waypoint hops, restores science after touchdown and keeps prompt commands')
 
 
 def check_mun_contract_survey_return():

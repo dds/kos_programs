@@ -177,12 +177,15 @@ range is 40% of the body radius. These longer legs also require
 a terrain and thrust calculation before ignition, even on flat ground.
 If a hop is refused, `reason=range` shows distance and limit in metres.
 `vessel-fuel` and `stage-fuel` show available/required vacuum delta-v in
-m/s. Only the whole-vessel requirement includes the return reserve.
+m/s. The vessel budget includes the return reserve. A mission with a
+minimum active-stage ascent budget also protects it on that stage.
 
 For an orbital landing followed by short suborbital hops, select the first
 navigation waypoint in `LANDING_REVIEW`, run `RUNPATH("0:/cmd/landsite.ks").`
-and `REBOOT.`. After touchdown and surface science, select the next waypoint,
-run `RUNPATH("0:/cmd/hop.ks").` and `REBOOT.` to start the first hop. No
+and `REBOOT.`. After touchdown and surface science, select the next waypoint.
+Use **2** in the [surface review menu](#surface-review-menu) to repeat
+science after each hop. For manual hop review, choose **3** if the menu
+is open, then run `RUNPATH("0:/cmd/hop.ks").` and `REBOOT.`. No
 coordinates need typing. The first hop uses the usual 700 m/s return allowance
 and preserves the original mission's return sequence. After each hop, select
 another waypoint and use the locally printed
@@ -225,7 +228,7 @@ Use the printed script commands: kOS disallows calling a program's user
 functions directly from the terminal. See the
 [kOS interpreter limitation](https://ksp-kos.github.io/KOS/language/user_functions.html#functions-and-the-terminal-interpreter).
 
-Surface review yields at 1× with no automatic departure timer or solar
+Command-started hop review yields at 1× with no automatic departure timer or solar
 pointing. Scheduled orbital waits instead set an
 owned KAC alarm before solar setup and stay running until their wake time.
 KAC stops warp; the running script resumes the mission. Without a usable
@@ -437,8 +440,8 @@ lander can use `RUNPATH("0:/cmd/landingreserve.ks",700).` at the stopped
 `LAND_DEORBIT` prompt after site selection. Use 1× with Abort clear,
 throttle off and no node or pending burn. The command updates only this
 flight's approach reserve. Use `REBOOT.` to replan and execute if the
-checks pass. At `SURFACE_REVIEW`, select `SURFACE_RETURN_SETUP` with
-`cmd/setphase.ks` and reboot. The second-site option keeps its own fuel checks.
+checks pass. At `SURFACE_REVIEW`, press **1** to proceed to
+`SURFACE_RETURN_SETUP`. The second-site option keeps its own fuel checks.
 
 Keep crossfeed from reserved return tanks disabled: this policy controls
 staging, not fuel flow, and cannot prove descent fuel is sufficient. Surface
@@ -1950,13 +1953,9 @@ the same settings and still require a forecast within 750 m of the site.
 After touchdown
 the probe sets a ten-minute KAC review timer, runs the experiments locally
 and verifies one stored record per distinct title. Duplicate readings can
-remain on the disposable hardware. At `SURFACE_REVIEW`, check the data and
-fuel, then authorize the return with
-
-```ks
-RUNPATH("0:/cmd/setphase.ks","SURFACE_RETURN_SETUP").
-REBOOT.
-```
+remain on the disposable hardware. After the science dwell, the flight computer
+reboots into the [surface review menu](#surface-review-menu). Check the
+data and fuel, then press **1** to authorize return setup.
 
 On this profile `RUNPATH("0:/cmd/home.ks").` also selects the shielded
 return. Follow the reboot prompt. Relaunch requires
@@ -2057,15 +2056,27 @@ The separate `minmus_lander` profile still sends useful surface science.
 Automatic surface transmission skips the entire instrument if any reading
 has zero or invalid radio value.
 
-After verification, `SURFACE_REVIEW` brakes and returns to the prompt.
-Select the second waypoint, run `RUNPATH("0:/cmd/visit.ks").` and `REBOOT.`.
-This local orbital excursion returns to the same science/review stop and
-preserves the Kerbin return. After the second site, run:
+#### Surface review menu
 
-```ks
-RUNPATH("0:/cmd/setphase.ks","SURFACE_RETURN_SETUP").
-REBOOT.
-```
+The Espoir Mun and Minmus sample-return missions reboot into
+`SURFACE_REVIEW` after the science dwell and storage checks. The brakes
+stay on. There is no timeout or default launch. Press one key at 1×.
+
+1. **Surface return setup** continues to `SURFACE_RETURN_SETUP`. The
+   existing hardware, science and fuel checks still apply.
+2. **Hop to the selected waypoint** reads the active navigation waypoint
+   on this moon. Select it on the map before pressing **2**. Check the
+   name, coordinates and distance, then press **Y** to reboot and fly.
+   Any other confirmation key cancels. Range, slope, stage and fuel
+   checks apply, including the Mun return's 1,100 m/s active-stage floor.
+   After a settled hop landing the original mission resumes with a fresh
+   science dwell and the same menu.
+3. **Exit to the kOS prompt** keeps the review checkpoint. Use `REBOOT.`
+   to reopen the menu. The prompt also lists manual commands.
+
+For a Minmus site beyond hop range, choose **3**, select the waypoint,
+run `RUNPATH("0:/cmd/visit.ks").` and `REBOOT.`. This orbital excursion
+also returns to science and review with the Kerbin return preserved.
 
 Both Espoir Minmus lander profiles rank fixed-site ground-track passes over
 up to two body rotations before trying the best eight passes. The planner

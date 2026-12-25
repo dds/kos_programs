@@ -54,21 +54,7 @@ LOCAL FUNCTION _cmdHoproute {
         IF NOT hopSiteSlopeOk(site) { RETURN. }
         SET previousLat TO site[0]. SET previousLng TO site[1].
     }
-    LOCAL restore IS hopRouteRestoreSettings().
-    stateSet("hop_route_restore",restore).
-    stateSet("hop_route_sites",sites).
-    stateSet("hop_route_index",0).
-    stateRemove("hop_route_pending").
-    stateSet("hop_route_body",SHIP:BODY:NAME).
-    stateSet("hop_route_active",TRUE).
-    stateSet("hop_route_automatic",FALSE).
-    stateRemove("hop_site_dwell").
-    stateSet("hop_inflight",FALSE).
-    missionOverrideUpdate(LEXICON("SEQUENCE",LIST("HOP","LAND_ASSIST","HOP_REVIEW"),
-        "HOP_TARGET_LAT",sites[0][0],"HOP_TARGET_LNG",sites[0][1],"HOP_TOLERANCE",toleranceM,
-        "HOP_PITCH",pitchDeg,"HOP_MAX_BURN_SECONDS",maxBurnSeconds,"HOP_MAX_AP_KM",maxApKm,
-        "HOP_TWR",hopTwr,"HOP_RETURN_RESERVE_DV",returnReserveDv)).
-    stateSaveReloadState("HOP_ROUTE_ARMED","HOP","HOP").
+    hopArmRoute(sites,toleranceM,maxBurnSeconds,hopTwr,0).
     PRINT "Route saved; return mission retained. Review sites/limits before REBOOT. to launch.".
     PRINT "Every settled landing prints local continue/waypoint/economy-return commands, then returns to the prompt.".
 }

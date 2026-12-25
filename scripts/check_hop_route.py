@@ -8,7 +8,7 @@ import check_landing_guidance as ks
 from check_codebase import ROOT, function_body, mask, command_entrypoint_errors, dependency_tables, closure
 from check_runtime_contracts import KList
 
-HOP=(ROOT/'lib/hop.ks').read_text()+'\n'+(ROOT/'lib/hop_control.ks').read_text()
+HOP='\n'.join((ROOT/f'lib/{name}.ks').read_text() for name in ('hop_plan','hop','hop_control'))
 
 
 def without_prints(nodes):
@@ -63,7 +63,7 @@ def fixture():
                      VELOCITY=NS(SURFACE=NS(MAG=0))),
              STAGE=NS(DELTAV=NS(VACUUM=1300)),MIN=min,MAX=max,SQRT=math.sqrt,FLOOR=math.floor,
              SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,HOP_MAX_AP_KM=5,
-             HOP_RETURN_RESERVE_DV=700,HOP_LANDING_RESERVE_DV=180,
+             HOP_RETURN_RESERVE_DV=700,HOP_LANDING_RESERVE_DV=180,SURFACE_RETURN_MIN_DV=0,
              ABORT=False,HASNODE=False,TIME=NS(SECONDS=0),ABS=abs,CHAR=chr,TAN=lambda value:math.tan(math.radians(value)),
              LANDING_TERRAIN_MAX_SLOPE=5,landingTerrainGrade=lambda *args:0,
              vesselLandingPrepareRoles=lambda:True,selectedWaypoint=lambda:0,ROUND=round,bootLibBandForPhase=lambda name:'RETURN_SETUP',fixture_settle=lambda:None,
@@ -76,7 +76,7 @@ def fixture():
         def GETCHAR(self):return keys.pop(0)
     env['TERMINAL']=NS(INPUT=Input())
     for name in ('hopCeilingM','hopRangeLimitM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk',
-                 'hopSiteSlopeOk','_hopSurfaceReady','_hopDestinationAllowed',
+                 'hopSiteSlopeOk','_hopSurfaceReady','hopDestinationAllowed','hopArmRoute',
                  '_hopScheduleSite','hopContinue','hopWaypoint','hopReturn',
                  'hopReviewPhase','hopRouteRestoreSettings','hopSelectSite','hopFinishRoute'):
         env[name]=lambda *args,name=name:execute(name,env,*args)
@@ -242,7 +242,8 @@ def check_command_and_offline_band():
     assert 'SHIP:STATUS <> "LANDED"' in source and 'HASNODE' in source
     assert 'hopSiteSlopeOk(site)' in source
     assert 'grade >= 0 AND grade <= TAN(LANDING_TERRAIN_MAX_SLOPE)' in function_body(HOP,'hopSiteSlopeOk')
-    assert 'hop_route_restore' in source and 'hop_route_sites' in source
+    arm=function_body(HOP,'hopArmRoute')
+    assert 'hopArmRoute(' in source and 'hop_route_restore' in arm and 'hop_route_sites' in arm
     assert 'bootApplyMissionConfig' in source
     assert 'mission_id", "hop"' not in source
     deps,phases,bands=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
@@ -314,7 +315,7 @@ def check_selected_waypoint_command():
     def invoke(nodes,env):
         # Simulated KSP state changes during a ring scan must be visible
         # to the command on return. Keep child scripts in their own scopes.
-        try:ks.run(nodes,env if nodes is command_nodes else dict(env))
+        try:ks.run(nodes,env if nodes is command_nodes or nodes is route_nodes else dict(env))
         except ks.Returned as result:return result.value
     for fault in ('valid','numeric','active','missing','unselected','foreign','abort','node',
                   'airborne','moving','atmosphere','raw','pilot','physical','profile',
@@ -343,6 +344,9 @@ def check_selected_waypoint_command():
             if path=='0:/cmd/hoproute.ks':
                 child=dict(env);child.update(zip(('sites','returnReserveDv','toleranceM',
                     'pitchDeg','maxBurnSeconds','maxApKm','hopTwr'),args))
+                # RUNPATH shares kOS globals with the route writer, but
+                # keeps its arguments in the child script's local scope.
+                child['hopArmRoute']=lambda *params:execute('hopArmRoute',child,*params)
                 invoke(route_nodes,child)
         env['RUNPATH']=runpath
         if fault.startswith('radius'):

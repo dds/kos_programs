@@ -7,6 +7,10 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
+- [ ] **Surface review menu** — On an Espoir sample return, try **3** and
+  `REBOOT.`, then **2** with a local waypoint. Confirm a fresh science
+  timer after the hop and choose **1** to start return setup.
+
 - [ ] **Espoir Minmus lander** — Try the [Mun flyby preview](README.md#mun-flyby-preview)
   before XING. Compare departure and capture estimates with the actual
   direct flight. Next, aim the Mun flyby off center and verify a native
