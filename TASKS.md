@@ -1,11 +1,19 @@
 # Flight software worklist
 
-Reviewed 2026-12-22. Keep open work and the latest comparison flight here.
+Reviewed 2026-12-25. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
 
 ## Next flight opportunities
+
+- [ ] **Espoir Minmus lander** — Try the [Mun flyby preview](README.md#mun-flyby-preview)
+  before XING. Compare departure and capture estimates with the actual
+  direct flight. Next, aim the Mun flyby off center and verify a native
+  Mun exit, Minmus polar encounter, correction cost and landing reserve
+  before considering any assisted flight.
+- [ ] **Relay coverage** — Confirm `requireKerbin=0` at a far-side Mun or
+  Minmus site in AUTO. Check actual signal at the LAND_ASSIST reboot.
 
 - [ ] **Mun capture** — C1.10 boot 008 stopped at escape speed after
   43.13 of 271.08 m/s. Manual capture restored an 11.7 × 1,639.5 km

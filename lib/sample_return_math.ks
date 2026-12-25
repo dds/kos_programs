@@ -15,10 +15,11 @@ GLOBAL FUNCTION solarCaptureCost {
 }
 
 GLOBAL FUNCTION solarTransferLeg {
-    PARAMETER start, finish, duration.
+    PARAMETER start, finish, duration, centralMu IS 0.
+    IF centralMu = 0 { SET centralMu TO SUN:MU. }
     IF (finish["p"]-start["p"]):MAG < 1000 { RETURN 0. }
     LOCAL flip IS VCRS(start["p"],start["v"]):Y < 0.
-    LOCAL sol IS lambertSolve(start["p"],finish["p"],duration,SUN:MU,flip).
+    LOCAL sol IS lambertSolve(start["p"],finish["p"],duration,centralMu,flip).
     RETURN LEXICON("departure",sol["v1"]-start["v"],"arrival",sol["v2"]-finish["v"]).
 }
 

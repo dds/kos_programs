@@ -75,6 +75,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/arrival.ks", "plan").` | Preview an arrival correction and hold for review; does not burn or advance the mission |
 | `RUNPATH("0:/cmd/arrival.ks", "status").` | Show actual arrival Pe, capture fuel estimate, correction spending and interrupted-burn reason without flying |
 | `RUNPATH("0:/cmd/assistsearch.ks").` | Manually search for a missing assist encounter around the existing node using the selected Espoir profile; restores the node and archives the candidate/diagnostics, never burns |
+| `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) from a stopped Espoir lander in LKO. Use `"pause"` on the pad to stop before XING |
 | `RUNPATH("0:/cmd/evecheck.ks").` | Compare direct and Eve-assisted Kerbin returns after Moho exit at an unapproved SOLAR_RETURN hold. Uses temporary nodes only |
 | `RUNPATH("0:/cmd/bplanecheck.ks").` | Read-only archived arrival snapshot: native patch elements/state vectors, B-plane consistency and last executor report; run at1x with idle controls |
 | `RUNPATH("0:/cmd/flybyscience.ks",1).` | Enable optional science on configured flybys at the next reboot; `0` disables it. Adds no maneuver allowance |
@@ -2466,6 +2467,40 @@ Capture-cost estimates exclude landing/return and detailed finite-burn losses.
 KSP's patch-lookahead depth limits how many future legs can be proven. Broad
 opportunity acquisition and native flight tests remain queued. Native compilation
 and compiled storage fit of these new bands also remain unverified.
+
+### Mun flyby preview
+
+For Espoir `minmus_contract_lander_return` or `minmus_lander`, choose the
+usual profile and press **H** during PRELAUNCH. At the prompt run
+
+```kos
+RUNPATH("0:/cmd/munassist.ks","pause").
+REBOOT.
+```
+
+Launch normally. The one-time pause leaves the saved phase at XING before
+it creates a node. At that prompt, stay on the active vessel at 1× with a
+link, zero throttle, Abort clear and no pending burn or node. Run
+
+```kos
+RUNPATH("0:/cmd/munassist.ks").
+```
+
+The survey starts its departure grid 20 minutes ahead, covers three Mun
+periods and stops after 240 seconds of game time. It compares 48 direct
+samples with three outbound arcs per parking revolution, skipping Mun
+departures above 1,100 m/s. It uses the actual parking plane and searches
+onward flight times for a speed match within 1 m/s and a bend consistent
+with Mun Pe of at least 25 km inside its SOI. Both prices include an ideal
+15 km circular capture. A negative `estimatedGainDv` favors direct flight.
+The estimates exclude midcourse corrections, polar targeting, finite burns
+and the landing and return reserves.
+
+The command writes `0:/logs/archive/_diagnostics/munassist_*.log`. It
+creates no maneuver. The Lambert legs aim at body centers. Even `fits=True`
+still requires an offset flyby aim and a native patch trace before flight.
+After reviewing the report, `REBOOT.` continues ordinary direct XING.
+The preview is separate from the existing fixed-node assist search.
 
 ### Manual assist opportunity search
 

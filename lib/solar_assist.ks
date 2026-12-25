@@ -31,7 +31,7 @@ GLOBAL FUNCTION solarDirectPreview {
     RETURN solarRefineDates(home,best,firstUt,lastUt,dt,df,100000,9500000,16,ctx).
 }
 
-LOCAL FUNCTION _viaMatch {
+GLOBAL FUNCTION _viaMatch {
     PARAMETER incoming, outgoing, viaBody, minAlt.
     LOCAL speed IS incoming:MAG.
     LOCAL radius IS viaBody:RADIUS+minAlt.

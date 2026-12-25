@@ -369,5 +369,14 @@ GLOBAL FUNCTION phaseTransfer {
 }
 
 GLOBAL FUNCTION phaseXing {
+    // Optional one-shot pause before any departure planning. No new band.
+    LOCAL preview IS stateGet("munassist_pause","").
+    IF preview <> "" {
+        stateRemove("munassist_pause").
+        IF preview = stateGet("mission_id","") AND SHIP:BODY:NAME = "Kerbin" {
+            yieldToPrompt("XING paused. Run RUNPATH("+CHAR(34)+"0:/cmd/munassist.ks"+CHAR(34)+"). for estimates. REBOOT. for normal departure.").
+            RETURN.
+        }
+    }
     phaseTransfer().
 }
