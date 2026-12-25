@@ -188,11 +188,12 @@ def check_waypoint_and_economy_return():
         except Reboot:pass
         assert state['phase']=='SURFACE_RETURN_SETUP' and not state['hop_route_active']
         if profile=='minmus_lander':
+            assert updates['RETURN_KSC_TARGET']==1
             assert updates['RETURN_PE']==58000 and updates['RETURN_PE_MIN']==57000
             assert updates['AEROBRAKE_AP_BURN']==1 and updates['AEROBRAKE_AP_RESERVE_DV']==10
         else:
             assert updates==state['hop_route_restore'] and 'RETURN_SEQUENCE' not in updates
-    print('PASS: waypoint command replaces/appends only the next leg; explicit hopReturn abandons the route for economy Kerbin return through normal ascent/entry phases without KSC targeting')
+    print('PASS: waypoint command replaces/appends only the next leg; explicit hopReturn abandons the route for economy Kerbin return through normal ascent/entry phases with profile-specific KSC targeting')
 
 
 def check_local_prompt_script():

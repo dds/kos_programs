@@ -7,6 +7,7 @@ not flight dynamics or the kOS VM. Run: python3 scripts/check_surface_return.py
 import re
 import math
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 from check_launch_and_staging import body, evaluate
 from check_codebase import closure, dependency_tables
@@ -238,7 +239,22 @@ def check_site_corrections():
     burn = targeting.index('executeManeuver()')
     assert guard < burn and 'REMOVE nd.' in targeting[guard:burn]
     assert 'RETURN.' in targeting[guard:burn]
-    print('impact targeting: corridor boundary fixtures and final burn guard passed')
+    assert 'REMOVE NEXTNODE' not in targeting
+    assert targeting.index('HASNODE OR maneuverBurnInterrupted()') < targeting.index('ADD nd.')
+    owns = re.search(r'RETURN (.*?)\.', body(AERO, '_aerobrakeOwnCorrection'), re.S)[1]
+    node = object()
+    ship = NS(DELTAV=NS(VACUUM=120))
+    env = dict(nd=node, NEXTNODE=node, ABORT=False, SHIP=ship, KUNIVERSE=NS(ACTIVEVESSEL=ship),
+               HASNODE=True, ALLNODES=NS(LENGTH=1))
+    assert evaluate(owns, **env)
+    for override in (dict(ABORT=True), dict(HASNODE=False), dict(NEXTNODE=object()),
+                     dict(ALLNODES=NS(LENGTH=2)), dict(SHIP=object())):
+        assert not evaluate(owns, **(env | override))
+    reserve = re.search(r'IF NOT \((MIN\(SHIP:DELTAV:VACUUM,.*?aerobrakeApReserveDv\(\))\)', targeting[:burn])[1]
+    for available in (0, 10, 14.99, 15, 25):
+        assert evaluate(reserve, SHIP=ship, STAGE=NS(DELTAV=NS(VACUUM=available)), totalDv=5,
+                        aerobrakeApReserveDv=lambda:10) == (available >= 15)
+    print('impact targeting: entry corridor, maneuver ownership and Pe repair reserve passed')
 
 
 def check_shallow_command():
@@ -347,7 +363,6 @@ def check_orbit_return():
     capture = (ROOT / 'lib/capture.ks').read_text()
     capture_reject = re.search(r'IF (\(CAPTURE_MIN_PE.*?CAPTURE_MAX_PE\)) \{',
                                body(capture, 'phaseCapture'), re.S)[1]
-    from types import SimpleNamespace as NS
     for pe, allowed in [(6500, False), (9999, False), (10000, True),
                         (15000, True), (19400, True), (20000, True), (20001, False)]:
         assert (not evaluate(reject, peErr=abs(pe - cfg['CAPTURE_PE']),

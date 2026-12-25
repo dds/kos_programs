@@ -80,8 +80,9 @@ original investigations, completed changes and superseded plans. Use the
   touchdown records on Mun and Minmus returns. Run `scripts/deck-diagnostics entries`
   and test `cmd/entrycheck.ks` offsets on independent flights. C1.8 splashed
   1,059.1 km from KSC and Minmus C1.4 landed 910.9 km away. Neither recovery
-  distance includes a bearing. Rank feasible escape windows by predicted
-  KSC miss, then open water with clearance for measured errors. Verify any
+  distance includes a bearing. Compare the new ballistic Pe estimate in
+  `STATS return-escape KSC` with touchdown before ranking by predicted
+  landing error or preferring open water. Verify any
   optional correction in Kerbin SOI before the assist and protect the Pe
   corridor, fuel reserve and release guards.
 

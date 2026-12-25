@@ -92,14 +92,14 @@ LOCAL FUNCTION _hopFinishRoute {
         // Keep the original SAMPLE_ENTRY route, hardware checks and Pe.
         SET nextName TO "SURFACE_RETURN_SETUP".
     } ELSE IF economyReturn {
-        // Leave now through the normal ascent/departure safety gates, with
-        // no KSC targeting or optional science detour. Keep chute/stage policy.
+        // Keep the normal ascent and departure gates and vehicle-specific entry policy.
         LOCAL settings IS LEXICON("SEQUENCE",LIST("SURFACE_RETURN_SETUP"),
             "SURFACE_RETURN_SEQUENCE",LIST("PRELAUNCH","LAUNCH","PARK","RETURN_SETUP"),
             "SURFACE_RETURN_PARKING_ALT",10000,"SURFACE_RETURN_INCLINATION",0,
             "RETURN_SEQUENCE",LIST("ESCAPE","COAST","MCC","AEROBRAKE","DESCENT","DONE"),
             "RETURN_PE",52000,"RETURN_PE_TOLERANCE",1000,"RETURN_PE_MIN",52000,"RETURN_KSC_TARGET",0).
         IF espoir {
+            SET settings["RETURN_KSC_TARGET"] TO 1.
             SET settings["RETURN_PE"] TO 58000.
             SET settings["RETURN_PE_MIN"] TO 57000.
             SET settings["AEROBRAKE_AP_BURN"] TO 1.

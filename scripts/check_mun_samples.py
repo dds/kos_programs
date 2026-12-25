@@ -13,7 +13,8 @@ from check_survey_orbit import source_call
 def check_route():
     cfg = fleet.profile('mun_lander_return')
     minmus = fleet.profile('minmus_contract_lander_return')
-    for key in ('RETURN_PE','RETURN_PE_MIN','RETURN_PE_TOLERANCE','RETURN_REENTRY_DIR',
+    assert fleet.profile('mun_contract_survey_return')['RETURN_KSC_TARGET'] == 1
+    for key in ('RETURN_KSC_TARGET','RETURN_PE','RETURN_PE_MIN','RETURN_PE_TOLERANCE','RETURN_REENTRY_DIR',
                 'RETURN_DESCENT_RELEASE_ALT','AEROBRAKE_AP_BURN','AEROBRAKE_AP_RESERVE_DV'):
         assert cfg[key] == minmus[key], key
     assert cfg['TARGET_'] == 'MUN' and cfg['PARKING_ALT'] == 85000

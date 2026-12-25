@@ -1772,8 +1772,8 @@ RUNPATH("0:/cmd/setphase.ks","RETURN_SETUP").
 REBOOT.
 ```
 
-Return targets 58 km Kerbin entry with excess-fuel aerobrake assistance and
-10m/s retained for periapsis repair. Fit parachutes to the retained return
+Return favors KSC and targets a 58 km Kerbin periapsis with excess-fuel
+aerobrake assistance and 10 m/s retained for periapsis repair. Fit parachutes to the retained return
 core. No automatic warp or RO9-specific stage separation is enabled.
 Capture retains1200m/s for later operations; live planners still enforce
 actual fuel/engine and return affordability. Neither reserve guarantees
@@ -2002,7 +2002,7 @@ ScienceBox join the manifest automatically once every earlier record is
 verified. A new title still on an experiment must be collected first.
 If held, check the reported reason and reboot at 1× with idle controls.
 The return uses a 10 km parking orbit. Escape and MCC aim for a **46 km**
-Kerbin Pe with a 45.5–46.5 km corridor. Escape favors KSC longitude.
+Kerbin Pe with a 45.5–46.5 km corridor. Escape favors a periapsis near KSC.
 Auto-warp is off.
 
 Shielded Mun and Minmus returns use the same assisted braking policy.
@@ -2026,9 +2026,13 @@ their release rules.
 
 #### Measuring a C1 return to KSC or open water
 
-The Mun escape planner favors KSC longitude. Minmus currently chooses a
-fuel-efficient escape. Both capsule routes protect the entry corridor and
-disable late impact nudges. Neither guarantees a landing near the pad.
+Espoir returns from both moons favor a Kerbin periapsis near KSC. The
+escape planner uses each candidate’s inclination, periapsis time and
+Kerbin’s rotation. The largest possible preference is worth 10 m/s in
+the ranking. Check `STATS return-escape KSC` for the estimated ground
+position at ballistic periapsis. Drag, braking and chute deployment can
+move touchdown hundreds of kilometres away. Both capsule routes protect
+the entry corridor and disable late impact corrections.
 
 1. Use a linked boot before `SAMPLE_ENTRY`. Let the normal return run.
    The probe automatically logs where its unpowered path would cross
@@ -2202,8 +2206,10 @@ This replaces the current mission with a 15 km eastward parking ascent and
 a Kerbin return. PRELAUNCH auto-arms after 30 seconds. Press H to hold or
 Space to arm sooner. Whole-stack Espoir returns target 58 km Pe with a
 57–59 km correction corridor, retrograde engine assistance and a 10 m/s
-reserve for Pe repairs. Other generic returns retain the 52 km target. Auto-warp
-and KSC targeting stay off. The stack stays together through entry. Provide
+reserve for Pe repairs. Espoir favors KSC at escape and allows a small
+impact correction if Trajectories predicts a landing within the fuel and
+Pe limits. Other generic returns retain the 52 km target with KSC targeting
+off. Auto-warp stays off. The stack stays together through entry. Provide
 thermal protection and parachutes for recovery. Without them expect a loss.
 
 To lift off and observe Minmus before choosing another site, run this from

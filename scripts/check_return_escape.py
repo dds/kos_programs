@@ -197,6 +197,37 @@ def check_inclined_minmus_conics():
     print('PASS: independent25deg 9.5x10km Minmus Kepler/SOI conics reach unchanged Kerbin entry corridor with both normal signs; (LAN,handedness,dV,Pe)=',results)
 
 
+def check_ksc_track():
+    env,node,_=fixture(lambda _:46000)
+    env.update(ESCAPE_KSC_TARGET=1,ARCTAN2=lambda y,x:math.degrees(math.atan2(y,x)),
+               ARCSIN=lambda x:math.degrees(math.asin(x)),ARCCOS=lambda x:math.degrees(math.acos(x)),
+               FLOOR=math.floor,ROUND=round)
+    target=NS(NAME='Kerbin',ROTATIONPERIOD=21600,ROTATIONANGLE=37)
+    patch=NS(ETA=NS(PERIAPSIS=5400+21600*4),HASNEXTPATCH=False,PERIAPSIS=46000,
+             INCLINATION=0,LAN=127-74.5577-30,ARGUMENTOFPERIAPSIS=30)
+    def penalty(report=False):return ks.call('_escapeKscPenalty',env,node,target,patch,report)
+    assert abs(penalty()-.0972/1800)<1e-9
+    patch.INCLINATION=180
+    patch.LAN+=60
+    assert abs(penalty()-.0972/1800)<1e-9
+    patch.INCLINATION=90
+    patch.LAN-=30
+    assert abs(penalty()-30.0972/1800)<1e-9
+    patch.INCLINATION=0
+    patch.LAN-=30
+    patch.ETA.PERIAPSIS+=10800
+    assert .099 < penalty() <= .1
+    patch.HASNEXTPATCH=True
+    patch.NEXTPATCHETA=5000
+    assert penalty(True)==.1
+    env.update(_targetPatch=lambda *_:patch,_escapeKscPenalty=lambda *args:penalty())
+    on=ks.call('_escapeScore',env,node,target,46000,False)['SCORE']
+    env['ESCAPE_KSC_TARGET']=0
+    off=ks.call('_escapeScore',env,node,target,46000,False)['SCORE']
+    assert abs(on-off-.1)<1e-10
+    print('PASS: KSC ground track handles body rotation, polar and retrograde Pe, truncated patches and bounded scoring')
+
+
 def check_optional_ksc_preference():
     env,node,queries=joint_fixture(lambda nd:53000)
     env['ESCAPE_KSC_TARGET']=1
@@ -205,7 +236,7 @@ def check_optional_ksc_preference():
     assert joint(env,node)
     assert node.TIME>env['SHIP'].ORBIT.PERIOD*.85
     assert node.DELTAV.MAG<=1195.756958
-    print('PASS: optional KSC longitude penalty remains a secondary preference among corridor-valid fallback candidates; it cannot buy acceptance outside the entry gate')
+    print('PASS: optional KSC track penalty remains a secondary preference among corridor-valid fallback candidates; it cannot buy acceptance outside the entry gate')
 
 
 def without_prints(nodes):
@@ -260,5 +291,6 @@ if __name__=='__main__':
     check_acceptance_and_pipeline()
     check_stationary_plane_and_joint_bounds()
     check_inclined_minmus_conics()
+    check_ksc_track()
     check_optional_ksc_preference()
     check_rejected_plan_cleanup()

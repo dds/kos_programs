@@ -30,10 +30,41 @@ LOCAL FUNCTION _targetPatch {
     RETURN 0.
 }
 
+// Project the parent patch's Pe onto rotating Kerbin. This ranks departures
+// before drag, staging and propulsion change the track. At 0.01 per m/s,
+// even the largest angular miss carries only 10 m/s of score weight.
+LOCAL FUNCTION _escapeKscPenalty {
+    PARAMETER nd.
+    PARAMETER targetBody.
+    PARAMETER patch.
+    PARAMETER report IS FALSE.
+    IF targetBody:NAME <> "Kerbin" { RETURN 0. }
+    LOCAL peEta IS patch:ETA:PERIAPSIS.
+    IF NOT (peEta > nd:TIME-TIME:SECONDS AND peEta < 1e9 AND targetBody:ROTATIONPERIOD > 0)
+            OR (patch:HASNEXTPATCH AND patch:NEXTPATCHETA <= peEta) {
+        IF report { mLog("STATS return-escape KSC peTrack=unavailable"). }
+        RETURN 0.1.
+    }
+    LOCAL arg IS patch:ARGUMENTOFPERIAPSIS.
+    LOCAL inc IS patch:INCLINATION.
+    LOCAL peLat IS ARCSIN(MAX(-1,MIN(1,SIN(inc)*SIN(arg)))).
+    LOCAL peLng IS patch:LAN+ARCTAN2(COS(inc)*SIN(arg),COS(arg))
+        -targetBody:ROTATIONANGLE-360*peEta/targetBody:ROTATIONPERIOD.
+    SET peLng TO peLng-360*FLOOR((peLng+180)/360).
+    LOCAL dotKsc IS SIN(peLat)*SIN(-0.0972)+COS(peLat)*COS(-0.0972)*COS(peLng+74.5577).
+    LOCAL missDeg IS ARCCOS(MAX(-1,MIN(1,dotKsc))).
+    IF report {
+        mLog("STATS return-escape KSC peTrack=ballistic lat="+ROUND(peLat,3)
+            +" lng="+ROUND(peLng,3)+" separationDeg="+ROUND(missDeg,2)).
+    }
+    RETURN missDeg/1800.
+}
+
 LOCAL FUNCTION _escapeScore {
     PARAMETER nd.
     PARAMETER targetBody.
     PARAMETER targetPe.
+    PARAMETER report IS FALSE.
 
     LOCAL patch IS _targetPatch(nd, targetBody).
     LOCAL score IS nd:DELTAV:MAG * 0.01.
@@ -42,6 +73,9 @@ LOCAL FUNCTION _escapeScore {
         SET score TO score + 1000000.
     } ELSE {
         SET score TO score + (ABS(patch:PERIAPSIS - targetPe) / 100000)^2.
+        IF ESCAPE_KSC_TARGET > 0 {
+            SET score TO score + _escapeKscPenalty(nd,targetBody,patch,report).
+        }
     }
     RETURN LEXICON("SCORE", score, "PATCH", hasPatch).
 }
@@ -130,9 +164,8 @@ LOCAL FUNCTION _returnEscapeTrial {
     LOCAL feasible IS error <= RETURN_ESCAPE_PE_TOLERANCE.
     LOCAL bestFeasible IS ctx["ERROR"] <= RETURN_ESCAPE_PE_TOLERANCE.
     LOCAL cost IS nd:DELTAV:MAG*0.01.
-    IF ctx["KSC"] {
-        SET cost TO cost+_escapeKscPenalty(nd,ctx["BODY"],nd:TIME,
-            ctx["TRANSIT_A"],ctx["PARENT_MU"],-74.6).
+    IF feasible AND ctx["KSC"] {
+        SET cost TO cost+_escapeKscPenalty(nd,ctx["BODY"],patch).
     }
     IF (feasible AND NOT bestFeasible)
             OR (feasible AND bestFeasible AND cost < ctx["COST"])
@@ -159,10 +192,6 @@ LOCAL FUNCTION _jointReturnEscape {
         "BUDGET",budget,"DEADLINE",TIME:SECONDS+20,"TRIALS",0,
         "ERROR",1e30,"DV",1e30,"COST",1e30,"KSC",ESCAPE_KSC_TARGET <> 0,
         "TIME",nd:TIME,"PROGRADE",nd:PROGRADE,"NORMAL",nd:NORMAL).
-    IF ctx["KSC"] {
-        SET ctx["TRANSIT_A"] TO (SHIP:BODY:ORBIT:SEMIMAJORAXIS+parentBody:RADIUS+targetPe)/2.
-        SET ctx["PARENT_MU"] TO parentBody:MU.
-    }
     _returnEscapeTrial(ctx,nd:TIME,nd:PROGRADE,nd:NORMAL).
     // Scan thrust AND time, rather than freezing a time chosen at one thrust.
     LOCAL sample IS 0.
@@ -207,31 +236,6 @@ LOCAL FUNCTION _jointReturnEscape {
     RETURN NOT ABORT AND ctx["ERROR"] <= RETURN_ESCAPE_PE_TOLERANCE.
 }
 
-// Estimate KSC longitude penalty for a candidate escape node.
-// Kept local so the return path does not import maneuver_targeting.
-LOCAL FUNCTION _escapeKscPenalty {
-    PARAMETER nd.
-    PARAMETER targetBody.
-    PARAMETER departTime.
-    PARAMETER transitA.
-    PARAMETER muParent.
-    PARAMETER kscLng.
-
-    LOCAL patch IS _targetPatch(nd, targetBody).
-    IF patch = 0 { RETURN 0. }
-
-    LOCAL peLngInertial IS patch:LAN + patch:ARGUMENTOFPERIAPSIS.
-    LOCAL transitTime IS CONSTANT:PI * SQRT(transitA^3 / muParent).
-    LOCAL arrivalUt IS departTime + transitTime.
-    LOCAL kerbinRotDeg IS (arrivalUt / targetBody:ROTATIONPERIOD) * 360.
-    LOCAL peLngSurface IS MOD(peLngInertial - kerbinRotDeg, 360).
-    IF peLngSurface > 180 { SET peLngSurface TO peLngSurface - 360. }
-    IF peLngSurface < -180 { SET peLngSurface TO peLngSurface + 360. }
-    LOCAL lngErr IS ABS(peLngSurface - kscLng).
-    IF lngErr > 180 { SET lngErr TO 360 - lngErr. }
-    RETURN (lngErr / 10)^2.
-}
-
 LOCAL FUNCTION _planReturnEscape {
     PARAMETER targetBody.
     PARAMETER targetPe.
@@ -263,8 +267,6 @@ LOCAL FUNCTION _planReturnEscape {
     WAIT 0.1.
 
     LOCAL kscTarget IS ESCAPE_KSC_TARGET <> 0.
-    LOCAL kscLng IS -74.6.
-    LOCAL kscTransitA IS (rMoon + targetBody:RADIUS + targetPe) / 2.
 
     LOCAL samplesPerOrbit IS 12.
     LOCAL scanSteps IS samplesPerOrbit.
@@ -281,12 +283,7 @@ LOCAL FUNCTION _planReturnEscape {
         IF tryTime > TIME:SECONDS + 30 {
             SET nd:TIME TO tryTime.
             WAIT 0.02.
-            LOCAL seed IS _escapeScore(nd, targetBody, targetPe).
-            LOCAL score IS seed["SCORE"].
-            IF kscTarget AND seed["PATCH"] {
-                SET score TO score + _escapeKscPenalty(
-                    nd, targetBody, tryTime, kscTransitA, muParent, kscLng).
-            }
+            LOCAL score IS _escapeScore(nd, targetBody, targetPe)["SCORE"].
             IF score < bestScore {
                 SET bestScore TO score.
                 SET bestTime TO tryTime.
@@ -302,20 +299,10 @@ LOCAL FUNCTION _planReturnEscape {
         LOCAL tD IS tA + (tB - tA) / gr.
 
         SET nd:TIME TO tC. WAIT 0.02.
-        LOCAL seedC IS _escapeScore(nd, targetBody, targetPe).
-        LOCAL scoreC IS seedC["SCORE"].
-        IF kscTarget AND seedC["PATCH"] {
-            SET scoreC TO scoreC + _escapeKscPenalty(
-                nd, targetBody, tC, kscTransitA, muParent, kscLng).
-        }
+        LOCAL scoreC IS _escapeScore(nd, targetBody, targetPe)["SCORE"].
 
         SET nd:TIME TO tD. WAIT 0.02.
-        LOCAL seedD IS _escapeScore(nd, targetBody, targetPe).
-        LOCAL scoreD IS seedD["SCORE"].
-        IF kscTarget AND seedD["PATCH"] {
-            SET scoreD TO scoreD + _escapeKscPenalty(
-                nd, targetBody, tD, kscTransitA, muParent, kscLng).
-        }
+        LOCAL scoreD IS _escapeScore(nd, targetBody, targetPe)["SCORE"].
 
         IF scoreC < scoreD {
             SET tB TO tD.
@@ -330,22 +317,12 @@ LOCAL FUNCTION _planReturnEscape {
     LOCAL dvSteps IS 16.
     LOCAL dvStep IS dvRange * 2 / dvSteps.
     LOCAL bestDv IS escapeDv.
-    LOCAL bestDvSeed IS _escapeScore(nd, targetBody, targetPe).
-    LOCAL bestDvScore IS bestDvSeed["SCORE"].
-    IF kscTarget AND bestDvSeed["PATCH"] {
-        SET bestDvScore TO bestDvScore + _escapeKscPenalty(
-            nd, targetBody, nd:TIME, kscTransitA, muParent, kscLng).
-    }
+    LOCAL bestDvScore IS _escapeScore(nd, targetBody, targetPe)["SCORE"].
     FROM { LOCAL di IS 0. } UNTIL di > dvSteps STEP { SET di TO di + 1. } DO {
         LOCAL tryDv IS escapeDv - dvRange + di * dvStep.
         SET nd:PROGRADE TO tryDv.
         WAIT 0.02.
-        LOCAL trySeed IS _escapeScore(nd, targetBody, targetPe).
-        LOCAL tryScore IS trySeed["SCORE"].
-        IF kscTarget AND trySeed["PATCH"] {
-            SET tryScore TO tryScore + _escapeKscPenalty(
-                nd, targetBody, nd:TIME, kscTransitA, muParent, kscLng).
-        }
+        LOCAL tryScore IS _escapeScore(nd, targetBody, targetPe)["SCORE"].
         IF tryScore < bestDvScore {
             SET bestDvScore TO tryScore.
             SET bestDv TO tryDv.
@@ -361,20 +338,10 @@ LOCAL FUNCTION _planReturnEscape {
         LOCAL dvD IS dvA + (dvB - dvA) / gr.
 
         SET nd:PROGRADE TO dvC. WAIT 0.02.
-        LOCAL seedC IS _escapeScore(nd, targetBody, targetPe).
-        LOCAL scoreC IS seedC["SCORE"].
-        IF kscTarget AND seedC["PATCH"] {
-            SET scoreC TO scoreC + _escapeKscPenalty(
-                nd, targetBody, nd:TIME, kscTransitA, muParent, kscLng).
-        }
+        LOCAL scoreC IS _escapeScore(nd, targetBody, targetPe)["SCORE"].
 
         SET nd:PROGRADE TO dvD. WAIT 0.02.
-        LOCAL seedD IS _escapeScore(nd, targetBody, targetPe).
-        LOCAL scoreD IS seedD["SCORE"].
-        IF kscTarget AND seedD["PATCH"] {
-            SET scoreD TO scoreD + _escapeKscPenalty(
-                nd, targetBody, nd:TIME, kscTransitA, muParent, kscLng).
-        }
+        LOCAL scoreD IS _escapeScore(nd, targetBody, targetPe)["SCORE"].
 
         IF scoreC < scoreD {
             SET dvB TO dvD.
@@ -388,7 +355,7 @@ LOCAL FUNCTION _planReturnEscape {
     IF NOT _polishReturnEscapePe(nd,targetBody,targetPe) AND NOT ABORT {
         _jointReturnEscape(nd,targetBody,targetPe,escapeDv).
     }
-    LOCAL finalSeed IS _escapeScore(nd, targetBody, targetPe).
+    LOCAL finalSeed IS _escapeScore(nd, targetBody, targetPe, TRUE).
     LOCAL patch IS _targetPatch(nd, targetBody).
     IF NOT finalSeed["PATCH"] {
         mLogError("Return escape planner found no " + targetBody:NAME

@@ -870,6 +870,12 @@ LOCAL FUNCTION _aerobrakeCorrectionPeOk {
         AND (AEROBRAKE_CORRECTION_PE_MAX < 0 OR pe <= AEROBRAKE_CORRECTION_PE_MAX).
 }
 
+LOCAL FUNCTION _aerobrakeOwnCorrection {
+    PARAMETER nd.
+    RETURN NOT ABORT AND SHIP = KUNIVERSE:ACTIVEVESSEL
+        AND HASNODE AND NEXTNODE = nd AND ALLNODES:LENGTH = 1.
+}
+
 LOCAL FUNCTION _aerobrakeReentryTargeting {
     IF NOT _aerobrakeTargetingWindowOk("Aerobrake reentry targeting") { RETURN. }
 
@@ -924,7 +930,10 @@ LOCAL FUNCTION _aerobrakeReentryTargeting {
     // Correction node well ahead of now: the coordinate search below
     // takes ~70s, and a 60s node had its window pass before executing
     // (flight-found "burn window already passed by 15s").
-    UNTIL NOT HASNODE { REMOVE NEXTNODE. WAIT 0.1. }
+    IF ABORT OR HASNODE OR maneuverBurnInterrupted() OR SHIP <> KUNIVERSE:ACTIVEVESSEL {
+        mLogWarn("Skipping optional impact correction. Existing controls and maneuvers retained.").
+        RETURN.
+    }
     LOCAL nd IS NODE(TIME:SECONDS + 240, 0, 0, 0).
     ADD nd.
     WAIT 0.3.
@@ -972,11 +981,13 @@ LOCAL FUNCTION _aerobrakeReentryTargeting {
                 } ELSE IF tryTime <= TIME:SECONDS + 30 {
                     // skip — too soon
                 } ELSE {
+                    IF NOT _aerobrakeOwnCorrection(nd) { RETURN. }
                     SET nd:TIME TO tryTime.
                     SET nd:RADIALOUT TO tryRad.
                     SET nd:NORMAL TO tryNor.
                     SET nd:PROGRADE TO tryPro.
                     WAIT 0.2.
+                    IF NOT _aerobrakeOwnCorrection(nd) { RETURN. }
 
                     IF _aerobrakeCorrectionPeOk(nd:ORBIT:PERIAPSIS)
                             AND ADDONS:TR:HASIMPACT {
@@ -1019,12 +1030,14 @@ LOCAL FUNCTION _aerobrakeReentryTargeting {
     }
 
     // Apply best solution
+    IF NOT _aerobrakeOwnCorrection(nd) { RETURN. }
     SET nd:TIME TO bestTime.
     SET nd:RADIALOUT TO bestRad.
     SET nd:NORMAL TO bestNor.
     SET nd:PROGRADE TO bestPro.
     WAIT 0.2.
 
+    IF NOT _aerobrakeOwnCorrection(nd) { RETURN. }
     LOCAL totalDv IS nd:DELTAV:MAG.
     mLog("Reentry correction: dist=" + ROUND(bestDist/1000, 1) + "km"
         + "  dV=" + ROUND(totalDv, 1) + " m/s").
@@ -1045,11 +1058,14 @@ LOCAL FUNCTION _aerobrakeReentryTargeting {
         RETURN.
     }
 
-    // Execute the correction burn
-    LOCAL success IS executeManeuver().
-    IF NOT success {
-        mLogWarn("Reentry correction burn failed.").
-        IF HASNODE { REMOVE NEXTNODE. }
+    IF NOT (MIN(SHIP:DELTAV:VACUUM,STAGE:DELTAV:VACUUM) >= totalDv+aerobrakeApReserveDv()) {
+        mLogWarn("Skipping optional impact correction to preserve Pe repair fuel.").
+        REMOVE nd.
+        RETURN.
+    }
+    IF NOT executeManeuver() {
+        mLogWarn("Reentry correction burn failed. Retaining any unfinished maneuver.").
+        RETURN.
     }
 
     // Post-burn verification

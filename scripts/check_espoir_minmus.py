@@ -423,6 +423,9 @@ def check_assisted_return(cfg):
     returned=read_settings(home.emit_profile('phaseReturnSetup',surface)+'\n'+coast(surface),{})
     assert surface['SEQUENCE']==['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']
     assert surface['PARKING_ALT']==15000 and surface['LAUNCH_INCLINATION']==0
+    assert surface['RETURN_KSC_TARGET']==returned['ESCAPE_KSC_TARGET']==1
+    assert returned['TARGET_LOCK']==returned['AEROBRAKE_TARGETING']==1
+    assert (returned['TARGET_LAT'],returned['TARGET_LNG'])==(-.0972,-74.5577)
     if 'SAMPLE_ENTRY' in cfg.get('RETURN_SEQUENCE',[]):
         assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
         assert returned['BURN_STAGE_LIMIT']==returned['AEROBRAKE_ARM_CHUTES']==1
@@ -433,7 +436,6 @@ def check_assisted_return(cfg):
     assert returned['SEQUENCE']==['ESCAPE','COAST','MCC','AEROBRAKE','DESCENT','DONE']
     assert returned['ESCAPE_PE']==returned['AEROBRAKE_PE']==58000 and returned['MCC_AEROBRAKE_SAFE_PE_MIN']==57000
     assert returned['MCC_AEROBRAKE_SAFE_PE_MAX']==59000 and returned['AEROBRAKE_REENTRY_DIR']=='RETROGRADE'
-    assert returned['ESCAPE_KSC_TARGET']==returned['AEROBRAKE_TARGETING']==0
     assert returned['AEROBRAKE_AP_BURN']==1 and returned['AEROBRAKE_AP_RESERVE_DV']==10 and returned['COAST_AUTO_WARP']==0
     assert returned['AEROBRAKE_ARM_CHUTES']==1 and returned['DESCENT_DECOUPLER_TAG']=='none'
 
