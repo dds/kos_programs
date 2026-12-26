@@ -10,7 +10,7 @@ XFER=(ROOT/'lib/xfer_plan.ks').read_text()
 
 def fixture(phase=0, inc=6):
     env, saved, center=solar_fixture()
-    saved.update(vehicle='Espoir', mission_id='minmus_contract_lander_return',phase='XING')
+    saved.update(vehicle='Espoir', mission_id='minmus_contract_lander_return',target='MINMUS',phase='XING')
     center.NAME='Kerbin'
     center.SOIRADIUS=84159286
     center.POSITION=V((0,0,0))
@@ -43,23 +43,31 @@ def fixture(phase=0, inc=6):
 
 
 def check_pause():
+    for vehicle, mission in (('Espoir','minmus_contract_lander_return'),('4A1','minmus_lander'),
+                             ('4A1','minmus_orbit')):
+        env,saved,rows=fixture()
+        saved.update(vehicle=vehicle,mission_id=mission)
+        ship=env['SHIP']
+        saved['phase']=ship.STATUS='PRELAUNCH'
+        env['action']='pause'
+        env['_cmdMunassist']()
+        assert saved['munassist_pause']==saved['mission_id']
+        saved['phase']='XING'
+        ship.STATUS='ORBITING'
+        env['phaseXing']()
+        assert len(rows)==1 and 'munassist.ks' in rows[0] and 'munassist_pause' not in saved
+        env['phaseXing']()
+        assert rows[1:] == ['direct'] and saved['phase']=='XING'
     env,saved,rows=fixture()
-    ship=env['SHIP']
-    saved['phase']=ship.STATUS='PRELAUNCH'
-    env['action']='pause'
-    env['_cmdMunassist']()
-    assert saved['munassist_pause']==saved['mission_id']
-    saved['phase']='XING'
-    ship.STATUS='ORBITING'
+    saved.update(munassist_pause=saved['mission_id'],target='MUN')
     env['phaseXing']()
-    assert len(rows)==1 and 'munassist.ks' in rows[0] and 'munassist_pause' not in saved
-    env['phaseXing']()
-    assert rows[1:] == ['direct'] and saved['phase']=='XING'
+    assert rows==['direct'] and 'munassist_pause' not in saved
     print('PASS: requested XING stop precedes planning exactly once')
 
 
 def check_preview():
     env,saved,rows=fixture(135)
+    saved.update(vehicle='4A1',mission_id='minmus_lander')
     original=saved.copy()
     captured=[]
     search=env['_maSearch']
@@ -67,6 +75,7 @@ def check_preview():
     env['_cmdMunassist']()
     ctx,=captured
     assert saved==original and not env['HASNODE'] and 'estimatedGainDv=' in rows[2]
+    assert 'vehicle=4A1 mission=minmus_lander' in rows[0]
     plan=ctx['fit']
     direct=ctx['direct']
     assert 1070 < direct['cost'] < 1090 and 950 < plan['cost'] < 990
@@ -104,6 +113,15 @@ def check_direct_wins():
 
 
 def check_holds():
+    for change in (dict(target='MUN'),dict(target=''),dict(mission_id=''),dict(burn_departure_time=123)):
+        env,saved,rows=fixture()
+        saved.update(change)
+        env['_cmdMunassist']()
+        assert not rows
+        env['action']='pause'
+        saved['phase']=env['SHIP'].STATUS='PRELAUNCH'
+        env['_cmdMunassist']()
+        assert 'munassist_pause' not in saved
     for fault in ('node','abort','burn','deadline','link','warp','active'):
         env,saved,rows=fixture()
         def trial(*args):

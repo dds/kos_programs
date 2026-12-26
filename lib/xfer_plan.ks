@@ -373,7 +373,8 @@ GLOBAL FUNCTION phaseXing {
     LOCAL preview IS stateGet("munassist_pause","").
     IF preview <> "" {
         stateRemove("munassist_pause").
-        IF preview = stateGet("mission_id","") AND SHIP:BODY:NAME = "Kerbin" {
+        IF preview = stateGet("mission_id","") AND SHIP:BODY:NAME = "Kerbin"
+                AND stateGet("target","") = "MINMUS" {
             yieldToPrompt("XING paused. Run RUNPATH("+CHAR(34)+"0:/cmd/munassist.ks"+CHAR(34)+"). for estimates. REBOOT. for normal departure.").
             RETURN.
         }

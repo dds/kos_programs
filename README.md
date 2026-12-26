@@ -75,7 +75,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/arrival.ks", "plan").` | Preview an arrival correction and hold for review; does not burn or advance the mission |
 | `RUNPATH("0:/cmd/arrival.ks", "status").` | Show actual arrival Pe, capture fuel estimate, correction spending and interrupted-burn reason without flying |
 | `RUNPATH("0:/cmd/assistsearch.ks").` | Manually search for a missing assist encounter around the existing node using the selected Espoir profile; restores the node and archives the candidate/diagnostics, never burns |
-| `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) from a stopped Espoir lander in LKO. Use `"pause"` on the pad to stop before XING |
+| `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) from LKO before XING creates a node. Use `"pause"` on the pad to stop at XING |
 | `RUNPATH("0:/cmd/evecheck.ks").` | Compare direct and Eve-assisted Kerbin returns after Moho exit at an unapproved SOLAR_RETURN hold. Uses temporary nodes only |
 | `RUNPATH("0:/cmd/bplanecheck.ks").` | Read-only archived arrival snapshot: native patch elements/state vectors, B-plane consistency and last executor report; run at1x with idle controls |
 | `RUNPATH("0:/cmd/flybyscience.ks",1).` | Enable optional science on configured flybys at the next reboot; `0` disables it. Adds no maneuver allowance |
@@ -2595,8 +2595,8 @@ and compiled storage fit of these new bands also remain unverified.
 
 ### Mun flyby preview
 
-For Espoir `minmus_contract_lander_return` or `minmus_lander`, choose the
-usual profile and press **H** during PRELAUNCH. At the prompt run
+Choose a Minmus mission with an XING phase, including 4A1 or Espoir
+`minmus_lander`. Press **H** during PRELAUNCH. At the prompt run
 
 ```kos
 RUNPATH("0:/cmd/munassist.ks","pause").
@@ -2605,7 +2605,9 @@ REBOOT.
 
 Launch normally. The one-time pause leaves the saved phase at XING before
 it creates a node. At that prompt, stay on the active vessel at 1× with a
-link, zero throttle, Abort clear and no pending burn or node. Run
+link, zero throttle, Abort clear and no pending burn or node. The parking
+orbit must have Pe above the atmosphere, Ap at most 150 km, eccentricity
+at most 0.02 and inclination at most 10°. Run
 
 ```kos
 RUNPATH("0:/cmd/munassist.ks").

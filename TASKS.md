@@ -20,7 +20,7 @@ original investigations, completed changes and superseded plans. Use the
   `REBOOT.`, then **2** with a local waypoint. Confirm a fresh science
   timer after the hop and choose **1** to start return setup.
 
-- [ ] **Espoir Minmus lander** — Try the [Mun flyby preview](README.md#mun-flyby-preview)
+- [ ] **4A1 or Espoir Minmus lander** — Try the [Mun flyby preview](README.md#mun-flyby-preview)
   before XING. Compare departure and capture estimates with the actual
   direct flight. Next, aim the Mun flyby off center and verify a native
   Mun exit, Minmus polar encounter, correction cost and landing reserve

@@ -198,9 +198,15 @@ LOCAL FUNCTION _cmdMunassist {
     bootLibLoad("core").
     RUNONCEPATH("0:/lib/sample_storage.ks").
     LOCAL mid IS stateGet("mission_id","").
-    IF NOT sampleIdle() OR NOT LIST("minmus_lander","minmus_contract_lander_return"):CONTAINS(mid)
-            OR stateGet("vehicle","") <> "Espoir" OR stateGetNum("burn_departure_time",-1) >= 0 {
-        PRINT "Requires idle Espoir Minmus lander at 1x, no node or burn, Abort clear.". RETURN.
+    IF mid = "" OR stateGet("target","") <> "MINMUS" {
+        PRINT "Select a Minmus mission. Current target: "+stateGet("target","unset")+".".
+        RETURN.
+    }
+    IF stateGetNum("burn_departure_time",-1) >= 0 {
+        PRINT "Departure already recorded. Run the preview before the transfer burn.". RETURN.
+    }
+    IF NOT sampleIdle() {
+        PRINT "Requires active craft at 1x, throttle zero, no node or pending burn, Abort clear.". RETURN.
     }
     IF action = "pause" AND SHIP:STATUS = "PRELAUNCH" AND stateGet("phase","") = "PRELAUNCH" {
         stateSet("munassist_pause",mid).
@@ -224,7 +230,8 @@ LOCAL FUNCTION _cmdMunassist {
         "period",SHIP:ORBIT:PERIOD,"direct",0,"fit",0,"near",0,"trials",0).
     LOCAL report IS diagnosticArchiveOpen("munassist").
     IF NOT report["READY"] { RETURN. }
-    diagnosticArchiveLine(report,"STATS munassist advisory=True native=False firstUt="+ctx["first"]
+    diagnosticArchiveLine(report,"STATS munassist advisory=True native=False vehicle="+stateGet("vehicle","")
+        +" mission="+mid+" firstUt="+ctx["first"]
         +" lastUt="+ctx["last"]+" parkingPe="+SHIP:PERIAPSIS+" parkingAp="+SHIP:APOAPSIS
         +" ipu="+CONFIG:IPU+" inc="+SHIP:ORBIT:INCLINATION+" lan="+SHIP:ORBIT:LAN+" captureM=15000").
     LOCAL complete IS _maSearch(ctx).
