@@ -75,6 +75,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/arrival.ks", "plan").` | Preview an arrival correction and hold for review; does not burn or advance the mission |
 | `RUNPATH("0:/cmd/arrival.ks", "status").` | Show actual arrival Pe, capture fuel estimate, correction spending and interrupted-burn reason without flying |
 | `RUNPATH("0:/cmd/assistsearch.ks").` | Manually search for a missing assist encounter around the existing node using the selected Espoir profile; restores the node and archives the candidate/diagnostics, never burns |
+| `RUNPATH("0:/cmd/earlycapture.ks").` | **Executes** temporary capture for conflicting arrivals. Stop the wait at 1× with the original unflown CAPTURE node, link and Abort clear. Mun 4A1 return needs 140–1,200 s to Pe, Minmus contract return 140–450 s. Both require 13–20 km Pe. Check actual Pe/Ap and wait for `CAPTURE SAFE` before switching. Reboot later for SHAPE. |
 | `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) manually. Eligible polar flights show the [XING menu](#minmus-departure-menu) automatically |
 | `RUNPATH("0:/cmd/evecheck.ks").` | Compare direct and Eve-assisted Kerbin returns after Moho exit at an unapproved SOLAR_RETURN hold. Uses temporary nodes only |
 | `RUNPATH("0:/cmd/evereturn.ks").` | Request a fresh Eve return at the same hold. Press **E** to approve a qualifying route and science rack release, then `REBOOT.` to schedule it |
@@ -2606,6 +2607,41 @@ Capture-cost estimates exclude landing/return and detailed finite-burn losses.
 KSP's patch-lookahead depth limits how many future legs can be proven. Broad
 opportunity acquisition and native flight tests remain queued. Native compilation
 and compiled storage fit of these new bands also remain unverified.
+
+### Minmus return via the Mun
+
+On a fresh **ESCAPE**, 4A1 `minmus_lander` and Espoir
+`minmus_contract_lander_return` compare a direct departure from low Minmus
+orbit with unpowered Mun flybys. Both set `RETURN_MUN_ASSIST` to 1 before
+surface ascent. Already generated return profiles retain their original
+policy. Use an uncrewed flight, quicksave first, keep the conic patch
+limit at 5 and stay active at 1× with a link during the comparison.
+
+The search starts with a direct node to the entry corridor. It skips
+imminent or previously scheduled departures. It tries at most 96
+temporary nodes over a selection of departure revolutions. If it finds
+a qualifying assist, **MINMUS RETURN** waits for a fresh key.
+
+1. **Direct** restores the original maneuver and runs the normal checks.
+2. **Earliest Mun assist** selects the earliest qualifying departure found.
+3. **Closest KSC track** appears when a different assisted departure
+   brings the rotating Kerbin periapsis track appreciably closer to KSC.
+   Drag, staging and parachute drift can change the landing point.
+4. **Hold** leaves no maneuver. Use `REBOOT.` to compare again.
+
+Options 1–3 authorize flight. Without a qualifying assist the normal direct
+return proceeds if it still passes validation. An expired departure holds.
+A qualifying flyby must clear the Mun by 25 km, predict a 45.5–46.5 km
+Kerbin Pe and save at least 25 m/s after a 10 m/s correction allowance.
+The allowance is an estimate. Actual corrections can cost more.
+The normal MCC fuel reserve remains protected.
+
+Leave ESCAPE running for the departure and three SOI alarms. The executor
+checks the selected route again before ignition. After cutoff, a missing
+or unsafe Mun flyby holds for review. After Mun exit the mission reboots
+into MCC to measure and, if necessary, repair the Kerbin approach.
+Use `RUNPATH("0:/cmd/burnreport.ks").` on a burn hold and inspect the
+actual path before attempting any recovery.
 
 ### Minmus departure menu
 

@@ -33,7 +33,7 @@ LOCAL FUNCTION _targetPatch {
 // Project the parent patch's Pe onto rotating Kerbin. This ranks departures
 // before drag, staging and propulsion change the track. At 0.01 per m/s,
 // even the largest angular miss carries only 10 m/s of score weight.
-LOCAL FUNCTION _escapeKscPenalty {
+GLOBAL FUNCTION returnKscPenalty {
     PARAMETER nd.
     PARAMETER targetBody.
     PARAMETER patch.
@@ -74,7 +74,7 @@ LOCAL FUNCTION _escapeScore {
     } ELSE {
         SET score TO score + (ABS(patch:PERIAPSIS - targetPe) / 100000)^2.
         IF ESCAPE_KSC_TARGET > 0 {
-            SET score TO score + _escapeKscPenalty(nd,targetBody,patch,report).
+            SET score TO score + returnKscPenalty(nd,targetBody,patch,report).
         }
     }
     RETURN LEXICON("SCORE", score, "PATCH", hasPatch).
@@ -165,7 +165,7 @@ LOCAL FUNCTION _returnEscapeTrial {
     LOCAL bestFeasible IS ctx["ERROR"] <= RETURN_ESCAPE_PE_TOLERANCE.
     LOCAL cost IS nd:DELTAV:MAG*0.01.
     IF feasible AND ctx["KSC"] {
-        SET cost TO cost+_escapeKscPenalty(nd,ctx["BODY"],patch).
+        SET cost TO cost+returnKscPenalty(nd,ctx["BODY"],patch).
     }
     IF (feasible AND NOT bestFeasible)
             OR (feasible AND bestFeasible AND cost < ctx["COST"])
@@ -432,7 +432,7 @@ GLOBAL FUNCTION returnEscapeRecover {
 
 // The planner identifies the approved vector. The executor separately
 // records the mission, epoch and ignition state before its scheduled wait.
-LOCAL FUNCTION _escapeScheduled {
+GLOBAL FUNCTION returnEscapeScheduled {
     PARAMETER nd.
     LOCAL plan IS stateGet("burn_escape_schedule",LEXICON()).
     IF NOT plan:HASKEY("UT") OR NOT plan:HASKEY("PRO") OR NOT plan:HASKEY("NORMAL")
@@ -461,6 +461,12 @@ LOCAL FUNCTION _escapeScheduled {
 }
 
 GLOBAL FUNCTION phaseEscape {
+    LOCAL via IS stateGet("mun_return_flight",LEXICON()).
+    IF via:LENGTH > 0 AND via["launch"] = stateGetNum("launch_time",0) {
+        IF DEFINED MUN_RETURN_READY { munReturnResume(via). }
+        ELSE { yieldToPrompt("Saved Mun return requires a linked reboot."). }
+        RETURN.
+    }
     IF BODY:BODY = 0 {
         mLogError("Return escape requires a parent body.").
         PRINT " ".
@@ -488,7 +494,7 @@ GLOBAL FUNCTION phaseEscape {
         yieldToPrompt(). RETURN.
     }
     LOCAL scheduled IS HASNODE.
-    IF scheduled AND NOT _escapeScheduled(NEXTNODE) {
+    IF scheduled AND NOT returnEscapeScheduled(NEXTNODE) {
         mLogWarn("STATS return-escape resume status=unverified nodeUt="+NEXTNODE:TIME).
         PRINT "Existing maneuver retained. Review the node, saved burn and ignition time.".
         yieldToPrompt(). RETURN.
@@ -524,6 +530,13 @@ GLOBAL FUNCTION phaseEscape {
         RETURN.
     }
 
+    IF NOT scheduled AND stateGet("mission_id","") = "kerbin_return" AND RETURN_MUN_ASSIST > 0 {
+        IF DEFINED MUN_RETURN_READY {
+            IF munReturnReview(nd) { RETURN. }
+            IF NOT HASNODE OR ALLNODES:LENGTH <> 1 { yieldToPrompt("Return node changed."). RETURN. }
+            SET nd TO NEXTNODE.
+        }
+    }
     LOCAL returnPatch IS _targetPatch(nd, target).
     IF returnPatch = 0 {
         mLogError("STATS return-escape hold reason=lost-parent-patch").
@@ -553,8 +566,11 @@ GLOBAL FUNCTION phaseEscape {
         yieldToPrompt().
         RETURN.
     }
+    IF RETURN_MUN_ASSIST > 0 AND SHIP:BODY:NAME = "Minmus" AND returnPatch:HASNEXTPATCH {
+        yieldToPrompt("Another encounter interrupts the direct return. Inspect the node."). RETURN.
+    }
     IF scheduled {
-        IF NOT _escapeScheduled(nd) {
+        IF NOT returnEscapeScheduled(nd) {
             mLogError("ESCAPE: scheduled maneuver changed or too close to ignition. No burn.").
             yieldToPrompt(). RETURN.
         }

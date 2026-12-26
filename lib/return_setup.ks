@@ -61,6 +61,7 @@ LOCAL FUNCTION _returnSetupClearLibCache {
 
 LOCAL FUNCTION _writeCoastAutomation {
     PARAMETER profilePath.
+    LOG "SET RETURN_MUN_ASSIST TO " + configLiteral(RETURN_MUN_ASSIST) + "." TO profilePath.
     LOG "SET KEEP_WARP TO " + configLiteral(KEEP_WARP) + "." TO profilePath.
     LOG "SET COAST_AUTO_WARP TO " + configLiteral(COAST_AUTO_WARP) + "." TO profilePath.
     LOG "SET COAST_AUTO_WARP_MIN TO " + configLiteral(COAST_AUTO_WARP_MIN) + "." TO profilePath.

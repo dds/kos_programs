@@ -404,6 +404,7 @@ def check_contract_two_sites_return():
         env,_,_,events,updates,_=fixture(True,'minmus_contract_lander_return')
         assert env['excursionSelect'](fleet.native(dict(after=after)),False)
         assert updates['SEQUENCE'][-1]=='RETURN_SETUP' and not events
+    assert cfg['RETURN_MUN_ASSIST']==1
     check_assisted_return(cfg)
     print('PASS: B-plane/capture and SHAPE target15km polar parking without the surveyor contract/review; older high captures retain plane-first preparation, later visits retain return ledgers, and two fresh return boots keep protected first-pass separation and 46km entry')
 
@@ -424,6 +425,7 @@ def check_assisted_return(cfg):
     assert surface['SEQUENCE']==['PRELAUNCH','LAUNCH','PARK','RETURN_SETUP']
     assert surface['PARKING_ALT']==15000 and surface['LAUNCH_INCLINATION']==0
     assert surface['RETURN_KSC_TARGET']==returned['ESCAPE_KSC_TARGET']==1
+    assert surface['RETURN_MUN_ASSIST']==returned['RETURN_MUN_ASSIST']==cfg['RETURN_MUN_ASSIST']
     assert returned['TARGET_LOCK']==returned['AEROBRAKE_TARGETING']==1
     assert (returned['TARGET_LAT'],returned['TARGET_LNG'])==(-.0972,-74.5577)
     if 'SAMPLE_ENTRY' in cfg.get('RETURN_SEQUENCE',[]):

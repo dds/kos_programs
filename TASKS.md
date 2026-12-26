@@ -7,6 +7,15 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
+- [ ] **Early Mun capture** — 4A1-Mun-Lander2.2 boot 011 lost alignment
+  twice. Thrust resumed at 61.9° and the independent impulse limit stopped
+  the 171.79 m/s burn with 33.20 m/s residual. The achieved 16.58 × 935.09 km
+  orbit was bound. Boot 012 scheduled a separate 2.18 m/s SHAPE correction.
+  Test immediate pause and strict 5° reacquisition on the next uncrewed flight.
+- [ ] **Minmus return via Mun** — Test the [ESCAPE comparison](README.md#minmus-return-via-the-mun)
+  uncrewed. Log direct and assisted costs, predicted and actual Mun Pe,
+  each SOI alarm, post-flyby correction cost and Kerbin entry Pe.
+
 - [ ] **4A qualification** — Run [the three flight tests](README.md#4a-lander-qualification)
   uncrewed on 4A1. Parking reached 84.894 × 85.106 km at UT 7506531.
   Record stage 3 Torch delta-v, verify tagged stage 2 separation and Pug

@@ -27,6 +27,7 @@ GLOBAL MISSION_ASSIST_SETTINGS IS LEXICON().
 GLOBAL MISSION_ASSIST_SCIENCE IS 0.
 // Compare direct and Mun-assisted Minmus departures at fresh XING.
 GLOBAL MUN_ASSIST_REVIEW IS 0.
+GLOBAL RETURN_MUN_ASSIST IS 0.
 // Preview at midpoint. A mission can offer an operator-reviewed vacuum route.
 GLOBAL ASSIST_MIDCOURSE_REVIEW IS 0.
 GLOBAL ASSIST_MIDCOURSE_PREVIEW IS 0.
@@ -126,6 +127,9 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
             AND SEQUENCE:CONTAINS("RETURN_SETUP"))
             OR (bandKey = "PAYLOAD_OPS" AND SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP")) {
         roots:ADD("return_setup").
+    }
+    IF bandKey = "ESCAPE" AND (RETURN_MUN_ASSIST > 0 OR stateGet("mun_return_flight",LEXICON()):LENGTH > 0) {
+        roots:ADD("mun_return").
     }
     IF bandKey = "XFER_PLAN" {
         LOCAL mType IS missionTypeDetect().

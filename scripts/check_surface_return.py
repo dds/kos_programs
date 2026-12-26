@@ -127,6 +127,7 @@ def emit_surface_orbit(env):
 def defaults():
     # Only declarations preceding the functions: no flight code is evaluated.
     shared=read_settings((ROOT/'lib/return_mcc_config.ks').read_text(),{},'GLOBAL')
+    read_settings((ROOT/'lib/mission_type.ks').read_text().split('GLOBAL FUNCTION')[0],shared,'GLOBAL')
     return read_settings(SETUP[:SETUP.index('LOCAL FUNCTION')], shared, 'GLOBAL')
 
 

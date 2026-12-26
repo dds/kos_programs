@@ -13,7 +13,7 @@ from check_codebase import ROOT,dependency_tables,closure,command_entrypoint_err
 
 HANDOFF=(ROOT/'lib/escape_handoff.ks').read_text().replace('LIST BODIES IN bodies.','SET bodies TO fixture_bodies().')
 HANDOFF=HANDOFF.replace('IF DEFINED SHAPE_MIN_PE','IF fixture_shape_floor_defined()')
-ESCAPE=(ROOT/'lib/return_escape.ks').read_text().replace('REMOVE nd.','fixture_remove(nd).')
+ESCAPE=(ROOT/'lib/return_escape.ks').read_text().replace('IF DEFINED MUN_RETURN_READY','IF FALSE').replace('REMOVE nd.','fixture_remove(nd).')
 COMMAND=(ROOT/'cmd/escaperecover.ks').read_text().replace('RUNPATH("1:/lib/boot_lib").','fixture_boot().')
 COMMAND=COMMAND.replace('RUNPATH("0:/lib/escape_handoff.ks").','fixture_refresh().')
 COMMAND=COMMAND.replace('RUNPATH("0:/lib/return_escape.ks").','fixture_refresh().')
@@ -43,7 +43,7 @@ def fixture(mode='SHAPE'):
         'shutdownAttempted=False thrustStopped=True')
     node.TIME=state['burn_node_time'];node.DELTAV.MAG=.591772374
     node.ISTYPE=lambda kind:kind=='Node'
-    env.update(BODY=origin,TIME=NS(SECONDS=5649140),ESCAPE_RESIDUAL_RECOVERY_DV=1,
+    env.update(RETURN_MUN_ASSIST=0,BODY=origin,TIME=NS(SECONDS=5649140),ESCAPE_RESIDUAL_RECOVERY_DV=1,
         SHAPE_MIN_PE=80000,ESCAPE_PE=3020000,REENTRY_PE=30000,RETURN_ESCAPE_PE_TOLERANCE=1000,
         xferSeq=Items([Text('ESCAPE'),Text('COAST'),Text(mode),Text('DONE')]),
         fixture_bodies=lambda:Items([origin,parent]),getTarget=lambda *_:parent.NAME,
