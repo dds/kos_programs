@@ -7,7 +7,7 @@ from check_codebase import closure, dependency_tables
 
 def setup(choice, fault='rotate'):
     env, rows, nodes = replay(fault)
-    for name in ('capture_config','maneuver_transfer','mun_xing'):
+    for name in ('capture_config','maneuver_transfer','flyby_coast','mun_xing'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text())
     ship = env['SHIP']
     ship.ENGINES = [NS(THROTTLELOCK=False,AVAILABLETHRUST=42,THRUSTLIMIT=100,IGNITION=True,FLAMEOUT=False)]
@@ -72,7 +72,7 @@ def check_flight():
     assert 'direct' not in rows and not env['HASNODE'] and all(not n.alive for n in nodes)
     assert env['stateGet']('xing_arrival_target')=='Minmus'
     assert 14500<=env['SHIP'].ORBIT.NEXTPATCH.PERIAPSIS<=15000
-    assert sum('result=polar-encounter' in line for line in rows)==2
+    assert sum('result=encounter' in line for line in rows)==2
     assert sum('retained=True frameError=' in line for line in rows)==1
     assert nodes[-1].writes==2  # The accepted native probe itself, no replacement.
     print('PASS: fresh XING compares routes, verifies again after approval, keeps the verified node in a rotating frame and hands both SOI crossings to BPLANE')

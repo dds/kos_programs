@@ -1,5 +1,5 @@
-// A single heliocentric leg, followed by the normal B-plane and capture
-// phases. Only scalar epochs survive a coast or a change of vessel mass.
+// Direct by default. An explicitly approved Eve itinerary uses the same
+// science and release guards. Revalidate after every change of vessel mass.
 @LAZYGLOBAL OFF.
 GLOBAL CAPTURE_PE IS -1.
 
@@ -38,6 +38,7 @@ LOCAL FUNCTION _solarSearch {
 // a truncated arrival, an atmospheric first pass or unaffordable capture.
 LOCAL FUNCTION _solarNative {
     PARAMETER home, plan, available, retain.
+    IF plan:HASKEY("via") { RETURN eveVerify(plan,available,retain). }
     LOCAL craftRef IS SHIP.
     LOCAL depart IS plan["depart"].
     FOR sign_ IN LIST(1,-1) {
@@ -153,23 +154,44 @@ LOCAL FUNCTION _solarLaunch {
     IF ABORT OR phaseShouldYield OR WARP <> 0 OR NOT HASNODE OR NOT rendezvousOwned(SHIP,NEXTNODE,plan["approvedNode"]) {
         RETURN "node-changed".
     }
-    IF NOT executeManeuver() { RETURN "burn-review". }
+    IF plan:HASKEY("via") {
+        IF NOT executeManeuver(0,eveIgnition@) { RETURN "burn-review". }
+    } ELSE IF NOT executeManeuver() { RETURN "burn-review". }
     IF NOT thrustCutoffOk() OR NOT _solarIdle() { RETURN "burn-cutoff". }
+    IF plan:HASKEY("via") {
+        SET plan["coast"] TO "inbound".
+        stateSet("sample_plan",plan).
+        RETURN "".
+    }
     IF NOT SHIP:ORBIT:HASNEXTPATCH OR SHIP:ORBIT:NEXTPATCH:BODY <> home {
         RETURN "encounter-lost-after-burn".
     }
     RETURN "".
 }
 
+LOCAL FUNCTION _solarHandoff {
+    PARAMETER plan, home.
+    IF plan:HASKEY("via") AND (NOT plan:HASKEY("coast") OR NOT eveCoast(plan,home)) {
+        mLogError("Eve return held. Check live flyby clearance, Kerbin encounter and capture fuel. No departure replay.").
+        yieldToPrompt(). RETURN.
+    }
+    stateSet("xing_arrival_ut",TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA).
+    stateSet("xing_arrival_target",home:NAME).
+    nextPhase(xferSeq).
+}
+
 GLOBAL FUNCTION phaseSolarReturn {
     LOCAL home IS missionTargetBody().
+    LOCAL plan IS stateGet("sample_plan",LEXICON()).
+    IF plan:HASKEY("via") AND plan:HASKEY("coast") AND home:NAME = "Kerbin" {
+        _solarHandoff(plan,home). RETURN.
+    }
     IF NOT _solarIdle() OR home:NAME <> "Kerbin" OR NOT stateGet("sample_return",FALSE)
             OR stateGet("sample_departure_attempt",FALSE) OR NOT sampleStored()
             OR CAPTURE_PE <= home:ATM:HEIGHT OR TARGET_AP <= CAPTURE_PE {
         mLogError("Solar return requires an idle sample carrier in solar orbit with no previous burn attempt.").
         yieldToPrompt(). RETURN.
     }
-    LOCAL plan IS stateGet("sample_plan",LEXICON()).
     IF plan:LENGTH > 0 AND plan["depart"] <= TIME:SECONDS+300
             AND NOT stateGet("sample_release_attempt",FALSE) {
         mLogWarn("Unflown sample return expired. A new plan needs approval.").
@@ -209,7 +231,5 @@ GLOBAL FUNCTION phaseSolarReturn {
         mLogError("STATS solar-return hold reason="+reason).
         yieldToPrompt(). RETURN.
     }
-    stateSet("xing_arrival_ut",TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA).
-    stateSet("xing_arrival_target",home:NAME).
-    nextPhase(xferSeq).
+    _solarHandoff(stateGet("sample_plan",LEXICON()),home).
 }

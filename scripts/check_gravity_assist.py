@@ -16,7 +16,7 @@ SOURCE='\n'.join((ROOT/f'lib/{name}.ks').read_text() for name in
 
 @lru_cache(None)
 def prepared(name):
-    code=function_body(SOURCE,name)
+    code=function_body(SOURCE,name).replace('_assistIgnition@','_assistIgnition')
     params=re.findall(r'PARAMETER (\w+)',code)
     code=code.replace('LIST BODIES IN bodies.','fixture_bodies(bodies).')
     code=code.replace('WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED OR ABORT.','fixture_settled().')

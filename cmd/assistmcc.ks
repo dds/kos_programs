@@ -27,7 +27,7 @@ LOCAL FUNCTION _cmdAssistmcc {
     }
     missionOverrideUpdate(LEXICON("ASSIST_MIDCOURSE_PREVIEW",enabled)).
     PRINT "Midcourse assist preview saved: enabled=" + enabled + ". REBOOT. to apply.".
-    PRINT "One diagnostic search per mission leg; any new route requires separate approval.".
+    PRINT "One preview per eligible cruise checkpoint. New routes need approval.".
 }
 
 _cmdAssistmcc().

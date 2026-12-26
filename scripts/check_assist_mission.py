@@ -268,7 +268,7 @@ def check_current_correction_admission():
     env,saved,events,_,_,_,_=fixture()
     env['phaseAssist']()
     assert saved['phase']=='ASSIST_COAST' and any(e[0]=='burn' for e in events) and not env['HASNODE']
-    for fault in ('approved','approved-cost','approved-policy','approved-cap','no-gain','expired','late-soi','low-thrust','pilot','interrupted','identity','status'):
+    for fault in ('approved','approved-drift','approved-fuel','approved-cost','approved-policy','approved-cap','no-gain','expired','late-soi','low-thrust','pilot','interrupted','identity','status'):
         env,saved,events,_,_,patches,move=fixture()
         def planner(_):
             nd=env['NODE'](1600,0,0,4);env['fixture_add'](nd);return Map(OK=True,NODE=nd)
@@ -287,6 +287,12 @@ def check_current_correction_admission():
             policy=str([env['MISSION_ASSIST_ROUTE'],env['assistContinuationSettings']()])
             saved['assist_flight'].update(mccPolicy=policy,mccCap=1 if fault=='approved-cap' else 50,
                                           mccMax=1 if fault=='approved-cost' else 2000)
+            fire=env['executeManeuver']
+            def guarded(_,check):
+                if fault=='approved-drift':patches[1].PERIAPSIS=-1
+                if fault=='approved-fuel':env['SHIP'].DELTAV.VACUUM=1
+                return check(env['NEXTNODE']) and fire()
+            env['executeManeuver']=guarded
             if fault=='approved-policy':env['MISSION_ASSIST_ROUTE']=Items()
         if fault=='no-gain':
             evaluate=env['assistEvaluate']

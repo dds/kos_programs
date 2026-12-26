@@ -61,7 +61,7 @@ def fixture(seeded=False):
     def hold():env['phaseShouldYield']=True
     env['yieldToPrompt']=hold
     env['fixture_defined']=env.__contains__
-    for name in ('_assistMidcourseBound','_assistMidcourseHold','previewMidcourseAssist'):
+    for name in ('_assistMidcourseBound','_assistCruiseSlot','_assistMidcourseHold','previewMidcourseAssist'):
         env[name]=lambda *args,name=name:call(name,env,*args)
     def report(result,report_state):
         results.append(result)
@@ -99,6 +99,40 @@ def check_actual_search_and_seed():
         assert env['previewMidcourseAssist'](target,0 if seeded else nd)
         assert len(results)==count # Reboot/checkpoint repeats use the saved binding.
     print('PASS: actual search reports/restores a synthetic candidate without adopting it; zero-dV seeds also search and are removed, and the persisted per-leg marker prevents repeated work')
+
+
+def check_cruise_reviews():
+    env,nd,target,state,_,_,results,*_=fixture()
+    binding=dict(mission=state['mission_id'],launch=state['launch_time'],target=target.NAME)
+    state['midcourse_cruise']=Map(**binding,first=500,second=1200)
+    state['assist_mcc_preview']=Map(**binding,vehicle='Espoir',status='done',ut=-50000)
+    env['SHIP'].ORBIT.NEXTPATCHETA=100000
+    review=env['previewMidcourseAssist']
+    for block in ('armed','late','waiting','declined','foreign','final','recent','checkOnly'):
+        saved=state['assist_mcc_preview'].COPY
+        if block=='armed':state['duna_trial']=Map(armed=True)
+        if block=='late':env['SHIP'].ORBIT.NEXTPATCHETA=20000
+        if block=='declined':saved['declined']=True
+        if block=='recent':saved['ut']=0
+        if block=='foreign':state['midcourse_cruise']['launch']=0
+        if block in ('final','waiting'):state['bplane_retry_wait']=Map(checkpoint=block if block=='final' else 'cruise',waiting=True)
+        old=state['assist_mcc_preview']
+        state['assist_mcc_preview']=saved
+        assert review(target,nd,block=='checkOnly') and not results,block
+        state['midcourse_cruise'].update(binding)
+        state['assist_mcc_preview']=old
+        state.pop('duna_trial',None)
+        state.pop('bplane_retry_wait',None)
+        env['SHIP'].ORBIT.NEXTPATCHETA=100000
+    state['bplane_retry_wait']=Map(**binding,checkpoint='cruise',phase='REFINE_BPLANE',waiting=False,wakeUt=500)
+    assert review(target,nd) and len(results)==1 and state['assist_mcc_preview']['slot']==1
+    state['assist_mcc_preview']['ut']=-50000
+    assert review(target,nd) and len(results)==1
+    state.pop('bplane_retry_wait')
+    state['midcourse_cruise']['second']=900
+    assert review(target,nd) and len(results)==2 and state['assist_mcc_preview']['slot']==2
+    assert review(target,nd) and len(results)==2
+    print('PASS: legacy preview resumes once per consumed cruise slot, excluding pending/final retries, overrides and late approach')
 
 
 def check_skips_and_takeover():
@@ -283,6 +317,7 @@ def check_operator_flag():
 
 if __name__=='__main__':
     check_actual_search_and_seed()
+    check_cruise_reviews()
     check_skips_and_takeover()
     check_phase_order_and_loading()
     check_operator_flag()

@@ -71,7 +71,7 @@ LOCAL FUNCTION _assistMccResume {
     }
     LOCAL record IS saved:COPY.
     IF saved["status"] = "declined" {
-        SET record["status"] TO "done".
+        SET record["status"] TO "done". SET record["declined"] TO TRUE.
         stateSet("assist_mcc_preview",record).
         RETURN TRUE.
     }
@@ -136,6 +136,29 @@ LOCAL FUNCTION _assistMccResume {
     RETURN FALSE.
 }
 
+// Follow the two existing cruise alarms. Never schedule a new wake or
+// repeat a missed checkpoint. Legacy completed previews count as slot 0.
+LOCAL FUNCTION _assistCruiseSlot {
+    PARAMETER targetBody.
+    LOCAL cruise IS stateGet("midcourse_cruise",LEXICON()).
+    LOCAL pending IS stateGet("bplane_retry_wait",LEXICON()).
+    LOCAL slot IS 0.
+    IF cruise:LENGTH > 0 AND cruise["mission"] = stateGet("mission_id","")
+            AND cruise["launch"] = stateGetNum("launch_time",0) AND cruise["target"] = targetBody:NAME {
+        IF TIME:SECONDS >= cruise["first"] { SET slot TO 1. }
+        IF TIME:SECONDS >= cruise["second"] { SET slot TO 2. }
+    }
+    IF pending:LENGTH > 0 {
+        IF slot = 0 OR NOT pending:HASKEY("checkpoint") OR pending["checkpoint"] <> "cruise"
+                OR pending["waiting"] OR pending["mission"] <> cruise["mission"]
+                OR pending["launch"] <> cruise["launch"] OR pending["target"] <> targetBody:NAME
+                OR pending["phase"] <> "REFINE_BPLANE" OR pending["wakeUt"] > TIME:SECONDS { RETURN -1. }
+    }
+    IF slot > 0 AND (NOT SHIP:ORBIT:HASNEXTPATCH OR SHIP:ORBIT:NEXTPATCH:BODY <> targetBody
+            OR SHIP:ORBIT:NEXTPATCHETA <= 21600) { RETURN -1. }
+    RETURN slot.
+}
+
 GLOBAL FUNCTION previewMidcourseAssist {
     PARAMETER targetBody.
     PARAMETER nd.
@@ -146,14 +169,19 @@ GLOBAL FUNCTION previewMidcourseAssist {
     }
     IF _assistMidcourseBound(previous,targetBody) {
         IF previous["status"] = "started" { RETURN _assistMidcourseHold("interrupted-preview"). }
-        IF previous["status"] = "done" { RETURN TRUE. }
-        RETURN _assistMccResume(previous,targetBody).
+        IF previous["status"] <> "done" { RETURN _assistMccResume(previous,targetBody). }
+        IF previous:HASKEY("declined") AND previous["declined"] { RETURN TRUE. }
     }
     IF checkOnly OR ASSIST_MIDCOURSE_PREVIEW <= 0 { RETURN TRUE. }
     IF stateGet("phase","") <> "REFINE_BPLANE" OR missionTypeDetect() <> "interplanetary"
             OR MISSION_ASSIST_ROUTE:LENGTH < 2 { RETURN TRUE. }
-    IF stateGet("bplane_retry_wait",LEXICON()):LENGTH > 0 {
-        mLog("STATS assist-mcc decision=skip reason=arrival-retry"). RETURN TRUE.
+    IF stateGet("duna_trial",LEXICON()):LENGTH > 0 { RETURN TRUE. }
+    LOCAL slot IS _assistCruiseSlot(targetBody).
+    IF slot < 0 { RETURN TRUE. }
+    IF _assistMidcourseBound(previous,targetBody) {
+        LOCAL lastSlot IS 0.
+        IF previous:HASKEY("slot") { SET lastSlot TO previous["slot"]. }
+        IF slot <= lastSlot OR TIME:SECONDS < previous["ut"]+21600 { RETURN TRUE. }
     }
     // Planetary cruise only, not a late moon-transfer refinement.
     IF NOT targetBody:HASBODY { RETURN TRUE. }
@@ -194,7 +222,8 @@ GLOBAL FUNCTION previewMidcourseAssist {
         mLog("STATS assist-mcc decision=skip reason=unavailable-burn-duration"). RETURN TRUE.
     }
     LOCAL epoch IS TIME:SECONDS+arrivalCorrectionLead(duration).
-    IF NOT seeded { SET epoch TO nd:TIME. }
+    IF seeded { SET epoch TO MAX(epoch,TIME:SECONDS+600+duration/2). }
+    ELSE { SET epoch TO nd:TIME. }
     SET limits["STOP_UT"] TO epoch-duration/2-180.
     // Do not consume final approach time or a nearly due correction.
     IF NOT SHIP:ORBIT:HASNEXTPATCH { RETURN TRUE. }
@@ -207,7 +236,7 @@ GLOBAL FUNCTION previewMidcourseAssist {
     IF NOT reportState["READY"] { RETURN TRUE. }
     diagnosticArchiveLine(reportState,"STATS assist-mcc schema=1 mode=preview-only ut=" + TIME:SECONDS
         + " phase=" + owner["PHASE"] + " mission=" + owner["MISSION"] + " target=" + targetBody:NAME
-        + " seeded=" + seeded + " nodeUt=" + epoch + " originalAxes=" + configLiteral(owner["BASE"])
+        + " slot=" + slot + " seeded=" + seeded + " nodeUt=" + epoch + " originalAxes=" + configLiteral(owner["BASE"])
         + " referencePolicy=bounded-native-drift-v2").
     diagnosticArchiveLine(reportState,"STATS assist-mcc policy route=" + configLiteral(MISSION_ASSIST_ROUTE)
         + " fallback=" + configLiteral(fallback) + " reserve=" + limits["RESERVE_DV"]
@@ -217,7 +246,7 @@ GLOBAL FUNCTION previewMidcourseAssist {
     IF NOT reportState["COMPLETE"] { RETURN TRUE. }
     LOCAL record IS LEXICON("mission",owner["MISSION"],"launch",owner["LAUNCH"],
         "vehicle",stateGet("vehicle",""),"target",targetBody:NAME,"status","started",
-        "ut",epoch,"axes",owner["BASE"],"seeded",seeded,"report",reportState["PATH"]).
+        "slot",slot,"ut",epoch,"axes",owner["BASE"],"seeded",seeded,"report",reportState["PATH"]).
     // Save before the first mutation. A reboot cannot silently repeat an
     // interrupted experiment, even if its temporary node survived.
     stateSet("assist_mcc_preview",record).
@@ -292,6 +321,6 @@ GLOBAL FUNCTION previewMidcourseAssist {
         }
     }
     mLogSummary("STATS assist-mcc decision=continue-direct candidate=" + result["OK"]
-        + " seeded=" + seeded + " report=" + reportState["PATH"]).
+        + " slot=" + slot + " seeded=" + seeded + " report=" + reportState["PATH"]).
     RETURN TRUE.
 }

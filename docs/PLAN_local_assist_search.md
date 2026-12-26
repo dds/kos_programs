@@ -323,7 +323,10 @@ hold for inspection. Atmospheric samples cannot enter this path.
 
 The normal direct route retains its approach and final retry windows.
 Long interplanetary legs can also remeasure twice between midpoint and
-approach. A saved preview prevents repeating the search on each wake.
+approach. Save the checkpoint index before probing. A completed midpoint
+can be followed by one preview at each of the existing cruise wakes near
+75% and 90%. A decline or armed Duna pass suppresses later previews.
+The ignition callback rechecks native route, cost, node and fuel.
 Native acquisition and approved execution await flight validation.
 
 Relevant native API references: [future-position prediction](https://ksp-kos.github.io/KOS/commands/prediction.html),

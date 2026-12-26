@@ -62,7 +62,7 @@ LOCAL FUNCTION _mxMenu {
         PRINT "2  Approve and fly via the Mun".
         PRINT "   "+ROUND(row["dv"],1)+" + "+ROUND(row["capture"],1)+" m/s, estimated saving "+ROUND(plan["direct"]-row["dv"]-row["capture"],1)+" m/s".
         PRINT "   Depart in "+ROUND((plan["depart"]-TIME:SECONDS)/60,1)+" min, arrive in "+ROUND((plan["arrival"]-TIME:SECONDS)/3600,1)+" h".
-        PRINT "   Mun Pe "+ROUND(row["munPe"]/1000,1)+" km, Minmus Pe "+ROUND(row["pe"]/1000,2)+" km, inc "+ROUND(row["inc"],2)+" deg".
+        PRINT "   Mun Pe "+ROUND(row["viaPe"]/1000,1)+" km, Minmus Pe "+ROUND(row["pe"]/1000,2)+" km, inc "+ROUND(row["inc"],2)+" deg".
         PRINT "   Experimental. Correction costs may reduce savings.".
     } ELSE { PRINT "2  Mun assist unavailable ("+reason+")". }
     PRINT "3  Return to prompt without a burn".
@@ -89,20 +89,6 @@ LOCAL FUNCTION _mxIgnition {
     RETURN munExitCheck(plan,nd:ORBIT,nd:TIME).
 }
 
-LOCAL FUNCTION _mxCross {
-    PARAMETER dest.
-    LOCAL boundary IS TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA.
-    IF NOT (boundary > TIME:SECONDS AND boundary < 1e30) { RETURN FALSE. }
-    LOCAL alarm IS ensureSoiAlarm(dest,boundary,"Mun assist. Keep XING running through the flyby.").
-    LOCAL ref IS -1.
-    IF boundary > TIME:SECONDS+60 { SET ref TO enterSolarCoast("Mun assist",TRUE,TRUE,boundary). }
-    waitUntilOrSOI(dest,boundary+5,1,alarm,ref,FALSE).
-    IF SHIP:BODY <> dest OR NOT sampleIdle() OR phaseShouldYield { RETURN FALSE. }
-    IF alarm <> "" AND ADDONS:KAC:AVAILABLE { DELETEALARM(alarm). }
-    FOR key IN LIST("soi_alarm_id","soi_alarm_target","soi_alarm_ut") { stateRemove(key). }
-    RETURN TRUE.
-}
-
 LOCAL FUNCTION _mxCoast {
     PARAMETER plan.
     IF NOT _mxBound(plan) OR NOT maneuverDepartureFlown() OR NOT sampleIdle()
@@ -112,7 +98,7 @@ LOCAL FUNCTION _mxCoast {
     }
     IF SHIP:BODY:NAME = "Kerbin" AND plan["status"] <> "flyby" {
         IF NOT munExitCheck(plan,SHIP:ORBIT,TIME:SECONDS) { RETURN _mxHold("check-live-mun-approach"). }
-        IF NOT _mxCross(BODY("Mun")) { RETURN _mxHold("mun-entry"). }
+        IF NOT flybyCross(BODY("Mun"),"Mun assist") { RETURN _mxHold("mun-entry"). }
     }
     IF SHIP:BODY:NAME = "Mun" {
         LOCAL fly IS SHIP:ORBIT.
@@ -124,7 +110,7 @@ LOCAL FUNCTION _mxCoast {
         SET plan TO plan:COPY.
         SET plan["status"] TO "flyby".
         stateSet("burn_departure_mun",plan).
-        IF NOT _mxCross(BODY("Kerbin")) { RETURN _mxHold("mun-exit"). }
+        IF NOT flybyCross(BODY("Kerbin"),"Mun assist") { RETURN _mxHold("mun-exit"). }
     }
     IF SHIP:BODY:NAME <> "Kerbin" OR plan["status"] <> "flyby" OR NOT _mxBound(plan)
             OR NOT sampleIdle() OR SHIP:PERIAPSIS <= SHIP:BODY:ATM:HEIGHT

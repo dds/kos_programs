@@ -10,6 +10,28 @@ LOCAL FUNCTION _assistFallback {
     ELSE { assistFlightHold("assist-coast-missing-from-sequence"). }
 }
 
+LOCAL FUNCTION _assistApproved {
+    PARAMETER flight. PARAMETER evidence.
+    RETURN ALLNODES:LENGTH = 1 AND SHIP = KUNIVERSE:ACTIVEVESSEL AND assistFlightIdle()
+        AND NEXTNODE:DELTAV:MAG > 0.3 AND NEXTNODE:DELTAV:MAG <= flight["mccCap"]
+        AND evidence["COST"] <= flight["mccMax"] AND ASSIST_MIDCOURSE_REVIEW > 0
+        AND stateGet("duna_trial",LEXICON()):LENGTH = 0
+        AND MISSION_ASSIST_ROUTE:LENGTH = flight["route"]:LENGTH
+        AND configLiteral(LIST(MISSION_ASSIST_ROUTE,assistContinuationSettings())) = flight["mccPolicy"].
+}
+
+LOCAL FUNCTION _assistIgnition {
+    PARAMETER nd.
+    LOCAL flight IS stateGet("assist_flight",LEXICON()).
+    IF NOT flight:HASKEY("mccMax") OR flight["status"] <> "burning" OR NOT assistFlightBound(flight)
+            OR NOT assistFlightNodeMatches(flight) OR NEXTNODE <> nd OR WARP <> 0 OR ABORT { RETURN FALSE. }
+    LOCAL bodies IS assistRouteBodies(flight["route"]).
+    IF bodies:LENGTH <> flight["route"]:LENGTH { RETURN FALSE. }
+    LOCAL proof IS assistEvaluate(nd,flight["route"],bodies,0).
+    RETURN assistFlightAffordable(flight,proof) AND _assistApproved(flight,proof)
+        AND assistFlightNodeMatches(flight) AND NEXTNODE = nd.
+}
+
 GLOBAL FUNCTION phaseAssist {
     LOCAL phaseIndex IS 0.
     UNTIL phaseIndex >= xferSeq:LENGTH OR xferSeq[phaseIndex] = "ASSIST" { SET phaseIndex TO phaseIndex+1. }
@@ -61,15 +83,8 @@ GLOBAL FUNCTION phaseAssist {
         IF NOT assistFlightNodeMatches(flight) { assistFlightHold("saved-node-mismatch"). RETURN. }
         LOCAL evidence IS assistEvaluate(NEXTNODE,flight["route"],bodies).
         IF NOT assistFlightAffordable(flight,evidence) { assistFlightHold("preburn-route-budget-or-timing"). RETURN. }
-        IF flight:HASKEY("mccMax") {
-            IF ALLNODES:LENGTH <> 1 OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT assistFlightIdle()
-                    OR NOT (NEXTNODE:DELTAV:MAG > 0.3 AND NEXTNODE:DELTAV:MAG <= flight["mccCap"]
-                        AND evidence["COST"] <= flight["mccMax"])
-                    OR ASSIST_MIDCOURSE_REVIEW <= 0 OR stateGet("duna_trial",LEXICON()):LENGTH > 0
-                    OR MISSION_ASSIST_ROUTE:LENGTH <> flight["route"]:LENGTH
-                    OR configLiteral(LIST(MISSION_ASSIST_ROUTE,assistContinuationSettings())) <> flight["mccPolicy"] {
-                assistFlightHold("approved-correction-changed"). RETURN.
-            }
+        IF flight:HASKEY("mccMax") AND NOT _assistApproved(flight,evidence) {
+            assistFlightHold("approved-correction-changed"). RETURN.
         }
         LOCAL baseline IS assistEvaluate(0,flight["route"],bodies).
         IF NOT assistFlightIdle() OR NOT assistFlightNodeMatches(flight) {
@@ -89,7 +104,9 @@ GLOBAL FUNCTION phaseAssist {
                 assistFlightHold("correction-window-changed"). RETURN.
             }
             SET flight TO assistFlightStore(flight,"burning").
-            IF NOT executeManeuver() { assistFlightHold("correction-incomplete"). RETURN. }
+            IF flight:HASKEY("mccMax") {
+                IF NOT executeManeuver(0,_assistIgnition@) { assistFlightHold("correction-incomplete"). RETURN. }
+            } ELSE IF NOT executeManeuver() { assistFlightHold("correction-incomplete"). RETURN. }
         }
     }
     IF HASNODE OR NOT assistFlightIdle() { assistFlightHold("unfinished-correction"). RETURN. }

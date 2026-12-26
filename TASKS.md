@@ -31,7 +31,9 @@ original investigations, completed changes and superseded plans. Use the
 - [x] **Lander2 XING handoff** — Boots 011 and 012 held after option 2.
   At UT 7782629 the replacement node readback differed by 0.01157 m/s.
   Keep the approved solver's winning node and check its settled vector
-  in the same frame. Replay covers real errors and ownership loss.
+  in the same frame. At UT 7782694.3 the retained 863.66 m/s node
+  differed by 0.00059 m/s and predicted 97.02 m/s capture. Departure
+  and actual SOI transitions still need flight confirmation.
 - [ ] **First assisted flight** — Quicksave an uncrewed LKO test, choose
   2, compare the fresh direct estimate with actual departure, corrections
   and capture. Record the two `exitGapDv` measurements, Mun Pe and the
@@ -74,14 +76,17 @@ original investigations, completed changes and superseded plans. Use the
   still needs confirmation in KSP. After Moho exit decline the direct
   plan and run `RUNPATH("0:/cmd/evecheck.ks").` before authorizing return.
   Save the native patch trace and verify the temporary node is gone.
-- [ ] **Duna fleet** — Refresh profiles with a linked reboot. Start a
-  [single 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
+- [ ] **Duna fleet** — Refresh idle probes with a linked reboot. Monitor the
+  [first 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
   Compare drag, peak pressure, attitude, Ap and actual trim fuel with direct
   capture before choosing a depth for the next probe. Verify a lander's
   stage, chutes and reserve at LANDING_REVIEW and check the terminal log.
   Review the archived assistmcc diagnostic and confirm that the existing
   plan, maneuver nodes and arrival alarms survive the preview. The departure
   test at UT 5028809 came no closer than 18.85 Ike SOI radii in 62 probes.
+  Ike Surveyor1 later reached 1.016 SOI radii on the initial estimate.
+  Compare its next guided search with the 11 terminal patches that
+  missed the required orbit. Keep the armed 40 km trial separate.
 - [ ] **Kerbin point return** — Flight-test KSC_DEORBIT from a low stable
   orbit with Trajectories, chutes and active-stage fuel. Check the stay alarm,
   impact prediction, burn cutoff, reboot recovery and handoff to DESCENT.
@@ -104,15 +109,17 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Development priorities
 
-1. **Moho → Eve → Kerbin.** Use the first live evecheck to refine the
-   flyby aim direction and home encounter. Compare actual capture and
-   correction costs with direct return before adding operator approval,
-   alarms and post-flyby verification. Keep unpowered turn checks in place.
-2. **Ike → Duna capture.** Check measured miss and guided midpoint trials
-   in KSP. Test a declined offer first. Then verify fresh pricing, approved
-   handoff to ASSIST_COAST and actual capture cost on a qualifying flight.
-   Check the later cruise alarms near 75% and 90% and the separate SOI alarm.
-   Compare the post-drag Ike transfer cost with a vacuum flyby.
+1. **Duna → Ike and Ike → Duna capture.** Flight-test the three-axis
+   search on Ike Surveyor1 and the later cruise alarms near 75% and 90%.
+   Check the separate SOI alarm. Test a declined offer first, then verify
+   ignition checks, ASSIST_COAST and actual capture cost on a qualifying
+   flight. Compare the post-drag Ike transfer cost with a vacuum flyby.
+2. **Moho → Eve → Kerbin.** The shared finite flyby solver, approval,
+   alarms and coast checks have simulation coverage. Check the first
+   live evecheck before using `RUNPATH("0:/cmd/evereturn.ks").` on a
+   qualifying flight. B2 replay favors direct. A later synthetic trial
+   reached 99.97 km Kerbin Pe but needed about 3,131 m/s through capture.
+   Record actual Eve clearance and verify the Kerbin handoff.
 3. **Ascent and return.** Compare direct departure with parking insertion
    using measured stage thrust, burn timing and fuel. Preserve return and
    entry reserves. Check manual-warp midpoint health during waitForSOI.

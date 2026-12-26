@@ -137,10 +137,11 @@ LOCAL FUNCTION _assistSearchWalk {
     LOCAL startUt IS ctx["UT"].
     LOCAL seen IS 0.
     LOCAL depth IS 0.
-    LOCAL result IS LEXICON("SEEK",0,"GOAL",0,"PARENT",0,"START",0,"END",0).
+    LOCAL result IS LEXICON("FIRST",0,"SEEK",0,"GOAL",0,"PARENT",0,"START",0,"END",0).
     LOCAL seekBody IS ctx["BODIES"][ctx["SEEK"]].
     UNTIL depth >= 24 {
         IF patch:BODY = ctx["BODIES"][seen] {
+            IF seen = 0 { SET result["FIRST"] TO patch. }
             IF seen = ctx["SEEK"] { SET result["SEEK"] TO patch. }
             SET seen TO seen+1.
             IF seen = ctx["ROUTE"]:LENGTH { SET result["GOAL"] TO patch. RETURN result. }
@@ -170,6 +171,7 @@ LOCAL FUNCTION _assistSearchSeparation {
     }
     SET budget["POSITIONS"] TO budget["POSITIONS"]+1.
     LOCAL delta IS POSITIONAT(SHIP,epoch)-POSITIONAT(ctx["BODIES"][ctx["SEEK"]],epoch).
+    SET ctx["LAST_DELTA"] TO delta.
     IF delta:MAG < ctx["NEAREST"] {
         SET ctx["NEAREST"] TO delta:MAG. SET ctx["DELTA"] TO delta. SET ctx["NEAR_UT"] TO epoch.
     }
@@ -197,13 +199,24 @@ LOCAL FUNCTION _assistSearchMiss {
     UNTIL iteration >= 5 OR budget["STOP"] <> "" {
         LOCAL leftUt IS lo+(hi-lo)/3. LOCAL rightUt IS hi-(hi-lo)/3.
         LOCAL leftDist IS _assistSearchSeparation(ctx,leftUt,budget).
+        IF budget["STOP"] <> "" { RETURN 1e30. }
+        LOCAL leftDelta IS ctx["LAST_DELTA"].
         LOCAL rightDist IS _assistSearchSeparation(ctx,rightUt,budget).
-        SET best TO MIN(best,MIN(leftDist,rightDist)).
+        IF budget["STOP"] <> "" { RETURN 1e30. }
+        IF iteration = 4 {
+            // Strip timing error from the miss vector before differencing
+            // adjacent trials. Measure the interpolated minimum natively.
+            LOCAL span IS ctx["LAST_DELTA"]-leftDelta.
+            IF span:MAG > 0 {
+                LOCAL closest IS leftUt-(rightUt-leftUt)*VDOT(leftDelta,span)/span:MAG^2.
+                _assistSearchSeparation(ctx,MAX(lo,MIN(hi,closest)),budget).
+            }
+        }
         IF leftDist < rightDist { SET hi TO rightUt. } ELSE { SET lo TO leftUt. }
         SET iteration TO iteration+1.
     }
     IF budget["STOP"] <> "" { RETURN 1e30. }
-    RETURN best.
+    RETURN ctx["NEAREST"].
 }
 
 LOCAL FUNCTION _assistSearchGoalLoss {
@@ -286,21 +299,44 @@ GLOBAL FUNCTION assistSearchNativeProbe {
             SET sample["CAPTURE_DV"] TO proof["CAPTURE_DV"].
             SET sample["LEGS"] TO proof["LEGS"].
             SET sample["ELIGIBLE"] TO _assistSearchAdmissible(ctx,proof).
+            IF NOT sample["ELIGIBLE"] {
+                SET sample["DETAIL"] TO LEXICON("reason","price-fuel-or-timing","cost",proof["COST"],
+                    "direct",ctx["DIRECT"]["COST"],"capture",proof["CAPTURE_DV"]).
+            }
         } ELSE {
             LOCAL path IS _assistSearchWalk(ctx).
             IF path["GOAL"] <> 0 {
                 LOCAL goal IS ctx["GOAL"].
                 LOCAL hit IS path["GOAL"].
                 SET sample["TIER"] TO 2. SET sample["LOSS"] TO _assistSearchGoalLoss(hit,goal).
+                LOCAL viaPe IS path["FIRST"]:PERIAPSIS.
+                SET sample["DETAIL"] TO LEXICON("reason",proof["REASON"],"viaPe",viaPe,
+                    "goalPe",hit:PERIAPSIS,"goalInc",hit:INCLINATION).
+                LOCAL viaError IS 0.
+                IF ctx["ROUTE"]:LENGTH = 2 {
+                    LOCAL via IS ctx["ROUTE"][0].
+                    // Keep a bounded flyby centred. A minimum-only flyby
+                    // needs steering only if it falls below clearance.
+                    SET viaError TO MIN(0,(viaPe-via["MIN_PE"])/MAX(1000,via["MIN_PE"])).
+                    LOCAL excess IS ABS(viaError).
+                    IF via:HASKEY("MAX_PE") {
+                        LOCAL span IS via["MAX_PE"]-via["MIN_PE"].
+                        SET viaError TO (viaPe-via["MIN_PE"]-span/2)/MAX(1000,span).
+                        SET excess TO MAX(0,ABS(viaError)-span/2/MAX(1000,span)).
+                    }
+                    SET sample["LOSS"] TO sample["LOSS"]+excess^2.
+                }
                 IF ctx["LIMITS"]:HASKEY("PASS_ROUTE") AND assistSearchTimeLeft(budget,1) {
                     _assistObservePass(ctx,hit,offsets).
                 }
                 IF goal:HASKEY("MAX_PE") {
                     LOCAL width IS MAX(1000,goal["MAX_PE"]-goal["MIN_PE"]).
                     LOCAL incError IS 0.
-                    IF goal:HASKEY("INC") { SET incError TO (hit:INCLINATION-goal["INC"])/0.5. }
+                    LOCAL tol IS 0.5.
+                    IF goal:HASKEY("INC_TOL") { SET tol TO MAX(0.01,goal["INC_TOL"]). }
+                    IF goal:HASKEY("INC") { SET incError TO (hit:INCLINATION-goal["INC"])/tol. }
                     SET sample["ERROR"] TO V((hit:PERIAPSIS-(goal["MIN_PE"]+goal["MAX_PE"])/2)/width,
-                        incError,0).
+                        incError,viaError).
                 }
             } ELSE IF path["SEEK"] <> 0 {
                 SET sample["TIER"] TO 1. SET sample["LOSS"] TO 1.

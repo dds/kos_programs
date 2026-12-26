@@ -143,7 +143,7 @@ def solar_fixture():
     bind(env, (ROOT/'lib/lambert.ks').read_text().replace('center IS BODY.', 'center.'))
     bind(env, STORAGE)
     bind(env, (ROOT/'lib/sample_return_math.ks').read_text())
-    bind(env, SOLAR)
+    bind(env, SOLAR.replace("eveIgnition@", "eveIgnition"))
     bind(env, ENTRY)
     return env, saved, home
 
@@ -170,7 +170,7 @@ def check_lambert():
 def check_native():
     env, saved, home = solar_fixture()
     ship = env['SHIP']
-    plan = {'depart':10000,'duration':2500000}
+    plan = Record(depart=10000,duration=2500000)
     hit = NS(BODY=home, PERIAPSIS=100000, ECCENTRICITY=1.4, ETA=NS(PERIAPSIS=2400000),
              HASNEXTPATCH=False, NEXTPATCHETA=2200000)
     post = NS(PERIAPSIS=1e9, HASNEXTPATCH=True, NEXTPATCH=hit, NEXTPATCHETA=2000000)

@@ -32,6 +32,7 @@ LOCAL FUNCTION _cmdAssistsearch {
     // Function-only archive helpers stay off the onboard disk. Refresh the
     // shared validator too: old RUNONCEPATH bodies may predate its new args.
     RUNPATH("0:/lib/assist_route.ks").
+    RUNPATH("0:/lib/flyby_fit.ks").
     RUNPATH("0:/lib/assist_search.ks").
     RUNPATH("0:/lib/assist_search_native.ks").
     RUNPATH("0:/lib/assist_preview.ks").

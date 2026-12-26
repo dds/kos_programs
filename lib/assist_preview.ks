@@ -183,6 +183,9 @@ GLOBAL FUNCTION assistPreviewResult {
         IF result["BEST_TIER"] >= 0 {
             diagnosticArchiveLine(reportState,"STATS assist-search progress loss=" + result["BEST_LOSS"]
                 + " offsets=" + configLiteral(result["BEST_OFFSETS"])).
+            IF result:HASKEY("DETAIL") {
+                diagnosticArchiveLine(reportState,"STATS assist-search closest " + configLiteral(result["DETAIL"])).
+            }
         }
     }
     IF NOT result["OK"] { RETURN. }

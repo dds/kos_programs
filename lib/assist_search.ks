@@ -93,8 +93,8 @@ LOCAL FUNCTION _assistSearchProbe {
     RETURN sample.
 }
 
-// Fit a two-axis correction to signed moon separation or terminal
-// Pe/inclination. Pick the best-conditioned pair from measured responses.
+// Jointly fit terminal Pe, inclination and flyby clearance when independent.
+// For lower rank geometry select the pair with the lowest residual.
 // Each probe has its own nearest epoch, so the moon moves during retargeting.
 LOCAL FUNCTION _assistSearchFit {
     PARAMETER base.
@@ -111,6 +111,21 @@ LOCAL FUNCTION _assistSearchFit {
     IF base["TIER"] = 0 AND error:MAG > 0 {
         // Aim inside the SOI, clear of a centre strike. Try both sides.
         SET desiredDelta TO error:NORMALIZED*fraction-error.
+    }
+    IF base["TIER"] = 2 {
+        LOCAL cols IS LIST().
+        FOR trial IN samples {
+            IF trial["TIER"] = 2 AND trial:HASKEY("ERROR") { cols:ADD(trial["ERROR"]-error). }
+        }
+        IF cols:LENGTH = 3 {
+            LOCAL fit IS flybyResponse(cols,desiredDelta).
+            IF fit:LENGTH = 3 {
+                LOCAL offsets IS base["OFFSETS"]:COPY.
+                FOR i IN LIST(0,1,2) { SET offsets[i] TO offsets[i]+fit[i]*stepDv. }
+                LOCAL shrink IS cap/MAX(cap,assistSearchMagnitude(offsets)).
+                RETURN LIST(offsets[0]*shrink,offsets[1]*shrink,offsets[2]*shrink).
+            }
+        }
     }
     FOR pair IN LIST(LIST(0,1),LIST(0,2),LIST(1,2)) {
         LOCAL i IS pair[0]. LOCAL j IS pair[1].
@@ -142,7 +157,7 @@ LOCAL FUNCTION _assistSearchFit {
     RETURN best.
 }
 
-// Spend at most fifteen probes from the existing budget. A fit is only
+// Reserve two probes for validation and leave the original time caps intact. A fit is only
 // a seed. All route, timing, cost and restoration checks still apply.
 LOCAL FUNCTION _assistSearchGuide {
     PARAMETER ctx.
@@ -151,9 +166,9 @@ LOCAL FUNCTION _assistSearchGuide {
     PARAMETER budget.
     PARAMETER beam.
     PARAMETER best.
-    FOR iteration IN LIST(0,1,2) {
+    FOR iteration IN LIST(0,1,2,3,4,5,6,7) {
         IF beam:LENGTH = 0 OR budget["PROBES"]+5 > limits["TRIALS"]-2
-                OR budget["POSITIONS"]+115 > limits["POSITIONS"] OR ctx["CANCELLED"] { BREAK. }
+                OR budget["POSITIONS"]+120 > limits["POSITIONS"] OR ctx["CANCELLED"] { BREAK. }
         LOCAL base IS _assistSearchOrder(beam)[0].
         IF NOT base:HASKEY("ERROR") { BREAK. }
         LOCAL stepDv IS 0.001.
@@ -184,13 +199,22 @@ LOCAL FUNCTION _assistSearchGuide {
             }
         }
         FOR fraction IN LIST(0.45,-0.45) {
-            IF NOT assistSearchTimeLeft(budget,1) OR ctx["CANCELLED"] { RETURN best. }
-            LOCAL offsets IS _assistSearchFit(base,samples,stepDv,limits["CHANGE_DV"],fraction).
-            IF offsets:LENGTH = 0 OR assistSearchMagnitude(offsets) > limits["CHANGE_DV"] { BREAK. }
-            LOCAL sample IS _assistSearchProbe(ctx,probe,offsets,limits,budget).
-            SET budget["GUIDED"] TO budget["GUIDED"]+1.
-            _assistSearchKeep(beam,sample).
-            IF sample["ELIGIBLE"] { SET sample["OK"] TO TRUE. RETURN sample. }
+            LOCAL full IS _assistSearchFit(base,samples,stepDv,limits["CHANGE_DV"],fraction).
+            IF full:LENGTH = 0 { BREAK. }
+            // At a grazing encounter a full Newton step can lose the moon.
+            // Backtrack inside this same budget before abandoning the seed.
+            FOR weight IN LIST(1,0.5,0.25,0.125) {
+                IF budget["PROBES"] >= limits["TRIALS"]-2 OR NOT assistSearchTimeLeft(budget,1)
+                        OR ctx["CANCELLED"] OR budget["POSITIONS"]+24 > limits["POSITIONS"] { RETURN best. }
+                LOCAL offsets IS base["OFFSETS"]:COPY.
+                FOR i IN LIST(0,1,2) { SET offsets[i] TO offsets[i]+weight*(full[i]-offsets[i]). }
+                IF assistSearchMagnitude(offsets) > limits["CHANGE_DV"] { CONTINUE. }
+                LOCAL sample IS _assistSearchProbe(ctx,probe,offsets,limits,budget).
+                SET budget["GUIDED"] TO budget["GUIDED"]+1.
+                _assistSearchKeep(beam,sample).
+                IF sample["ELIGIBLE"] { SET sample["OK"] TO TRUE. RETURN sample. }
+                IF base["TIER"] = 0 OR _assistSearchBetter(sample,base) { BREAK. }
+            }
             IF base["TIER"] <> 0 { BREAK. }
         }
         IF NOT _assistSearchBetter(_assistSearchOrder(beam)[0],base) { BREAK. }
@@ -216,14 +240,18 @@ GLOBAL FUNCTION assistSearchVectors {
     IF zero["ELIGIBLE"] { SET best TO zero. SET best["OK"] TO TRUE. }
     SET budget["GUIDED"] TO 0.
     // Seek a moon on either side of its parent's vacuum flyby.
-    IF NOT best["OK"] AND ctx["PHASE"] = "REFINE_BPLANE" AND ctx["BODIES"]:LENGTH >= 2
+    LOCAL guide IS ctx["PHASE"] = "REFINE_BPLANE" AND ctx["BODIES"]:LENGTH >= 2
             AND ((ctx["SEEK"] = 0 AND ctx["BODIES"][0]:HASBODY
                 AND ctx["BODIES"][0]:BODY = ctx["BODIES"][ctx["BODIES"]:LENGTH-1])
-            OR (ctx["SEEK"] = 1 AND ctx["BODIES"]:LENGTH = 2 AND ctx["BODIES"][1]:HASBODY
-                AND ctx["BODIES"][1]:BODY = ctx["BODIES"][0])) {
+            OR (ctx["BODIES"]:LENGTH = 2 AND ctx["BODIES"][1]:HASBODY
+                AND ctx["BODIES"][1]:BODY = ctx["BODIES"][0])).
+    IF guide AND NOT best["OK"] {
         SET best TO _assistSearchGuide(ctx,probe,limits,budget,beam,best).
     }
+    LOCAL prior IS 0.
+    IF beam:LENGTH > 0 { SET prior TO _assistSearchOrder(beam)[0]. }
     FOR fraction IN LIST(0.25,1) {
+        IF guide AND best["OK"] { BREAK. }
         FOR direction IN directions {
             FOR sign IN LIST(-1,1) {
                 IF budget["PROBES"] >= limits["TRIALS"]-2 OR NOT assistSearchTimeLeft(budget,1) OR ctx["CANCELLED"] { BREAK. }
@@ -238,7 +266,14 @@ GLOBAL FUNCTION assistSearchVectors {
         }
     }
     LOCAL stepDv IS limits["CHANGE_DV"]/4.
-    UNTIL stepDv < 0.02 OR beam:LENGTH = 0 OR budget["PROBES"] >= limits["TRIALS"]-2
+    IF guide AND NOT best["OK"] AND beam:LENGTH > 0 {
+        LOCAL top IS _assistSearchOrder(beam)[0].
+        IF prior = 0 OR _assistSearchBetter(top,prior) {
+            SET best TO _assistSearchGuide(ctx,probe,limits,budget,beam,best).
+        }
+        IF top["TIER"] = 2 { SET stepDv TO MIN(stepDv,0.05). }
+    }
+    UNTIL (guide AND best["OK"]) OR stepDv < 0.02 OR beam:LENGTH = 0 OR budget["PROBES"] >= limits["TRIALS"]-2
             OR NOT assistSearchTimeLeft(budget,1) OR ctx["CANCELLED"] {
         LOCAL improved IS FALSE.
         LOCAL starts IS _assistSearchOrder(beam).
@@ -279,6 +314,7 @@ GLOBAL FUNCTION assistSearchVectors {
     IF beam:LENGTH > 0 {
         LOCAL ranked IS _assistSearchOrder(beam).
         SET best["BEST_TIER"] TO ranked[0]["TIER"].
+        IF ranked[0]:HASKEY("DETAIL") { SET best["DETAIL"] TO ranked[0]["DETAIL"]. }
         SET best["BEST_LOSS"] TO ranked[0]["LOSS"].
         SET best["BEST_OFFSETS"] TO ranked[0]["OFFSETS"]:COPY.
     }

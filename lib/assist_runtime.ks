@@ -29,7 +29,7 @@ GLOBAL FUNCTION assistFlightHold {
     }
     mLogError("STATS assist mission decision=hold reason=" + reason
         + " body=" + SHIP:BODY:NAME + " resident=False").
-    PRINT "ASSIST HELD: " + reason + "; flight intent and remaining node retained.".
+    PRINT "ASSIST HELD: " + reason + ". Plan retained. Node present=" + HASNODE + ".".
     yieldToPrompt().
 }
 

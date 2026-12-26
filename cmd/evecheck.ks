@@ -1,6 +1,7 @@
 // After Moho exit, at the stopped SOLAR_RETURN prompt. No flight authority.
 // RUNPATH("0:/cmd/evecheck.ks").
 @LAZYGLOBAL OFF.
+PARAMETER quote IS LEXICON().
 
 LOCAL FUNCTION _eveContext {
     PARAMETER ctx.
@@ -11,65 +12,39 @@ LOCAL FUNCTION _eveContext {
         AND TIME:SECONDS < ctx["deadline"].
 }
 
-// The incoming B vector points away from the requested deflection.
-// Solve again for the offset aim point. Let KSP decide which SOIs follow.
+// The result contains only scalar dates, costs and native node components.
+// A caller must still revalidate it before any flight decision.
 LOCAL FUNCTION _eveNative {
     PARAMETER ctx, viaBody, home, trial, fuel, report.
-    LOCAL start IS orbitalStateVectors(SHIP,trial["depart"],SUN).
-    LOCAL via IS orbitalStateVectors(viaBody,trial["viaUt"],SUN).
-    LOCAL duration IS trial["viaUt"]-trial["depart"].
-    LOCAL leg IS solarTransferLeg(start,via,duration).
-    IF leg = 0 { RETURN. }
-    LOCAL incoming IS leg["arrival"].
-    IF incoming:MAG < 1 { RETURN. }
-    LOCAL side IS VXCL(incoming,trial["out"]).
-    IF side:MAG < 0.001 { RETURN. }
-    LOCAL rp IS viaBody:RADIUS+trial["pe"].
-    LOCAL b IS rp*SQRT(1+2*viaBody:MU/(rp*incoming:MAG^2)).
-    LOCAL center IS via["p"].
-    LOCAL route IS LIST(LEXICON("BODY",viaBody:NAME,"MIN_PE",viaBody:ATM:HEIGHT+10000),
+    SET ctx["via"] TO viaBody. SET ctx["dest"] TO home. SET ctx["center"] TO SUN.
+    SET ctx["phase"] TO "SOLAR_RETURN".
+    SET ctx["viaFloor"] TO viaBody:ATM:HEIGHT+10000.
+    SET ctx["parentFloor"] TO 0.
+    IF SUN:ATM:EXISTS { SET ctx["parentFloor"] TO SUN:ATM:HEIGHT. }
+    SET ctx["epochTol"] TO 86400.
+    SET ctx["polar"] TO FALSE. SET ctx["aimPe"] TO 100000.
+    SET ctx["scale"] TO MAX(1,viaBody:SOIRADIUS/2500000).
+    SET ctx["maxDv"] TO fuel-SAMPLE_RETURN_RESERVE.
+    SET ctx["route"] TO LIST(LEXICON("BODY",viaBody:NAME,"MIN_PE",ctx["viaFloor"]),
         LEXICON("BODY",home:NAME,"MIN_PE",95000,"MAX_PE",105000,"AP",9500000)).
-    LOCAL bodies IS LIST(viaBody,home).
-    FOR i IN RANGE(0,5) {
-        SET via["p"] TO center-side:NORMALIZED*b.
-        SET leg TO solarTransferLeg(start,via,duration).
-        IF leg = 0 OR NOT _eveContext(ctx) OR trial["depart"] <= TIME:SECONDS+300
-                OR NOT report["COMPLETE"] { RETURN. }
-        LOCAL nd IS nativeVectorNode(trial["depart"],leg["departure"]).
-        IF nd = 0 { PRINT "Node creation interrupted. Inspect the map.". RETURN. }
-        LOCAL stamp IS rendezvousStamp(nd).
-        WAIT 0.1.
-        IF NOT rendezvousOwned(ctx["ship"],nd,stamp) {
-            PRINT "Node ownership changed. Inspect the map.". RETURN.
-        }
-        LOCAL proof IS assistEvaluate(nd,route,bodies,0).
-        LOCAL ratio IS 0.
-        LOCAL actual IS -1.
-        IF nd:ORBIT:HASNEXTPATCH AND nd:ORBIT:NEXTPATCH:BODY = viaBody {
-            LOCAL patch IS nd:ORBIT:NEXTPATCH.
-            SET actual TO patch:PERIAPSIS.
-            LOCAL r IS actual+viaBody:RADIUS.
-            IF r > 0 AND patch:ECCENTRICITY > 1 {
-                LOCAL v2 IS viaBody:MU*(patch:ECCENTRICITY-1)/r.
-                SET ratio TO SQRT(rp*(rp*v2+2*viaBody:MU)/(r*(r*v2+2*viaBody:MU))).
-            }
-        }
-        IF NOT rendezvousRelease(ctx["ship"],nd,stamp) OR NOT _eveContext(ctx) {
-            PRINT "Preview interrupted. Check for a retained or edited node.". RETURN.
-        }
-        LOCAL row IS "STATS evecheck native="+proof["OK"]+" reason="+proof["REASON"]+" evePe="+ROUND(actual,0).
-        IF proof["OK"] {
-            SET row TO row+" homePe="+ROUND(proof["LEGS"][1]["PE"],0)
-                +" totalDv="+ROUND(proof["COST"],1)+" marginDv="+ROUND(fuel-proof["COST"]-SAMPLE_RETURN_RESERVE,1)
-                +" affordable="+(proof["COST"]+SAMPLE_RETURN_RESERVE <= fuel).
-        }
-        diagnosticArchiveLine(report,row).
-        IF proof["OK"] OR NOT (ratio > 0.25 AND ratio < 4) OR ABS(ratio-1) < 0.000001 { RETURN. }
-        SET b TO b*ratio.
+    flybyTrace(ctx,trial["depart"],trial["viaUt"],trial["homeUt"],FALSE,report).
+    LOCAL hit IS ctx["solution"].
+    IF hit = 0 {
+        diagnosticArchiveLine(report,"STATS evecheck native=False reason="+ctx["reason"]). RETURN 0.
     }
+    LOCAL cost IS hit["dv"]+hit["capture"].
+    LOCAL margin IS fuel-cost-SAMPLE_RETURN_RESERVE.
+    diagnosticArchiveLine(report,"STATS evecheck native=True evePe="+ROUND(hit["viaPe"])
+        +" homePe="+ROUND(hit["pe"])+" totalDv="+ROUND(cost,1)
+        +" marginDv="+ROUND(margin,1)+" affordable="+(margin >= 0)).
+    IF NOT (cost > 0 AND margin >= 0) { RETURN 0. }
+    RETURN LEXICON("depart",trial["depart"],"duration",trial["homeUt"]-trial["depart"],
+        "via","Eve","viaUt",hit["legs"][0]["PE_UT"],"arrival",hit["legs"][1]["PE_UT"],
+        "viaPe",hit["viaPe"],"homePe",hit["pe"],"stamp",hit["stamp"],"cost",cost,"capture",hit["capture"]).
 }
 
 LOCAL FUNCTION _cmdEvecheck {
+    SET quote["ready"] TO FALSE.
     IF NOT HOMECONNECTION:ISCONNECTED OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR SHIP:BODY <> SUN
             OR WARP <> 0 OR ABORT OR HASNODE OR NOT BODYEXISTS("Eve") OR NOT BODYEXISTS("Kerbin") {
         PRINT "Use an active, linked solar orbit at 1x with no node and Abort off.". RETURN.
@@ -84,7 +59,9 @@ LOCAL FUNCTION _cmdEvecheck {
     RUNONCEPATH("0:/lib/rendezvous_geometry.ks").
     RUNONCEPATH("0:/lib/arrival_policy.ks").
     RUNONCEPATH("0:/lib/assist_route.ks").
-    RUNPATH("0:/lib/solar_assist.ks").
+    RUNONCEPATH("0:/lib/solar_assist.ks").
+    RUNONCEPATH("0:/lib/flyby_fit.ks").
+    RUNONCEPATH("0:/lib/flyby_trace.ks").
     LOCAL ctx IS LEXICON("ship",SHIP,"node",0,"deadline",TIME:SECONDS+300).
     IF NOT _eveContext(ctx) OR SHIP:ORBIT:ECCENTRICITY >= 1 OR SHIP:PERIAPSIS <= 0 {
         PRINT "Requires a stopped, unapproved SOLAR_RETURN before any separation or burn.". RETURN.
@@ -102,6 +79,7 @@ LOCAL FUNCTION _cmdEvecheck {
     IF NOT report["READY"] { RETURN. }
     LOCAL fuel IS hardware["fuel"].
     diagnosticArchiveLine(report,"STATS evecheck advisory=True returnStageDv="+ROUND(fuel,1)+" reserve="+SAMPLE_RETURN_RESERVE).
+    LOCAL plan IS 0.
     LOCAL direct IS solarDirectPreview(ctx,home,firstUt,lastUt).
     IF direct <> 0 {
         diagnosticArchiveLine(report,"STATS evecheck directEstimateDv="+ROUND(direct["cost"],1)
@@ -111,7 +89,7 @@ LOCAL FUNCTION _cmdEvecheck {
         LOCAL trial IS solarAssistPreview(ctx,viaBody,home,firstUt,lastUt).
         diagnosticArchiveLine(report,"STATS evecheck"+solarAssistRow(trial,fuel,direct)).
         IF trial <> 0 AND trial["fits"] AND trial["cost"]+SAMPLE_RETURN_RESERVE <= fuel {
-            _eveNative(ctx,viaBody,home,trial,fuel,report).
+            SET plan TO _eveNative(ctx,viaBody,home,trial,fuel,report).
         } ELSE {
             diagnosticArchiveLine(report,"STATS evecheck native=skipped reason=no-affordable-match").
         }
@@ -120,7 +98,16 @@ LOCAL FUNCTION _cmdEvecheck {
         SET report["COMPLETE"] TO FALSE.
         diagnosticArchiveLine(report,"STATS evecheck interrupted=True nodePresent="+HASNODE).
     }
-    diagnosticArchiveClose(report,"EVE CHECK").
+    IF diagnosticArchiveClose(report,"EVE CHECK") AND plan <> 0 AND _eveContext(ctx) {
+        SET plan["direct"] TO -1.
+        IF direct <> 0 { SET plan["direct"] TO direct["cost"]. }
+        SET plan["release"] TO hardware["release"]. SET plan["capsule"] TO hardware["capsule"].
+        SET plan["core"] TO CORE:PART:UID.
+        SET plan["launch"] TO stateGetNum("launch_time",0).
+        SET plan["mission"] TO stateGet("mission_id","").
+        SET quote["plan"] TO plan.
+        SET quote["ready"] TO TRUE.
+    }
 }
 
 _cmdEvecheck().

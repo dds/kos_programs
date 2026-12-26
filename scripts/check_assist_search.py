@@ -1,6 +1,7 @@
 """Manual assist-search: synthetic responses, NOT KSP propagation."""
 import ast
 import math
+import numpy as np
 import re
 from functools import lru_cache
 from types import SimpleNamespace as NS
@@ -12,7 +13,7 @@ from check_minmus_kolniya import executable
 from check_deorbit_geometry import Vec
 from arrival_fixture import EventEta
 
-SEARCH='\n'.join((ROOT/f'lib/{name}.ks').read_text() for name in ('assist_search','assist_search_native'))
+SEARCH='\n'.join((ROOT/f'lib/{name}.ks').read_text() for name in ('flyby_fit','assist_search','assist_search_native'))
 SOURCE=old.SOURCE+'\n'+SEARCH
 
 
@@ -89,6 +90,7 @@ def fixture(entry=False,departure=False):
         # Smooth near-miss distance BEFORE the synthetic native moon patch
         # exists; crossing the toy SOI creates the encounter/exit patches.
         return Vec(((10-nd.RADIALOUT)*400000,nd.NORMAL*300000,(epoch-14000)*10))
+    env.update(VCRS=lambda a,b:Vec(np.cross(a,b)),VXCL=lambda a,b:b-a*((a@b)/(a@a)))
     env.update(fixture_wait=wait,POSITIONAT=position,VDOT=lambda a,b:float(a@b),V=lambda *v:Vec(v))
     for name in re.findall(r'(?:LOCAL|GLOBAL) FUNCTION (\w+)',SOURCE):
         env[name]=lambda *args,name=name:call(name,env,*args)
@@ -195,11 +197,11 @@ def check_outbound_ike():
         start=original(node)
         transit=start.NEXTPATCH
         transit.ETA=EventEta(env['TIME'],11000)
-        transit.PERIAPSIS=85000
+        transit.PERIAPSIS=85000+(node.PROGRADE-901)*25000
         if transit.NEXTPATCH.BODY is ike:
             moon=transit.NEXTPATCH
-            moon.PERIAPSIS=24000
-            moon.INCLINATION=90
+            moon.PERIAPSIS=24000+(node.RADIALOUT-9)*12000
+            moon.INCLINATION=90+(node.NORMAL-.2)*10
             moon.ECCENTRICITY=1.01
         return start
     type(nd).ORBIT=property(orbit)
@@ -207,6 +209,11 @@ def check_outbound_ike():
     assert result['RESTORED'] and result['GUIDED']>0 and result['OK'],result
     assert [leg['BODY'] for leg in result['LEGS']]==['Duna','Ike']
     assert (nd.RADIALOUT,nd.NORMAL,nd.PROGRADE)==(0,0,900)
+    assert abs(result['AXES'][2]-901)<.2 and abs(result['AXES'][1]-.2)<.05,result
+    limits['TRIALS']=9
+    partial=env['searchAssistNode'](nd,route,1,direct,limits)
+    assert not partial['OK'] and partial['RESTORED'] and partial['DETAIL']['viaPe']<80000,partial
+    assert partial['TRIALS']<=9 and 'goalInc' in partial['DETAIL']
     print('PASS: outbound Ike search refines a moon encounter after a safe Duna flyby and restores the original node')
 
 

@@ -216,7 +216,7 @@ def replay(fault='',later=False,phase_drift=0):
             if fault=='link':env['HOMECONNECTION'].ISCONNECTED=False
             if fault=='timeout':env['KUNIVERSE'].REALTIME+=125
     env.update(NODE=node,fixture_wait=tick)
-    for name in ('arrival_policy','assist_route','mun_trace'):
+    for name in ('arrival_policy','assist_route','flyby_fit','flyby_trace','mun_trace'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text().replace('ADD nd.', 'fixture_add(nd).'))
     if fault.startswith('rotate'):
         model=env['_mtModel']
@@ -257,10 +257,10 @@ def replay(fault='',later=False,phase_drift=0):
 
 def check_replay(later=False):
     env,rows,made=replay(later=later)
-    assert 'result=polar-encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
+    assert 'result=encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
     metrics=dict(word.split('=',1) for word in rows[-2].split() if '=' in word)
-    assert 289000<float(metrics['munPe'])<290000
-    assert 14500<=float(metrics['minmusPe'])<=15000 and abs(float(metrics['inc'])-90)<.5
+    assert 289000<float(metrics['viaPe'])<290000
+    assert 14500<=float(metrics['goalPe'])<=15000 and abs(float(metrics['inc'])-90)<.5
     assert abs(float(metrics['departureDv'])-(863.91 if later else 863.7))<.1 and 960<float(metrics['totalDv'])<964
     assert 1<len(made)<=37 and all(not n.alive for n in made) and not env['HASNODE']
     print('PASS: 4A1 Lander2 replay reaches a polar Minmus encounter via the Mun and removes all temporary nodes')
@@ -269,12 +269,12 @@ def check_replay(later=False):
 def check_latest():
     for drift in (0,.0148,-.0148):
         env,rows,made=replay('latest',phase_drift=drift)
-        assert 'result=polar-encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
+        assert 'result=encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
         assert len(made)<=12 and not env['HASNODE'] and all(not n.alive for n in made)
         model,first=(dict(word.split('=',1) for word in line.split() if '=' in word) for line in rows[1:3])
         assert 0<int(model['steps'])<=7 and float(model['exitError'])<.02
         if not drift:
-            assert abs(float(first['munPe'])-float(model['munPe']))<.1
+            assert abs(float(first['viaPe'])-float(model['viaPe']))<.1
             assert abs(float(first['exitError'])-float(model['exitError']))<1e-5
         else:
             assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>1000
@@ -284,7 +284,7 @@ def check_latest():
 def check_rotating_frame():
     for drift in (0,.001,-.001):
         env,rows,made=replay('rotate',phase_drift=drift)
-        assert 'result=polar-encounter' in rows[-1] and not env['HASNODE'],rows
+        assert 'result=encounter' in rows[-1] and not env['HASNODE'],rows
         assert len(made)<=12 and all(not nd.alive for nd in made)
         stats=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
         assert float(stats['rawShiftM'])>500,rows
@@ -299,7 +299,7 @@ def check_rotating_frame():
 def check_seed_recovery():
     for fault,field in [('seed-orbit','singles=0'),('seed-long','reduced=1'),('seed-reverse','singles=1')]:
         env,rows,made=replay(fault)
-        assert field in rows[1] and 'result=polar-encounter' in rows[-1],rows
+        assert field in rows[1] and 'result=encounter' in rows[-1],rows
         errors=list(map(float,rows[1].split('errors=')[1].split()))
         errors.append(float(rows[1].split('exitError=')[1].split()[0]))
         assert errors[-1]<.02 and all(a>b for a,b in zip(errors,errors[1:])),rows
@@ -310,16 +310,16 @@ def check_seed_recovery():
 def check_moving_departure():
     for change in (.028,-.028):
         env,rows,made=replay(phase_drift=change)
-        assert 'result=polar-encounter' in rows[-1],rows
+        assert 'result=encounter' in rows[-1],rows
         assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>200
         assert len(made)<=37 and not env['HASNODE'] and all(not n.alive for n in made)
     env,rows,made=replay('overshoot')
-    assert 'result=polar-encounter' in rows[-1] and 'backtracks=0' not in rows[-1],rows
+    assert 'result=encounter' in rows[-1] and 'backtracks=0' not in rows[-1],rows
     errors=[float(line.split('exitError=')[1].split()[0]) for line in rows if 'polish=False' in line]
     assert all(a>b for a,b in zip(errors,errors[1:])) and len(made)<=37 and not env['HASNODE']
     env,rows,made=replay('bad-direction')
     assert any('sampleM=7500 retry=True' in row for row in rows),rows
-    assert 'result=polar-encounter' in rows[-1] and len(made)<=37 and not env['HASNODE'],rows
+    assert 'result=encounter' in rows[-1] and len(made)<=37 and not env['HASNODE'],rows
     env,rows,made=replay('persistent')
     assert 'result=no-improving-step' in rows[-1] and len(made)==19 and not env['HASNODE'],rows
     env,rows,made=replay('sync-abort')
@@ -330,7 +330,7 @@ def check_moving_departure():
 def check_vector_guard():
     env,rows,made=replay('tick',later=True)
     metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
-    assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
+    assert metrics['result']=='encounter' and not env['HASNODE'],rows
     assert int(metrics['maxAttempts'])==1
     assert abs(float(metrics['maxTickDrift'])-.01052273)<1e-6
     assert float(metrics['maxFinalWriteError'])<1e-6 and float(metrics['maxSettledError'])>.01
@@ -341,24 +341,24 @@ def check_vector_guard():
     env,rows,made=replay('tick-large',later=True)
     assert 'node-readback-drift' in rows[-1] and not env['HASNODE'] and made[0].writes==2
     env,rows,made=replay('tick-impact',later=True)
-    assert 'unsafe-or-missing-mun-exit' in rows[-1] and 'probes=1' in rows[-1] and not env['HASNODE']
+    assert 'unsafe-or-missing-flyby-exit' in rows[-1] and 'probes=1' in rows[-1] and not env['HASNODE']
     # Same adapter, same drift, no trace context: flight must still reject.
     assert env['nativeVectorNode'](env['departUt'],V((0,0,856.89)))==0
     assert not env['HASNODE'] and not made[-1].alive
     env,rows,made=replay('tick-bad-write',later=True)
-    assert 'maxAttempts=2' in rows[-1] and 'result=polar-encounter' in rows[-1]
+    assert 'maxAttempts=2' in rows[-1] and 'result=encounter' in rows[-1]
     assert 'nodeFree=True' in rows[-1] and not env['HASNODE']
     print('PASS: UT 7777481 drift clears the preview in one attempt, large drift and edits stop, genuine write errors require correction')
     for fault,attempts in (('radial',1),('shrinking',3)):
         env,rows,made=replay(fault,later=True)
         metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
-        assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
+        assert metrics['result']=='encounter' and not env['HASNODE'],rows
         assert int(metrics['maxAttempts'])==attempts and float(metrics['maxFinalWriteError'])<.001
         assert all(nd.writes==attempts+1 and not nd.alive for nd in made)
         if fault=='shrinking':assert abs(float(metrics['maxInitialWriteError'])-.0732627)<1e-6
     env,rows,made=replay('skew',later=True)
     metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
-    assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
+    assert metrics['result']=='encounter' and not env['HASNODE'],rows
     assert float(metrics['maxInitialWriteError'])>.009 and float(metrics['maxFinalWriteError'])<.001
     assert all(nd.writes==3 and not nd.alive for nd in made)
     for fault,writes in (('large',2),('drift',3),('retry-edit',3)):
@@ -379,7 +379,7 @@ def check_stops():
         if fault=='pending':assert 'node=False pending=true started=false' in rows[0] and '917.36' in rows[0]
     for fault in ('late','truncated','impact','frame','edited','link','timeout'):
         env,rows,made=replay(fault)
-        assert not any('polar-encounter' in row for row in rows),fault
+        assert not any('encounter' in row for row in rows),fault
         if fault=='late':assert not made and not rows
         elif fault=='edited':assert made[0].alive and 'nodeFree=False' in rows[-1]
         else:assert len(made)==1 and not made[0].alive and not env['HASNODE'],fault

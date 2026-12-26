@@ -77,6 +77,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/assistsearch.ks").` | Manually search for a missing assist encounter around the existing node using the selected Espoir profile; restores the node and archives the candidate/diagnostics, never burns |
 | `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) manually. Eligible polar flights show the [XING menu](#minmus-departure-menu) automatically |
 | `RUNPATH("0:/cmd/evecheck.ks").` | Compare direct and Eve-assisted Kerbin returns after Moho exit at an unapproved SOLAR_RETURN hold. Uses temporary nodes only |
+| `RUNPATH("0:/cmd/evereturn.ks").` | Request a fresh Eve return at the same hold. Press **E** to approve a qualifying route and science rack release, then `REBOOT.` to schedule it |
 | `RUNPATH("0:/cmd/bplanecheck.ks").` | Read-only archived arrival snapshot: native patch elements/state vectors, B-plane consistency and last executor report; run at1x with idle controls |
 | `RUNPATH("0:/cmd/flybyscience.ks",1).` | Enable optional science on configured flybys at the next reboot; `0` disables it. Adds no maneuver allowance |
 | `RUNPATH("0:/cmd/airtest.ks").` | Airplane assist shakeout card (see [Aircraft](#aircraft)) |
@@ -1718,20 +1719,33 @@ refreshes the profile and libraries. Keep an active burn running to completion.
 - To check Eve on the actual outgoing orbit, decline approval and run
   `RUNPATH("0:/cmd/evecheck.ks").` at the stopped prompt. Keep the probe
   active, linked and idle at 1× with no node. Allow up to five minutes.
-  For an affordable match the command tries up to five temporary departures
+  For an affordable match the command tries up to 37 temporary departures
   and checks for Sun → Eve → Sun → Kerbin with a 95–105 km Kerbin Pe.
   Inspect `native`, `affordable` and the capture margin in
   `0:/logs/archive/_diagnostics/evecheck_*.log`. A missing patch or failed
   search is inconclusive. The command never approves a route, separates
   hardware or burns. Reboot to resume normal direct planning.
-- Press **R** within 120 seconds at the approval prompt to authorize the
-  return including both releases. Any other key or timeout holds. Reboot
+- To request an Eve return, run `RUNPATH("0:/cmd/evereturn.ks").` under
+  the same conditions. It repeats the search. The predicted flyby must
+  clear Eve's atmosphere by at least 10 km. The departure and capture
+  must leave the 60 m/s reserve and save at least 25 m/s when the direct
+  estimate is available. If direct is unpriced, savings are unknown.
+  These are estimates, and the search can miss a cheaper route.
+- Press **E** within 120 seconds to approve that itinerary and science rack
+  release. Run `REBOOT.` to schedule it. Any other key or timeout holds.
+  The flight checks the approved node against KSP before separation,
+  after separation and at ignition. It sets SOI alarms for Eve entry and
+  exit, checks the actual outgoing Kerbin encounter and capture budget,
+  then resumes BPLANE. A lost encounter or unsafe flyby holds for review.
+  Never repeat the departure after a burn attempt.
+- For a direct return, press **R** within 120 seconds to authorize
+  both releases. Any other key or timeout holds. Reboot
   to search again after declining. The approved departure survives a
   reboot. The KAC wake is 20 minutes before departure. Auto-warp stays off.
 - At wake the probe rechecks stored records and the native trajectory,
   drops the science rack with the transfer engine, activates the return
-  engines and replans from the measured post-separation orbit. The rack
-  stays on a solar trajectory. There is no targeted Moho disposal burn.
+  engines and verifies the return from the measured post-separation orbit.
+  The rack stays on a solar trajectory. There is no targeted Moho disposal burn.
 - B-plane corrections target 100 km above Kerbin. After capture into a
   9,500 km apoapsis orbit, the probe lowers Pe to 52 km, releases propulsion
   and the radios about five minutes before entry, and flies shield-first
@@ -2703,7 +2717,7 @@ Keep the vessel active at 1× with a link. This opt-in test adjusts the
 Mun aim point and measures the resulting exit velocity. It first estimates
 where the transfer crosses the Mun's sphere of influence on the way in
 and out, using one snapshot of the parking orbit and both moons. Compare the
-`STATS muntrace model` estimate with the first actual `step=0` measurement.
+`STATS flybytrace model` estimate with the first actual `step=0` measurement.
 The model samples both directions on each axis. It tries shorter steps
 (`reduced`) and can keep the best individual axis sample (`singles`) when
 the combined correction fails. The trace tries up to 37 temporary nodes
@@ -2719,7 +2733,7 @@ to align measurements across physics ticks. Compare `rawShiftM` with
 `maxDepartureShiftM` to see how much of the departure position change
 remains after accounting for rotation of the coordinate frame.
 `backtracks` counts rejected steps. A successful
-`polar-encounter` requires KSP to show the Mun flyby above 25 km, a return
+`result=encounter` requires KSP to show the Mun flyby above 25 km, a return
 to Kerbin's sphere of influence and a Minmus Pe of 14.5–15 km within
 0.5° of polar. It estimates an impulsive capture to 15 km Ap. Check
 `nodeFree=True` and the `muntrace_*.log` archive. If the command stops
@@ -2853,18 +2867,25 @@ The SOI alarm stays separate. Corrections still need to meet the burn
 floor and budget. Checks within one Kerbin day of the next deadline are
 skipped. The dedicated Moho flyby return review keeps its own schedule.
 
-For an Ike flyby before Duna capture, the midpoint preview measures how
-small changes to the maneuver move the closest approach relative to Ike.
-It uses up to 15 of the existing probes to aim for an encounter and refine
-the resulting Duna periapsis and inclination. Compare `initialMissSoi`,
-`initialClosestUt` and `guidedTrials` with the final patch trace and cost.
+The preview can try either an Ike flyby followed by Duna capture or a
+Duna flyby into direct Ike capture, depending on the mission. It measures
+how changing the three maneuver components moves the closest approach
+and the predicted periapses and inclination. It tries smaller steps when
+a correction makes the result worse. A near miss alone cannot authorize
+a burn. Compare `initialMissSoi`, `guidedTrials` and `STATS assist-search closest`
+with the final route and cost. An approved correction gets another check
+of the route, fuel, node and price at ignition.
 
-The same search limits apply: 50 m/s radius, 64 node probes, 1,536 position
-samples, 20 game seconds and 30 wall seconds. Reports go directly to
+Each search has a 50 m/s radius, 64 node probes, 1,536 position samples,
+20 game seconds and 30 wall seconds. Reports go directly to
 `0:/logs/archive/_diagnostics/assistmcc_<craft>_<UT>.log`. The attempt is saved
-before probing and runs once per mission/launch/target unless explicitly
-replanned. Missing archive link, insufficient time, unsupported goals and
-later arrival-retry checkpoints skip the preview and retain normal flight.
+before probing. The midpoint (`slot=0`) and existing cruise wakes near 75%
+and 90% (`slot=1` and `slot=2`) each allow one search. Rebooting does not
+retry a completed slot. A missed opportunity can be reconsidered at the
+next eligible wake, at least one Kerbin day later. Declining an offer
+skips later previews on this leg. An armed Duna atmospheric trial, final
+approach retries, missing link or insufficient time skip the search.
+No new wake alarms are needed.
 Conditional dependencies cache the helpers only for enabled interplanetary
 refinement; ordinary Mun/Minmus missions do not cache the preview helpers.
 

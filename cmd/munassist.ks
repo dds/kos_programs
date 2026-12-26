@@ -79,6 +79,8 @@ LOCAL FUNCTION _cmdMunassist {
         RUNONCEPATH("0:/lib/rendezvous_geometry.ks").
         RUNONCEPATH("0:/lib/arrival_policy.ks").
         RUNONCEPATH("0:/lib/assist_route.ks").
+        RUNONCEPATH("0:/lib/flyby_fit.ks").
+        RUNONCEPATH("0:/lib/flyby_trace.ks").
         RUNONCEPATH("0:/lib/mun_trace.ks").
         munTrace(ctx,departUt,munUt,arrivalUt).
         RETURN.
