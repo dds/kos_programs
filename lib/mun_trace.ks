@@ -64,6 +64,12 @@ LOCAL FUNCTION _mtMeasure {
             RETURN "polar-encounter".
         }
     }
+    RETURN _mtOnward(ctx,start,dt,row).
+}
+
+LOCAL FUNCTION _mtOnward {
+    PARAMETER ctx, start, dt, row.
+    LOCAL dest IS ctx["dest"].
     // Minimize the difference between the free exit velocity and the
     // Lambert velocity needed to reach a polar offset near Minmus.
     LOCAL finish IS orbitalStateVectors(dest,ctx["arrival"],ctx["center"]).
@@ -81,15 +87,92 @@ LOCAL FUNCTION _mtMeasure {
     RETURN "refine".
 }
 
+// The Lambert endpoint is inside the Mun SOI. Rewind the unperturbed
+// Kerbin ellipse by dt using the eccentric anomaly difference (radians).
+LOCAL FUNCTION _mtRewind {
+    PARAMETER mu, r, vel, dt.
+    LOCAL invA IS 2/r:MAG-vel:MAG^2/mu.
+    IF invA <= 0 { RETURN 0. }
+    LOCAL a IS 1/invA.
+    LOCAL n IS SQRT(mu/a^3).
+    LOCAL k IS VDOT(r,vel)/SQRT(mu*a).
+    LOCAL d IS n*dt*a/r:MAG.
+    FOR j IN RANGE(0,7) {
+        LOCAL sn IS SIN(d*CONSTANT:RADTODEG).
+        LOCAL cs IS COS(d*CONSTANT:RADTODEG).
+        LOCAL err IS d-(1-r:MAG/a)*sn+k*(1-cs)-n*dt.
+        LOCAL slope IS 1-(1-r:MAG/a)*cs+k*sn.
+        IF slope < 0.001 { RETURN 0. }
+        IF ABS(err) < 1e-11 {
+            LOCAL pos IS (1-a*(1-cs)/r:MAG)*r+(dt+(sn-d)/n)*vel.
+            IF pos:MAG < 1 { RETURN 0. }
+            RETURN LIST(pos,(1-a*(1-cs)/pos:MAG)*vel-SQRT(mu*a)*sn/(r:MAG*pos:MAG)*r).
+        }
+        SET d TO d-err/slope.
+    }
+    RETURN 0.
+}
+
+// Locate the inbound crossing, then reflect the state about the apsides
+// to get the outbound crossing. This estimate cannot validate an encounter.
+LOCAL FUNCTION _mtModel {
+    PARAMETER ctx, offset, aim.
+    LOCAL moon IS ctx["via"].
+    LOCAL center IS ctx["center"].
+    LOCAL leg IS solarTransferLeg(ctx["start"],aim,ctx["dt"],center:MU).
+    IF leg = 0 OR offset:MAG >= moon:SOIRADIUS OR leg["arrival"]:MAG < 1 { RETURN 0. }
+    LOCAL vel IS aim["v"]+leg["arrival"].
+    LOCAL dt IS -moon:SOIRADIUS/leg["arrival"]:MAG.
+    FOR j IN RANGE(0,6) {
+        IF dt >= 0 OR dt <= -ctx["dt"] { RETURN 0. }
+        LOCAL atUt IS ctx["depart"]+ctx["dt"]+dt.
+        LOCAL state IS _mtRewind(center:MU,aim["p"],vel,dt).
+        IF state = 0 { RETURN 0. }
+        LOCAL via IS orbitalStateVectors(moon,atUt,center).
+        LOCAL r IS state[0]-via["p"].
+        LOCAL rel IS state[1]-via["v"].
+        LOCAL rate IS VDOT(r:NORMALIZED,rel).
+        IF rate >= -1 { RETURN 0. }
+        LOCAL gap IS r:MAG-moon:SOIRADIUS.
+        IF ABS(gap) < 0.1 {
+            LOCAL energy2 IS rel:MAG^2-2*moon:MU/r:MAG.
+            IF energy2 <= 0 { RETURN 0. }
+            LOCAL a IS moon:MU/energy2.
+            LOCAL ev IS VCRS(rel,VCRS(r,rel))/moon:MU-r:NORMALIZED.
+            LOCAL pe IS a*(ev:MAG-1)-moon:RADIUS.
+            IF pe < 25000 { RETURN 0. }
+            LOCAL ch IS (r:MAG/a+1)/ev:MAG.
+            IF ch <= 1 { RETURN 0. }
+            LOCAL sh IS SQRT(ch^2-1).
+            LOCAL exitUt IS atUt+2*(ev:MAG*sh-LN(ch+sh))*SQRT(a^3/moon:MU).
+            IF exitUt >= ctx["arrival"]-3600 { RETURN 0. }
+            LOCAL post IS orbitalStateVectors(moon,exitUt,center).
+            LOCAL axis IS ev:NORMALIZED.
+            SET post["p"] TO post["p"]+2*VDOT(r,axis)*axis-r.
+            SET post["v"] TO post["v"]+rel-2*VDOT(rel,axis)*axis.
+            LOCAL row IS LEXICON("munPe",pe).
+            SET row["status"] TO _mtOnward(ctx,post,ctx["arrival"]-exitUt,row).
+            IF row["status"] = "refine" { RETURN row. }
+            RETURN 0.
+        }
+        SET dt TO dt-gap/rate.
+    }
+    RETURN 0.
+}
+
 LOCAL FUNCTION _mtProbe {
     PARAMETER ctx, offset.
+    LOCAL aim IS LEXICON("p",ctx["meet"]["p"]+offset,"v",ctx["meet"]["v"]).
+    IF ctx["model"] {
+        IF NOT _mtActive(ctx) { RETURN 0. }
+        RETURN _mtModel(ctx,offset,aim).
+    }
     IF ctx["count"] >= 37 { SET ctx["reason"] TO "probe-limit". RETURN 0. }
     // Start all samples with a fresh instruction budget so that the
     // position read and the node write are a repeatable number of ticks apart.
     WAIT 0.
     IF NOT _mtActive(ctx) { RETURN 0. }
     LOCAL readUt IS TIME:SECONDS.
-    LOCAL aim IS LEXICON("p",ctx["meet"]["p"]+offset,"v",ctx["meet"]["v"]).
     // Keep the dates and moon aim fixed, but match the parking orbit KSP
     // will use for THIS node. Even a small phase change corrupts derivatives.
     LOCAL live IS orbitalStateVectors(SHIP,ctx["depart"],ctx["center"]).
@@ -142,6 +225,16 @@ LOCAL FUNCTION _mtStep {
     LOCAL rhs IS -row["err"].
     IF polish {
         SET rhs TO V(14750-row["pe"],90-row["inc"],0).
+        // Repeat the unperturbed aim after both samples. Remove the
+        // per-probe drift from the columns and predict the fourth probe.
+        LOCAL ref IS _mtProbe(ctx,offset).
+        IF ref = 0 { RETURN V(0,0,0). }
+        IF ref["status"] = "polar-encounter" { SET ctx["hit"] TO ref. RETURN V(0,0,0). }
+        IF ref["inc"] < 0 { SET ctx["reason"] TO "lost-minmus". RETURN V(0,0,0). }
+        LOCAL drift IS V(ref["pe"]-row["pe"],ref["inc"]-row["inc"],0)/3.
+        SET cols[0] TO cols[0]-drift.
+        SET cols[1] TO cols[1]-2*drift.
+        SET rhs TO rhs-4*drift.
         cols:ADD(V(0,0,1)).
     }
     LOCAL a IS cols[0]. LOCAL b IS cols[1]. LOCAL c IS cols[2].
@@ -157,6 +250,26 @@ LOCAL FUNCTION _mtError {
     IF NOT polish { RETURN row["err"]:MAG. }
     IF row["inc"] < 0 { RETURN 1e30. }
     RETURN MAX(ABS(row["pe"]-14750)/250,ABS(row["inc"]-90)/0.5).
+}
+
+// Solve the coarse aim against one fixed parking state. In flight the
+// predicted departure position can move hundreds of metres between nodes.
+LOCAL FUNCTION _mtSeed {
+    PARAMETER ctx, offset, axes, report.
+    LOCAL row IS _mtProbe(ctx,offset).
+    IF row = 0 { RETURN offset. }
+    LOCAL steps IS 0.
+    UNTIL steps >= 7 OR row["err"]:MAG < 0.02 {
+        LOCAL change IS _mtStep(ctx,offset,row,axes,FALSE,MIN(2500,MAX(50,50*row["err"]:MAG))).
+        IF change:MAG = 0 { BREAK. }
+        LOCAL trial IS _mtProbe(ctx,offset+change).
+        IF trial = 0 OR trial["err"]:MAG >= row["err"]:MAG { BREAK. }
+        SET offset TO offset+change.
+        SET row TO trial.
+        SET steps TO steps+1.
+    }
+    diagnosticArchiveLine(report,"STATS muntrace model steps="+steps+" munPe="+row["munPe"]+" exitError="+row["err"]:MAG).
+    RETURN offset.
 }
 
 LOCAL FUNCTION _mtSolve {
@@ -175,6 +288,10 @@ LOCAL FUNCTION _mtSolve {
     LOCAL axes IS LIST(side,VCRS(incoming,side):NORMALIZED,incoming:NORMALIZED).
     LOCAL rp IS ctx["via"]:RADIUS+trial["pe"].
     LOCAL offset IS side*rp*SQRT(1+2*ctx["via"]:MU/(rp*incoming:MAG^2)).
+    SET ctx["model"] TO TRUE.
+    SET offset TO _mtSeed(ctx,offset,axes,report).
+    SET ctx["model"] TO FALSE.
+    SET ctx["reason"] TO "context-or-deadline".
     LOCAL polish IS FALSE.
     LOCAL retry IS FALSE.
     LOCAL row IS _mtProbe(ctx,offset).

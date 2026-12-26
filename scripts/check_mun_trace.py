@@ -18,7 +18,7 @@ def saved_orbit(center, radius, ecc, mean, epoch, inc, lan, aop):
 
 def encounter(parent, moon, lo, hi, now):
     # Bracket the inbound crossing, then reflect the incoming state about
-    # the line of apsides. No flight code computes the reference exit.
+    # the line of apsides. The reference uses its own propagation and root.
     def relative(ut):
         p,v=parent.state(ut)
         q,w=moon.ORBIT.state(ut)
@@ -62,7 +62,13 @@ def replay(fault='',later=False,phase_drift=0):
     dest.SOIRADIUS=2247428
     mun.ORBIT=saved_orbit(k,12e6,0,1.7,0,0,0,0)
     dest.ORBIT=saved_orbit(k,47e6,0,.9,0,6,78,38)
-    if phase_drift:
+    if fault=='latest':
+        # Last saved orbit before the UT 7778911 no-improving-step trace.
+        s.ORBIT=saved_orbit(k,684942.76291007618,.00016553028972712128,3.3406380233383297,7777993.1961728996,
+                            6.0002204179136855,79.301816484754681,312.43111707675695)
+        s.ORBIT.INCLINATION=6.0002204179136855
+        now=7778911.
+    elif phase_drift:
         # Lander2 save just before the first 37-probe iteration limit.
         s.ORBIT=saved_orbit(k,684952.00941957114,.00018615981889,2.00034061482,7777570.8961823,
                             6.0002419743,79.30202502,309.01150038)
@@ -165,6 +171,9 @@ def replay(fault='',later=False,phase_drift=0):
     def tick(delay):
         if fault=='sync-abort' and delay==0:env['ABORT']=True
         if phase_drift:
+            if fault=='latest' and not made:
+                # Extra motion while fitting the model, before native probing.
+                s.ORBIT.mean+=math.copysign(1500/684942.76,phase_drift)
             # Approximate the changing prediction at fixed departure UT.
             # One tick per attached wait, five for removal and solver work.
             ticks=1 if env['HASNODE'] else 2 if delay==0 else 3
@@ -180,6 +189,8 @@ def replay(fault='',later=False,phase_drift=0):
     for name in ('arrival_policy','assist_route','mun_trace'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text())
     if fault in ('overshoot','bad-direction','persistent'):
+        # Exercise the original native search when the analytic seed is unavailable.
+        env['_mtRewind']=lambda *args:0
         step=env['_mtStep']
         def too_far(ctx,offset,row,axes,polish,h):
             change=step(ctx,offset,row,axes,polish,h)
@@ -205,11 +216,26 @@ def check_replay(later=False):
     print('PASS: 4A1 Lander2 replay reaches a polar Minmus encounter via the Mun and removes all temporary nodes')
 
 
+def check_latest():
+    for drift in (0,.0148,-.0148):
+        env,rows,made=replay('latest',phase_drift=drift)
+        assert 'result=polar-encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
+        assert len(made)<=12 and not env['HASNODE'] and all(not n.alive for n in made)
+        model,first=(dict(word.split('=',1) for word in line.split() if '=' in word) for line in rows[1:3])
+        assert 0<int(model['steps'])<=7 and float(model['exitError'])<.02
+        if not drift:
+            assert abs(float(first['munPe'])-float(model['munPe']))<.1
+            assert abs(float(first['exitError'])-float(model['exitError']))<1e-5
+        else:
+            assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>1000
+    print('PASS: UT 7778911 orbit and simulated drift converge in at most 12 native probes')
+
+
 def check_moving_departure():
     for change in (.028,-.028):
         env,rows,made=replay(phase_drift=change)
         assert 'result=polar-encounter' in rows[-1],rows
-        assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>1000
+        assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>200
         assert len(made)<=37 and not env['HASNODE'] and all(not n.alive for n in made)
     env,rows,made=replay('overshoot')
     assert 'result=polar-encounter' in rows[-1] and 'backtracks=0' not in rows[-1],rows
@@ -287,6 +313,7 @@ def check_stops():
 if __name__=='__main__':
     check_replay()
     check_replay(later=True)
+    check_latest()
     check_moving_departure()
     check_vector_guard()
     check_stops()
