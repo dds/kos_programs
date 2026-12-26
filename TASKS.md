@@ -28,6 +28,10 @@ original investigations, completed changes and superseded plans. Use the
   for 4A1, 4A2 and Espoir polar missions. Saved-orbit replay covers
   approval, edited nodes, reboot, SOI alarms and BPLANE handoff with
   simulated controls and clock.
+- [x] **Lander2 XING handoff** — Boots 011 and 012 held after option 2.
+  At UT 7782629 the replacement node readback differed by 0.01157 m/s.
+  Keep the approved solver's winning node and check its settled vector
+  in the same frame. Replay covers real errors and ownership loss.
 - [ ] **First assisted flight** — Quicksave an uncrewed LKO test, choose
   2, compare the fresh direct estimate with actual departure, corrections
   and capture. Record the two `exitGapDv` measurements, Mun Pe and the

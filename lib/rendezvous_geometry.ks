@@ -162,8 +162,8 @@ GLOBAL FUNCTION nativeVectorNode {
     LOCAL proAxis IS nd:DELTAV.
     LOCAL limit IS MAX(0.001,dvVec:MAG*0.00001).
     LOCAL request IS dvVec.
-    // Only the Mun preview can refine the same temporary node. Flight callers
-    // retain their single projection and all callers verify the original vector.
+    // Only the Mun solver can refine its candidate in place. Other callers
+    // retain their single projection. All verify the original vector.
     LOCAL previousError IS 1e30.
     FOR attempt IN RANGE(0,3) {
         SET nd:RADIALOUT TO VDOT(request,radialAxis).
@@ -186,8 +186,8 @@ GLOBAL FUNCTION nativeVectorNode {
             IF settledError <= limit { RETURN nd. }
             BREAK.
         }
-        // A trace tests an impulse, never an executable node. Verify its
-        // projection at write time. A changing live orbit can move the
+        // Check the impulse at write time. Approved XING separately checks
+        // the settled vector in the same frame. Frame rotation can move the
         // readback by ~10.5 mm/s per physics tick on a distant LKO node.
         // Never feed that motion back into the requested impulse.
         LOCAL residual IS dvVec-written.

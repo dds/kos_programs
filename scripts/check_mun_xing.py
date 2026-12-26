@@ -73,7 +73,62 @@ def check_flight():
     assert env['stateGet']('xing_arrival_target')=='Minmus'
     assert 14500<=env['SHIP'].ORBIT.NEXTPATCH.PERIAPSIS<=15000
     assert sum('result=polar-encounter' in line for line in rows)==2
-    print('PASS: fresh XING compares routes, verifies again after approval, rebuilds the node in a rotating frame and hands both SOI crossings to BPLANE')
+    assert sum('retained=True frameError=' in line for line in rows)==1
+    assert nodes[-1].writes==2  # The accepted native probe itself, no replacement.
+    print('PASS: fresh XING compares routes, verifies again after approval, keeps the verified node in a rotating frame and hands both SOI crossings to BPLANE')
+
+
+def check_handoff():
+    # Boot 012, UT 7782629. The preview moved by 10.67 mm/s between
+    # frames. A replacement node was rejected at 11.57 mm/s vs 8.64.
+    env,rows,nodes,events=setup('2')
+    close=env['diagnosticArchiveClose']
+    retained=[]
+    def trace_end(*args):
+        if env['HASNODE']:
+            retained.append(env['NEXTNODE'])
+        return close(*args)
+    env['diagnosticArchiveClose']=trace_end
+    env['executeManeuver']=lambda *_:False
+    env['phaseXing']()
+    assert retained==[nodes[-1]] and env['NEXTNODE'] is retained[0]
+    assert all(not n.alive for n in nodes[:-1]) and env['stateGet']('burn_departure_mun')
+    metrics=dict(word.split('=',1) for line in rows if 'nodeFree=False' in line
+                 for word in line.split() if '=' in word)
+    assert float(metrics['maxTickDrift'])>.009
+    assert float(next(row.split('frameError=')[1] for row in rows if 'frameError=' in row))<.001
+    print('PASS: large raw readback motion clears only after aligning frames on the identical approved node')
+
+    # Simulate real residual drift independent of coordinate rotation.
+    # Reuse the exact surveyed dates to keep the regression fast.
+    for fault in ('drift','edit','link','patch'):
+        env,rows,nodes,events=setup('2')
+        ctx=env['munSurveyContext']()
+        ctx['direct']=env['LEXICON']('cost',1080,'arrival',env['arrivalUt'])
+        ctx['fit']=env['LEXICON']('depart',env['departUt'],'viaUt',env['munUt'],'arrival',env['arrivalUt'])
+        env['munSurveyContext']=lambda:ctx
+        env['munSurvey']=lambda _:True
+        native=env['nativeVectorNode']
+        def probe(*args):
+            nd=native(*args)
+            if nd and ctx['approved'] and fault=='drift':
+                # Perturb only the settled vector at the flight readback.
+                nd.late_error=.011567
+            return nd
+        env['nativeVectorNode']=probe
+        def disrupt(*args):
+            if ctx.get('approved') and env['HASNODE']:
+                if fault=='edit':env['NEXTNODE'].NORMAL+=.001
+                if fault=='link':env['HOMECONNECTION'].ISCONNECTED=False
+                if fault=='patch':ctx['route'][1]['MAX_PE']=100
+        env['diagnosticArchiveClose']=disrupt
+        env['phaseXing']()
+        assert not events and not env['stateGet']('burn_departure_mun') and 'direct' not in rows
+        assert env['HASNODE']==(fault=='edit'),(fault,rows[-4:])
+        expected={'drift':'flight-vector-error','edit':'changed-flight-node','link':'changed-context',
+                  'patch':'unsafe-or-truncated-periapsis'}[fault]
+        assert expected in rows[-1],(fault,rows[-4:])
+    print('PASS: actual vector drift, edited nodes, link loss and invalidated patches veto the assisted handoff')
 
 
 def check_choices():
@@ -173,6 +228,7 @@ def check_loading():
 
 if __name__=='__main__':
     check_flight()
+    check_handoff()
     check_choices()
     check_resume()
     check_loading()

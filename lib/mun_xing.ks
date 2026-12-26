@@ -210,12 +210,34 @@ GLOBAL FUNCTION munXing {
     LOCAL approvedDv IS ctx["solution"]["dv"].
     LOCAL approvedCost IS approvedDv+ctx["solution"]["capture"].
     // Refresh the approved dates. A human can spend minutes at the menu.
-    munTrace(ctx,plan["depart"],plan["viaUt"],plan["arrival"]).
-    IF ctx["solution"] = 0 OR NOT _mxBound(plan) OR NOT sampleIdle() { RETURN _mxHold("refresh-"+ctx["reason"]). }
-    LOCAL nd IS munFlightNode(ctx).
-    IF nd = 0 { RETURN _mxHold("flight-node-revalidation"). }
-    LOCAL actual IS ctx["flight"].
-    SET plan["stamp"] TO rendezvousStamp(nd).
+    munTrace(ctx,plan["depart"],plan["viaUt"],plan["arrival"],TRUE).
+    IF ctx["solution"] = 0 { RETURN _mxHold("refresh-"+ctx["reason"]). }
+    // Never recreate the winning node. KSP's distant encounter can shift
+    // between removing a probe and adding even identical components.
+    LOCAL nd IS ctx["solution"]["node"].
+    SET plan["stamp"] TO ctx["solution"]["stamp"].
+    IF NOT rendezvousOwned(ctx["ship"],nd,plan["stamp"]) { RETURN _mxHold("changed-flight-node"). }
+    LOCAL actual IS assistEvaluate(nd,ctx["route"],LIST(ctx["via"],ctx["dest"]),0).
+    IF NOT actual["OK"] {
+        SET reason TO actual["REASON"].
+    } ELSE IF NOT (ABS(actual["LEGS"][0]["PE_UT"]-plan["viaUt"]) < 12000
+            AND ABS(actual["LEGS"][1]["PE_UT"]-plan["arrival"]) < 12000
+            AND nd:ORBIT:NEXTPATCH:BODY = ctx["via"]
+            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:BODY = ctx["center"]
+            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:NEXTPATCH:BODY = ctx["dest"]
+            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:NEXTPATCH:ECCENTRICITY > 1) {
+        SET reason TO "changed-itinerary".
+    } ELSE IF NOT (_mxBound(plan) AND _mxParking() AND sampleControlsIdle()
+            AND HOMECONNECTION:ISCONNECTED AND TIME:SECONDS < ctx["deadline"]
+            AND KUNIVERSE:REALTIME < ctx["wallEnd"]
+            AND stateGet("burn_pending","false") <> "true" AND stateGet("burn_started","false") <> "true") {
+        SET reason TO "changed-context".
+    }
+    IF reason <> "ok" {
+        rendezvousRelease(ctx["ship"],nd,plan["stamp"]).
+        RETURN _mxHold("flight-"+reason).
+    }
+    IF NOT rendezvousOwned(ctx["ship"],nd,plan["stamp"]) { RETURN _mxHold("changed-flight-node"). }
     SET plan["stage"] TO STAGE:NUMBER.
     SET plan["dv"] TO nd:DELTAV:MAG.
     SET plan["capture"] TO actual["CAPTURE_DV"].

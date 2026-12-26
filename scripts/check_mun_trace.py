@@ -127,6 +127,9 @@ def replay(fault='',later=False,phase_drift=0):
         @property
         def DELTAV(self):
             dv=super().DELTAV
+            if getattr(self,'late_error',0):
+                error,self.late_error=self.late_error,0
+                return dv+V((error,0,0))
             if fault.startswith('tick') and dv.MAG>1:
                 # UT 7777481. Model the relative readback independently
                 # of the patch, with a perpendicular offset at the logged norm.

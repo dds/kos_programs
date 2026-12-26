@@ -1,10 +1,12 @@
-// Temporary-node XING survey. Check an ideal flyby against KSP's finite
-// patches. Only measurements survive removal of each temporary node.
+// Check an ideal flyby against KSP's finite patches. Only an approved
+// XING refresh may retain its exact winning maneuver for flight validation.
 @LAZYGLOBAL OFF.
 
 LOCAL FUNCTION _mtActive {
-    PARAMETER ctx.
-    RETURN SHIP = ctx["ship"] AND SHIP:BODY = ctx["center"] AND sampleIdle()
+    PARAMETER ctx, occupied IS FALSE.
+    RETURN SHIP = ctx["ship"] AND SHIP:BODY = ctx["center"] AND sampleControlsIdle()
+        AND (occupied OR NOT HASNODE) AND stateGet("burn_pending","false") <> "true"
+        AND stateGet("burn_started","false") <> "true"
         AND HOMECONNECTION:ISCONNECTED AND stateGet("phase","") = "XING"
         AND stateGet("mission_id","") = ctx["mission"] AND stateGet("target","") = "MINMUS"
         AND stateGetNum("burn_departure_time",-1) < 0 AND NOT SHIP:ORBIT:HASNEXTPATCH
@@ -198,6 +200,16 @@ LOCAL FUNCTION _mtProbe {
     }
     LOCAL nd IS nativeVectorNode(ctx["depart"],leg["departure"],ctx).
     IF nd = 0 { RETURN 0. }
+    // Compare the settled vector and Lambert request in the same raw
+    // frame. Lander2's frame alone moves ~0.010 m/s per physics tick.
+    LOCAL vectorError IS 1e30.
+    IF ctx["approved"] {
+        LOCAL measured IS nd:DELTAV.
+        LOCAL axis IS (POSITIONAT(ctx["via"],ctx["meetUt"])-ctx["center"]:POSITION):NORMALIZED.
+        IF VDOT(ctx["datum"],axis) > 0.99 {
+            SET vectorError TO (measured-previewReframe(leg["departure"],ctx["datum"],axis)):MAG.
+        }
+    }
     LOCAL elapsed IS TIME:SECONDS-readUt.
     SET ctx["minLag"] TO MIN(ctx["minLag"],elapsed).
     SET ctx["maxLag"] TO MAX(ctx["maxLag"],elapsed).
@@ -208,13 +220,23 @@ LOCAL FUNCTION _mtProbe {
     IF rendezvousOwned(ctx["ship"],nd,stamp) AND sampleControlsIdle() AND HOMECONNECTION:ISCONNECTED {
         SET status TO _mtMeasure(ctx,nd,row).
     }
+    SET ctx["count"] TO ctx["count"]+1.
+    SET row["status"] TO status.
+    IF status = "polar-encounter" AND ctx["approved"] {
+        LOCAL limit IS MAX(0.001,leg["departure"]:MAG*0.00001).
+        IF NOT (vectorError <= limit) {
+            SET ctx["reason"] TO "flight-vector-error error="+vectorError+" limit="+limit.
+        } ELSE IF _mtActive(ctx,TRUE) AND rendezvousOwned(ctx["ship"],nd,stamp) {
+            SET row["vectorError"] TO vectorError.
+            SET row["node"] TO nd.
+            RETURN row.
+        }
+        SET status TO "flight-rejected".
+    }
     IF NOT rendezvousRelease(ctx["ship"],nd,stamp) {
         SET ctx["reason"] TO "ownership-lost-inspect-node". RETURN 0.
     }
-    IF NOT _mtActive(ctx) { RETURN 0. }
-    SET ctx["count"] TO ctx["count"]+1.
-    SET row["status"] TO status.
-    SET row["offset"] TO offset.
+    IF status = "flight-rejected" OR NOT _mtActive(ctx) { RETURN 0. }
     IF status <> "refine" AND status <> "polar-encounter" {
         SET ctx["reason"] TO status+" munPe="+row["munPe"]. RETURN 0.
     }
@@ -414,7 +436,8 @@ LOCAL FUNCTION _mtSolve {
 }
 
 GLOBAL FUNCTION munTrace {
-    PARAMETER ctx, depart, meetUt, arrival.
+    PARAMETER ctx, depart, meetUt, arrival, approved IS FALSE.
+    SET ctx["approved"] TO approved.
     SET ctx["solution"] TO 0.
     SET ctx["reason"] TO "archive-unavailable".
     LOCAL report IS diagnosticArchiveOpen("muntrace").
@@ -441,7 +464,7 @@ GLOBAL FUNCTION munTrace {
     SET ctx["deadline"] TO MIN(TIME:SECONDS+90,depart-300).
     SET ctx["route"] TO LIST(LEXICON("BODY","Mun","MIN_PE",25000),
         LEXICON("BODY","Minmus","MIN_PE",14500,"MAX_PE",15000,"AP",15000,"INC",90)).
-    diagnosticArchiveLine(report,"STATS muntrace previewOnly=True departUt="+depart+" munUt="+meetUt+" arrivalUt="+arrival).
+    diagnosticArchiveLine(report,"STATS muntrace previewOnly="+(NOT approved)+" departUt="+depart+" munUt="+meetUt+" arrivalUt="+arrival).
     IF NOT _mtActive(ctx) {
         diagnosticArchiveLine(report,"Trace stopped before the first probe. Check flight context and link.").
         diagnosticArchiveClose(report,"MUN TRACE"). RETURN.
@@ -455,60 +478,18 @@ GLOBAL FUNCTION munTrace {
     SET ctx["reason"] TO outcome.
     IF ctx["minLag"] = 1e30 { SET ctx["minLag"] TO -1. }
     LOCAL nodeFree IS SHIP = ctx["ship"] AND SHIP = KUNIVERSE:ACTIVEVESSEL AND NOT HASNODE.
-    IF NOT nodeFree { SET ctx["solution"] TO 0. PRINT "Inspect the flight plan before resuming. Do not execute a test node.". }
+    LOCAL retained IS approved AND ctx["solution"] <> 0.
+    IF retained {
+        diagnosticArchiveLine(report,"STATS muntrace retained=True frameError="+ctx["solution"]["vectorError"]).
+    } ELSE IF NOT nodeFree {
+        SET ctx["solution"] TO 0. PRINT "Inspect the flight plan before resuming. Do not execute a test node.".
+    }
     diagnosticArchiveLine(report,"STATS muntrace result="+outcome+" probes="+ctx["count"]+" nodeFree="+nodeFree
         +" noBurn=True impulsiveOnly=True maxInitialWriteError="+ctx["maxInitial"]+" maxFinalWriteError="+ctx["maxFinal"]
         +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" maxSettledError="+ctx["maxSettled"]
         +" rawShiftM="+ctx["rawShift"]+" maxDepartureShiftM="+ctx["maxShift"]+" backtracks="+ctx["backtracks"]
         +" minLag="+ctx["minLag"]+" maxLag="+ctx["maxLag"]).
     diagnosticArchiveClose(report,"MUN TRACE").
-}
-
-// Rebuild a *new* executable node from the approved aim in the current
-// frame. Node components survive raw frame rotation. Compare the settled
-// readback against the independent Lambert vector in that same frame,
-// using the flight tolerance, then price KSP's patches.
-GLOBAL FUNCTION munFlightNode {
-    PARAMETER ctx.
-    WAIT 0.
-    IF NOT _mtActive(ctx) OR ctx["solution"] = 0 { RETURN 0. }
-    LOCAL center IS ctx["center"].
-    LOCAL live IS orbitalStateVectors(SHIP,ctx["depart"],center).
-    LOCAL aim IS orbitalStateVectors(ctx["via"],ctx["meetUt"],center).
-    LOCAL datum IS aim["p"]:NORMALIZED.
-    IF NOT (VDOT(ctx["datum"],datum) > 0.99) { RETURN 0. }
-    SET aim["p"] TO aim["p"]+previewReframe(ctx["solution"]["offset"],ctx["datum"],datum).
-    LOCAL leg IS solarTransferLeg(live,aim,ctx["dt"],center:MU).
-    IF leg = 0 OR NOT _mtActive(ctx) { RETURN 0. }
-    LOCAL stamp IS ctx["solution"]["stamp"].
-    LOCAL nd IS NODE(stamp[0],stamp[1],stamp[2],stamp[3]).
-    ADD nd. WAIT 0.02.
-    IF NOT rendezvousOwned(ctx["ship"],nd,stamp) { RETURN 0. }
-    LOCAL axis IS (POSITIONAT(ctx["via"],ctx["meetUt"])-center:POSITION):NORMALIZED.
-    LOCAL requested IS leg["departure"].
-    IF NOT (VDOT(datum,axis) > 0.99 AND requested:MAG > 0 AND requested:MAG <= 1100) {
-        rendezvousRelease(ctx["ship"],nd,stamp). RETURN 0.
-    }
-    LOCAL error IS (nd:DELTAV-previewReframe(requested,datum,axis)):MAG.
-    IF NOT (error <= MAX(0.001,requested:MAG*0.00001)) {
-        mLogWarn("Mun flight node readback error="+error+" m/s.").
-        rendezvousRelease(ctx["ship"],nd,stamp). RETURN 0.
-    }
-    LOCAL result IS assistEvaluate(nd,ctx["route"],LIST(ctx["via"],ctx["dest"]),0).
-    IF NOT rendezvousOwned(ctx["ship"],nd,stamp) { RETURN 0. }
-    IF result["OK"] AND ABS(result["LEGS"][0]["PE_UT"]-ctx["meetUt"]) < 12000
-            AND ABS(result["LEGS"][1]["PE_UT"]-ctx["arrival"]) < 12000
-            AND nd:ORBIT:NEXTPATCH:BODY = ctx["via"]
-            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:BODY = center
-            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:NEXTPATCH:BODY = ctx["dest"]
-            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:NEXTPATCH:ECCENTRICITY > 1
-            AND rendezvousOwned(ctx["ship"],nd,stamp) AND sampleControlsIdle()
-            AND HOMECONNECTION:ISCONNECTED AND TIME:SECONDS < ctx["deadline"] {
-        SET ctx["flight"] TO result.
-        RETURN nd.
-    }
-    rendezvousRelease(ctx["ship"],nd,stamp).
-    RETURN 0.
 }
 
 // Finite thrust and propagation can lose the distant Minmus patch. Require

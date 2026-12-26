@@ -2607,9 +2607,9 @@ There is no automatic selection.
 
 1. **Direct** runs the regular XING planner. Its actual departure time
    and cost can differ from the sampled direct estimate.
-2. **Approve and fly via the Mun** refreshes the selected dates, rebuilds
-   the maneuver, checks the settled vector and native encounter sequence,
-   and starts the normal solar, alarm and burn sequence. Select this
+2. **Approve and fly via the Mun** repeats the search for the selected dates,
+   keeps the exact maneuver that passes the refreshed checks, verifies the
+   encounters again and starts the normal solar, alarm and burn sequence. Select this
    experimental route more than ten minutes before departure. Quicksave
    first and use an uncrewed test flight.
 3. **Prompt** leaves XING stopped. Run `REBOOT.` to compare again.
@@ -2729,7 +2729,12 @@ The preview checks the requested vector immediately after writing the node.
 It then checks that the node is unchanged and limits both the change in
 readback and the settled error to twice the write tolerance, capped at
 0.02 m/s. Only the actual KSP patches can qualify the flyby. Executable
-nodes still require the tighter tolerance after the wait.
+nodes still require the tighter tolerance after the wait. XING compares
+the settled vector with the requested vector in the same frame using the
+Mun's direction at the selected flyby time. On approval, look for
+`retained=True frameError=...` in the refreshed trace followed by
+`STATS mun-xing decision=approved` in the boot log. If held before
+approval with no node or pending burn, run `REBOOT.` to retry.
 
 The trace does not arm a burn or set an alarm. It does not validate finite
 burn losses, correction authority or landing and return reserves. A normal
