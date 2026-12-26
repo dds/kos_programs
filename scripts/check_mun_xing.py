@@ -1,7 +1,8 @@
 """Exercise XING with the saved 4A1 trajectory. Mock input, executor and SOI clock."""
 from types import SimpleNamespace as NS
 
-from check_mun_trace import replay, ROOT, bind
+from check_mun_trace import replay, ROOT, bind, saved_orbit, encounter, Orbit
+from check_espoir_fleet import Text
 from check_codebase import closure, dependency_tables
 
 
@@ -9,6 +10,8 @@ def setup(choice, fault='rotate'):
     env, rows, nodes = replay(fault)
     for name in ('capture_config','maneuver_transfer','flyby_coast','mun_xing'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text())
+    burn=(ROOT/'lib/maneuver.ks').read_text().replace('REMOVE NEXTNODE.', 'fixture_remove(NEXTNODE).')
+    bind(env,burn[burn.index('GLOBAL FUNCTION maneuverBurnInterrupted'):])
     ship = env['SHIP']
     ship.ENGINES = [NS(THROTTLELOCK=False,AVAILABLETHRUST=42,THRUSTLIMIT=100,IGNITION=True,FLAMEOUT=False)]
     ship.DELTAV = NS(VACUUM=3900)
@@ -23,7 +26,7 @@ def setup(choice, fault='rotate'):
         BURN_MIN_FULL_THRUST_SECONDS=2, xferSeq=env['LIST']('XING','BPLANE','CAPTURE'),
         fixture_delegate=lambda f:f,getTarget=lambda _:state('target'),mLogError=rows.append,
         mLogSummary=rows.append, mLogWarn=rows.append, ADDONS=NS(KAC=NS(AVAILABLE=True)),
-        maneuverDepartureFlown=lambda:state('burn_departure_time',-1)>=0,
+        _fs=lambda value,n:Text(str(round(value,n))),thrustCutoffOk=lambda:True,
         nextPhase=lambda seq:events.append('BPLANE'),DELETEALARM=lambda a:events.append('delete '+a))
     class Keys:
         value = '2'  # stale input must be flushed
@@ -212,6 +215,57 @@ def check_resume():
     print('PASS: approved node survives reboot, edits and unrelated attempts block, missed Minmus requires a bounded correction, departure cannot replay')
 
 
+def check_stopped_departure():
+    # Boot 015, saved just after XING stopped 0.001854 m/s outside trim.
+    env,rows,_,events=setup('2')
+    now=7824680.478993117
+    env['TIME'].SECONDS=now
+    ship=env['SHIP']
+    kerbin=ship.BODY
+    orbit=ship.ORBIT=saved_orbit(kerbin,6298191.554872453,.8915545767783483,.0075445907980121185,
+                                 now,4.9405447901,78.12935863,.43500980651)
+    t,p,v=encounter(orbit,env['BODY']('Mun'),now,7845165,now)
+    fly=orbit.NEXTPATCH
+    assert 277000 < fly.PERIAPSIS < 279000
+    fly.HASNEXTPATCH=True
+    fly.NEXTPATCH=Orbit(kerbin,p,v,t)
+    plan=env['LEXICON']('status','planned','vehicle','4A1','mission','minmus_lander','launch',7772349,
+                        'depart',7824641.207,'dv',863.66027,'viaUt',7845165,'arrival',8102962.56576)
+    tail=NS(TIME=plan['depart'],DELTAV=NS(MAG=.051854121),alive=True)
+    env['fixture_add'](tail)
+    report=Text('STATS last-burn phase=XING body=Kerbin ut=7824671.86 plannedDv=863.662111 '
+                'residual=0.051854121 reason=live-thrust-axis-trim cutoffFault=residual-outside-tolerance '
+                'shutdownAttempted=False thrustStopped=True')
+    saved=dict(launch_time=plan['launch'],burn_departure_mun=plan,burn_departure_target='MINMUS',
+               burn_departure_time=7824610.299,burn_started='true',burn_pending='true',burn_phase='XING',
+               burn_body='Kerbin',burn_mission_id=plan['mission'],burn_launch_time=plan['launch'],
+               burn_status='interrupted',burn_node_time=tail.TIME,burn_dv=863.662111,
+               burn_abort_time=7824672.519,burn_abort_reason='residual-outside-tolerance',
+               burn_abort_residual=tail.DELTAV.MAG,last_burn_report=report)
+    for key,value in saved.items():env['stateSet'](key,value)
+    for obj,key,bad in [(tail,'TIME',tail.TIME+1),(tail.DELTAV,'MAG',.31),(fly,'PERIAPSIS',19000),
+                        (ship,'THRUST',1),(ship.CONTROL,'PILOTMAINTHROTTLE',.1)]:
+        prior=getattr(obj,key)
+        setattr(obj,key,bad)
+        env['phaseXing']()
+        setattr(obj,key,prior)
+        assert not events and tail.alive and env['maneuverBurnInterrupted']()
+    for key,bad in [('burn_abort_reason','operator-abort'),('burn_launch_time',42),('burn_abort_residual',.31)]:
+        env['stateSet'](key,bad)
+        env['phaseXing']()
+        assert not events and tail.alive and env['maneuverBurnInterrupted']()
+        env['stateSet'](key,saved[key])
+    env['ASSIST_DV_CAP']=7
+    env['phaseXing']()
+    assert not events and tail.alive and env['maneuverBurnInterrupted']()
+    env['ASSIST_DV_CAP']=50
+    env['phaseXing']()
+    assert not tail.alive and env['sampleIdle']() and env['stateGet']('last_burn_report')==report
+    assert events==['alarm Mun','solar','cross Mun','delete Mun',
+                    'alarm Kerbin','solar','cross Kerbin','delete Kerbin','BPLANE'],(events,rows[-3:])
+    print('PASS: saved 4A1 residual resumes through both SOIs only after validating the actual flyby and owned tail')
+
+
 def check_loading():
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     assert 'mun_trace' not in closure(phases['xing'],deps)
@@ -231,4 +285,5 @@ if __name__=='__main__':
     check_handoff()
     check_choices()
     check_resume()
+    check_stopped_departure()
     check_loading()

@@ -36,6 +36,16 @@ LOCAL FUNCTION _xingStoppedTail {
         AND NEXTNODE:DELTAV:MAG >= 0 AND NEXTNODE:DELTAV:MAG <= MIN(0.3,planned*0.01)).
 }
 
+// Recheck the tail after the cutoff verification yields to physics. The
+// caller must also establish mission ownership and a recoverable orbit.
+GLOBAL FUNCTION xingVerifiedTail {
+    LOCAL report IS stateGet("last_burn_report","").
+    RETURN report:CONTAINS("phase=XING ") AND report:CONTAINS("body="+SHIP:BODY:NAME+" ")
+        AND report:CONTAINS("shutdownAttempted=False thrustStopped=True")
+        AND _xingStoppedTail(report) AND thrustCutoffOk()
+        AND NOT ABORT AND _xingStoppedTail(report).
+}
+
 // This authorizes only an attempt to recover the encounter from solar orbit.
 // POSITIONAT can include the tail. Its distance estimate never proves entry.
 LOCAL FUNCTION _xingFlybyRecovery {
@@ -56,11 +66,7 @@ LOCAL FUNCTION _xingFlybyRecovery {
                 AND stateGetNum("burn_node_time",-1) > 0 AND stateGetNum("burn_node_time",-1) <= TIME:SECONDS
                 AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
                 AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0) { RETURN FALSE. }
-    LOCAL report IS stateGet("last_burn_report","").
-    IF NOT (report:CONTAINS("phase=XING ") AND report:CONTAINS("body="+SHIP:BODY:NAME+" ")
-            AND report:CONTAINS("shutdownAttempted=False thrustStopped=True"))
-            OR NOT _xingStoppedTail(report) OR NOT thrustCutoffOk()
-            OR ABORT OR NOT _xingStoppedTail(report) { RETURN FALSE. }
+    IF NOT xingVerifiedTail() { RETURN FALSE. }
     maneuverAcceptHandoff("flyby-acquisition-required").
     IF HASNODE OR maneuverBurnInterrupted() { RETURN FALSE. }
     mLogSummary("STATS transfer handoff decision=acquire-required target="+targetBody:NAME

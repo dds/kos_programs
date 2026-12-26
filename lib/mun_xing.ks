@@ -91,11 +91,29 @@ LOCAL FUNCTION _mxIgnition {
 
 LOCAL FUNCTION _mxCoast {
     PARAMETER plan.
-    IF NOT _mxBound(plan) OR NOT maneuverDepartureFlown() OR NOT sampleIdle()
+    IF NOT _mxBound(plan) OR NOT maneuverDepartureFlown() OR NOT sampleControlsIdle()
             OR stateGet("burn_departure_target","") <> "MINMUS"
             OR ABS(stateGetNum("burn_departure_time",-1)-plan["depart"]) > 180 {
         RETURN _mxHold("check-departure-and-controls").
     }
+    // A flown departure may have missed the executor's final trim tolerance.
+    // Validate the actual passage before removing any tail, then check again
+    // with a clean flight plan before starting the SOI wait.
+    IF maneuverBurnInterrupted() {
+        IF SHIP:BODY:NAME <> "Kerbin" OR plan["status"] <> "planned"
+                OR stateGet("burn_status","") <> "interrupted"
+                OR stateGet("burn_mission_id","") <> plan["mission"]
+                OR stateGetNum("burn_launch_time",-1) <> plan["launch"]
+                OR NOT (plan["depart"] <= TIME:SECONDS
+                    AND ABS(stateGetNum("burn_node_time",-1)-plan["depart"]) < 0.5
+                    AND ABS(stateGetNum("burn_dv",-1)-plan["dv"]) <= 0.5)
+                OR NOT munExitCheck(plan,SHIP:ORBIT,TIME:SECONDS)
+                OR NOT xingVerifiedTail() OR NOT _mxBound(plan) OR NOT sampleControlsIdle() {
+            RETURN _mxHold("check-interrupted-mun-departure").
+        }
+        maneuverAcceptHandoff("verified-mun-flyby").
+    }
+    IF NOT sampleIdle() { RETURN _mxHold("check-departure-and-controls"). }
     IF SHIP:BODY:NAME = "Kerbin" AND plan["status"] <> "flyby" {
         IF NOT munExitCheck(plan,SHIP:ORBIT,TIME:SECONDS) { RETURN _mxHold("check-live-mun-approach"). }
         IF NOT flybyCross(BODY("Mun"),"Mun assist") { RETURN _mxHold("mun-entry"). }
@@ -144,7 +162,9 @@ LOCAL FUNCTION _mxFly {
         RETURN _mxHold("unrelated-burn-attempt").
     }
     IF NOT _mxIgnition(NEXTNODE) { RETURN _mxHold("departure-not-validated"). }
-    IF NOT executeManeuver(0,_mxIgnition@) { RETURN _mxHold("check-executor-result"). }
+    IF NOT executeManeuver(0,_mxIgnition@) AND NOT maneuverBurnInterrupted() {
+        RETURN _mxHold("check-executor-result").
+    }
     RETURN _mxCoast(plan).
 }
 

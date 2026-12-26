@@ -2677,8 +2677,14 @@ departure it checks Mun clearance and the estimated velocity correction
 needed at Mun exit (at most 50 m/s by default). A small delivery error
 can lose the Minmus patch. BPLANE uses the actual orbit after Mun exit
 to reacquire or refine the encounter within the normal mission limits.
-A failed assisted departure holds for review. It cannot silently switch
-to a direct departure.
+If a completed departure stopped just outside trim tolerance, leave the
+residual node alone. While still approaching the Mun from Kerbin, select
+the craft at 1x with idle controls and run `REBOOT.` in XING. The same
+recovery runs immediately after future burns. It accepts only a verified
+stopped trim within both 0.3 m/s and 1% of planned delta-v, checks the
+actual flyby and exit correction, and clears only a matching small tail.
+Other failures hold for review. XING cannot silently switch to a direct
+departure.
 
 An existing direct node or saved burn uses the previous resume path. To
 change an **unflown** transfer, stop the program, verify no departure
