@@ -1172,6 +1172,11 @@ GLOBAL FUNCTION missionExtraLibs {
     LOCAL out IS LIST().
     LOCAL seq IS phaseSequenceEnsurePrelaunch(SEQUENCE).
     LOCAL cur IS stateGet("phase", "").
+    // The generated ascent profile replaces the original launch extras.
+    IF stateGet("vehicle","") = "4A1" AND (cur = "SURFACE_RETURN_SETUP"
+            OR (MISSION_TYPE = "surface_return" AND (cur = "PRELAUNCH" OR cur = "LAUNCH"))) {
+        out:ADD("crew_lander").
+    }
     FOR er IN LIBS_EXTRA {
         IF er:CONTAINS("@") {
             LOCAL parts IS er:SPLIT("@").

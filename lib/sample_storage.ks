@@ -125,9 +125,55 @@ GLOBAL FUNCTION sampleSurfaceStored {
     RETURN _sampleInventory(collect,"",TRUE).
 }
 
+// The Onion releases its bottom node, while the root and the entire
+// top stack stay aboard. kOS assigns the same DECOUPLEDIN to both
+// branches of an integrated separator, so check the actual part tree.
+LOCAL FUNCTION _onionRetained {
+    PARAMETER part_.
+    LOCAL branch IS part_.
+    UNTIL NOT branch:HASPARENT {
+        IF branch:HASMODULE("ModuleScienceExperiment") OR branch:HASMODULE("ModuleDecouple")
+                OR branch:HASMODULE("ModuleAnchoredDecoupler") { RETURN FALSE. }
+        SET branch TO branch:PARENT.
+    }
+    RETURN branch = SHIP:ROOTPART.
+}
+
+GLOBAL FUNCTION sampleOnionReady {
+    LOCAL pod IS SHIP:ROOTPART.
+    IF NOT pod:HASMODULE("ModuleAnchoredDecoupler") OR NOT pod:HASMODULE("ModuleCommand")
+            OR NOT pod:HASMODULE("ModuleAblator") OR NOT pod:ISTYPE("Separator")
+            OR pod:ISDECOUPLED OR pod:STAGE <> 1 OR NOT pod:STAGED
+            OR NOT pod:GETMODULE("ModuleAnchoredDecoupler"):HASEVENT("Decouple")
+            OR SHIP:PARTSTAGGED("return_decoupler"):LENGTH <> 0
+            OR NOT _onionRetained(CORE:PART) OR sampleBox() = 0 { RETURN FALSE. }
+    LOCAL box IS SHIP:PARTSNAMED("ScienceBox")[0].
+    IF NOT _onionRetained(box) { RETURN FALSE. }
+    LOCAL chute IS FALSE.
+    LOCAL charged IS FALSE.
+    LOCAL rack IS FALSE.
+    FOR res IN pod:RESOURCES {
+        IF res:NAME = "Ablator" AND res:AMOUNT > 0 { SET charged TO TRUE. }
+    }
+    FOR child IN pod:CHILDREN {
+        // Exclude the standalone instruments attached to the pod.
+        IF child:HASMODULE("ModuleScienceExperiment") AND child:CHILDREN:LENGTH > 0 { SET rack TO TRUE. }
+    }
+    FOR part IN SHIP:PARTS {
+        IF part:STAGE = 0 AND part:HASMODULE("ModuleParachute") AND _onionRetained(part) {
+            SET chute TO TRUE.
+        }
+    }
+    RETURN charged AND chute AND rack.
+}
+
 GLOBAL FUNCTION sampleSeparator {
     PARAMETER tag_.
     IF tag_ = "" { RETURN 0. }
+    IF tag_ = "return_decoupler" AND stateGet("vehicle","") = "4A1" {
+        IF sampleOnionReady() { RETURN SHIP:ROOTPART. }
+        RETURN 0.
+    }
     LOCAL parts IS SHIP:PARTSTAGGED(tag_).
     IF parts:LENGTH <> 1 OR NOT parts[0]:ISTYPE("Separator") OR parts[0]:ISDECOUPLED
             OR NOT parts[0]:HASMODULE("ModuleDecouple")
@@ -154,6 +200,7 @@ GLOBAL FUNCTION sampleSeparator {
 }
 
 GLOBAL FUNCTION sampleCapsuleEquipped {
+    IF stateGet("vehicle","") = "4A1" { RETURN sampleOnionReady(). }
     LOCAL chute IS FALSE.
     LOCAL shield IS FALSE.
     FOR part IN SHIP:PARTS {

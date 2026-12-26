@@ -5,7 +5,7 @@
 // ============================================================
 @LAZYGLOBAL OFF.
 
-LOCAL FUNCTION _landingEngineFuelMass {
+GLOBAL FUNCTION _landingEngineFuelMass {
     PARAMETER eng.
     LOCAL units IS 1e30.
     LOCAL density IS 0.
@@ -31,7 +31,7 @@ LOCAL FUNCTION _landingEngineFuelMass {
 // Identical-Isp, identical-mixture engines in one staging/fuel group are
 // equivalent to one engine with their summed thrust. Count shared fuel ONCE.
 // Do not combine independent stages, different mixtures or different Isp.
-LOCAL FUNCTION _landingSameEngineGroup {
+GLOBAL FUNCTION _landingSameEngineGroup {
     PARAMETER first_.
     PARAMETER other_.
     IF first_:STAGE <> other_:STAGE OR first_:DECOUPLEDIN <> other_:DECOUPLEDIN

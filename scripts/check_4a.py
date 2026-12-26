@@ -10,30 +10,39 @@ GATE = function_body((ROOT / "lib/crew_lander.ks").read_text(), "crewLanderCheck
 
 def profiles(vehicle):
     settings = {}
-    for name in ("kerbin_checkout", "minmus_orbit", "minmus_lander"):
+    names = ["kerbin_checkout", "minmus_orbit", "minmus_lander"]
+    if vehicle == "4A1":
+        names.append("mun_lander_return")
+    for name in names:
         env, files, events, state = fixture()
         for path in (f"craft/{vehicle}.ks", f"missions/{vehicle}/{name}.ks"):
             files["0:/" + path] = (ROOT / path).read_text()
         cfg = read_settings(files["0:/" + path], {})
         assert cfg.pop("MISSION_ID") == name and vehicle in cfg.pop("MISSION_NAME")
         settings[name] = cfg
-        state.update(phase="PRELAUNCH")
+        state.update(phase="PRELAUNCH",vehicle=vehicle)
         for linked in (True, False):
             events.clear()
             env["HOMECONNECTION"].ISCONNECTED = linked
             env["bootLibLoad"](Text("craft/" + vehicle))
             assert "crewLanderCheck(flightPhase)" in env.pop("loaded_main")
             assert env["bootApplyMissionConfig"](Text(vehicle), Text(name), linked)
-            assert env["TARGET_"] == ("KERBIN" if name == "kerbin_checkout" else "MINMUS")
+            assert env["TARGET_"] == name.split("_")[0].upper()
             assert env["SEQUENCE"] == cfg["SEQUENCE"] and state["phase"] == "PRELAUNCH"
             if not linked:
                 assert all(e[0] == "run" and e[1].startswith("1:/") for e in events)
-        assert env["missionExtraLibs"]() == ["crew_lander"]
+        extras = ["crew_lander"]
+        if name == "mun_lander_return":
+            extras.append("sample_storage")
+            state["phase"] = "SURFACE_RETURN_SETUP"
+            assert env["missionExtraLibs"]() == ["crew_lander"]
+            state["phase"] = "PRELAUNCH"
+        assert env["missionExtraLibs"]() == extras
         state["phase"] = "PARK"
         assert not env["missionExtraLibs"]()
         env["SEQUENCE"] = Items(["HOP", "LAND_ASSIST", "HOP_REVIEW"])
         state["phase"] = "HOP"
-        assert env["missionExtraLibs"]() == ["crew_lander"]
+        assert env["missionExtraLibs"]() == extras
         assert cfg["LAUNCH_STAGE_LIMIT"] == cfg["BURN_STAGE_LIMIT"] == (3 if vehicle == "4A1" else 2)
         assert cfg["AUTO_TRANSMIT"] == cfg["COAST_AUTO_WARP"] == 0
     local = settings["kerbin_checkout"]["SEQUENCE"]
@@ -98,9 +107,111 @@ def departures(profile):
     assert "unavailable" in check()
 
 
+def mun_return(cfg):
+    import check_surface_return as home
+    assert cfg["SEQUENCE"][-6:] == ["LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST",
+                                    "SURFACE_SCIENCE","SURFACE_REVIEW","SURFACE_RETURN_SETUP"]
+    assert cfg["CAPTURE_INC"] == cfg["SHAPE_INC"] == 90
+    assert cfg["SHAPE_AP"] == cfg["SHAPE_PE"] == 15000
+    assert cfg["SCIENCE_SURFACE_DWELL"] == 600 and cfg["SCIENCE_SURFACE_STORE"] == 1
+    assert cfg["TARGET_DEORBIT_RESERVE_DV"] > cfg["HOP_RETURN_RESERVE_DV"] == cfg["SURFACE_RETURN_MIN_DV"] == 1100
+    values = home.defaults()
+    values.update(cfg,BODY_NAME="MUN")
+    ascent = read_settings(home.emit_profile("phaseSurfaceReturnSetup",values),home.defaults())
+    assert ascent["SEQUENCE"] == ["PRELAUNCH","LAUNCH","PARK","RETURN_SETUP"]
+    assert ascent["LAUNCH_STAGE_LIMIT"] == ascent["BURN_STAGE_LIMIT"] == 2
+    returned = read_settings(home.emit_profile("phaseReturnSetup",dict(ascent,targetPe=ascent["RETURN_PE"])),{})
+    assert returned["SEQUENCE"] == ["ESCAPE","COAST","MCC","SAMPLE_ENTRY","SAMPLE_DESCENT","DONE"]
+    assert returned["REENTRY_PE"] == 46000 and returned["DESCENT_RELEASE_ALT"] == 0
+    assert returned["BURN_STAGE_LIMIT"] == 2 and returned["AEROBRAKE_ARM_CHUTES"] == 1
+    env, _, _, state = fixture()
+    state.update(vehicle="4A1",lander_launch_crew=1)
+    crew = Items(["Scientist"])
+    env.update(ascent, STAGE=NS(NUMBER=2),LIBS_EXTRA=Items(),SEQUENCE=Items(ascent["SEQUENCE"]),
+               SHIP=NS(BODY=NS(NAME=Text("Mun"),ATM=NS(EXISTS=False)),CREW=lambda:crew,
+                       PARTS=Items([NS(HASMODULE=lambda _:True)]*2)))
+    for phase in ("PRELAUNCH","LAUNCH"):
+        state["phase"]=env["flightPhase"]=phase
+        assert env["missionExtraLibs"]()==["crew_lander"]
+        assert env["run_body"](GATE)==""
+        crew.clear()
+        assert "EVA" in env["run_body"](GATE) and state["lander_launch_crew"]==1
+        crew.append("Scientist")
+    env["STAGE"].NUMBER=1
+    assert "stage 2" in env["run_body"](GATE)
+    print("PASS: 4A1 Mun science and hop reserves, ascent crew continuity and protected return profiles")
+
+
+def onion_entry():
+    from check_sample_return import Record, V, solar_fixture
+
+    for fault in ("ok", "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "lost-science"):
+        env, saved, home = solar_fixture()
+        ship = env["SHIP"]
+        events = []
+        def part(uid, parent, *modules):
+            return NS(UID=uid, PARENT=parent, HASPARENT=parent is not None, DECOUPLEDIN=1, STAGE=1,
+                      MODULES=Items(), HASMODULE=lambda m:m in modules)
+        pod = part("pod", None, "ModuleAnchoredDecoupler", "ModuleAblator", "ModuleCommand")
+        rack = part("rack", pod, "ModuleScienceExperiment")
+        rack.CHILDREN = Items() if fault=="no-rack" else Items([part("tank", rack)])
+        top = part("top", pod)
+        cpu = part("cpu", rack if fault=="wrong-core" else pod)
+        box = part("box", rack if fault=="wrong-side" else top, "ModuleScienceContainer")
+        chute = part("chute", box, "ModuleParachute")
+        chute.STAGE = 1 if fault=="no-chute" else 0
+        data = Items([NS(TITLE="Mun Goo")])
+        box.GETMODULE = lambda _:NS(DATA=data)
+        pod.CHILDREN = Items([rack,top,cpu])
+        pod.ISTYPE = lambda name:name=="Separator"
+        pod.STAGED, pod.ISDECOUPLED = True, False
+        pod.RESOURCES = Items([NS(NAME="Ablator", AMOUNT=0 if fault=="no-ablator" else 20)])
+        def release(event):
+            assert event=="Decouple" and saved["sample_capsule_attempt"]
+            events.append("release")
+            if fault!="unconfirmed":pod.ISDECOUPLED=True
+        def module(name):
+            assert name=="ModuleAnchoredDecoupler"
+            return NS(HASEVENT=lambda e:e=="Decouple", DOEVENT=release)
+        pod.GETMODULE = module
+        ship.ROOTPART, ship.PARTS = pod, Items([pod,rack,top,cpu,box,chute])
+        ship.PARTSNAMED = lambda n:Items([box]) if n=="ScienceBox" else Items()
+        ship.PARTSTAGGED = lambda _:Items()
+        home.NAME = "Kerbin"
+        ship.ORBIT = NS(BODY=home,HASNEXTPATCH=False,ECCENTRICITY=.91)
+        ship.PERIAPSIS, ship.ALTITUDE, ship.VERTICALSPEED, ship.Q = 46000,400000,-100,0
+        ship.FACING = ship.SRFRETROGRADE = NS(FOREVECTOR=V((1,0,0)))
+        saved.update(vehicle="4A1",mission_id="kerbin_return",launch_time=500,
+                     sample_manifest=Record({"Mun Goo":1}),
+                     sample_plan=Record(core="cpu",mission="kerbin_return",capsule="pod",
+                                        launch=500,releaseAlt=0,firstPass=False))
+        def coast(_):
+            events.append("wait")
+            if fault=="lost-science":data.clear()
+        env.update(CORE=NS(PART=cpu),stateGetNum=saved.get,REENTRY_PE=46000,
+                   AEROBRAKE_AP_BURN=0,AEROBRAKE_REENTRY_DIR="RETROGRADE",AEROBRAKE_AP_MAX_Q=.1,
+                   AEROBRAKE_CORRECTION_PE_MIN=45500,AEROBRAKE_CORRECTION_PE_MAX=46500,
+                   _aerobrakeSolarWait=coast,_aerobrakeOrient=lambda:events.append("aim"),
+                   aerobrakeApEntryEta=lambda _:300,thrustCutoffOk=lambda:True,
+                   aerobrakeEntryOnly=lambda:False,phaseAerobrake=lambda:events.append("entry"),
+                   mLogError=lambda *_:None,yieldToPrompt=lambda:events.append("hold"))
+        assert bool(env["sampleOnionReady"]()) == (fault in ("ok","unconfirmed","lost-science")),fault
+        env["phaseSampleEntry"]()
+        if fault=="ok":
+            assert events==["wait","aim","release","entry"],events
+            env["phaseSampleEntry"]()
+            assert events==["wait","aim","release","entry","entry"]
+        else:
+            if fault=="unconfirmed":env["phaseSampleEntry"]()
+            assert "entry" not in events and events[-1]=="hold" and events.count("release")==int(fault=="unconfirmed"),(fault,events)
+    print("PASS: Onion vacuum release, retained stack, manifest, failed separation and reboot interlocks")
+
+
 if __name__ == "__main__":
     onion, pea = profiles("4A1"), profiles("4A2")
-    for mission in onion:
+    mun_return(onion["mun_lander_return"])
+    onion_entry()
+    for mission in pea:
         differences = {k for k in onion[mission].keys() | pea[mission].keys()
                        if onion[mission].get(k) != pea[mission].get(k)}
         assert differences <= {"LAUNCH_STAGE_LIMIT", "BURN_STAGE_LIMIT", "LANDING_STAGE_LIMIT"}

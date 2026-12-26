@@ -7,7 +7,7 @@
 
 // Bound the current-stage dV by its own enabled propellant and mixture,
 // never the lander's retained tanks. Stock dV alone may be stale or wrong.
-// Opt-in supports a single controllable engine on an adjacent serial stage.
+// Opt-in supports one matched engine group on an adjacent serial stage.
 GLOBAL FUNCTION vesselLandingBrakeStageDv {
     IF SHIP:BODY:ATM:EXISTS OR SHIP:MASS <= 0 { RETURN 0. }
     LOCAL engineStage IS vesselLandingNextEngineStage().
@@ -17,7 +17,9 @@ GLOBAL FUNCTION vesselLandingBrakeStageDv {
     FOR eng IN SHIP:ENGINES {
         IF eng:IGNITION AND NOT eng:FLAMEOUT AND eng:AVAILABLETHRUST > 0 {
             IF eng:DECOUPLEDIN <> engineStage OR eng:THROTTLELOCK
-                    OR eng:MULTIMODE OR activeEngine <> 0 { RETURN 0. }
+                    OR eng:MULTIMODE { RETURN 0. }
+            IF activeEngine <> 0 AND (eng = activeEngine OR eng:NAME <> activeEngine:NAME
+                    OR NOT _landingSameEngineGroup(activeEngine,eng)) { RETURN 0. }
             SET activeEngine TO eng.
         }
         // An inactive engine explicitly reserved below the landing floor
@@ -29,29 +31,8 @@ GLOBAL FUNCTION vesselLandingBrakeStageDv {
             RETURN 0.
         }
     }
-    IF activeEngine = 0 { RETURN 0. }
-    LOCAL mixture IS activeEngine:CONSUMEDRESOURCES.
-    IF mixture:LENGTH = 0 OR activeEngine:VISP <= 0 { RETURN 0. }
-    LOCAL mixtureUnits IS 1e30.
-    LOCAL mixtureDensity IS 0.
-    FOR fuel IN mixture:VALUES {
-        // Massless requirements (for example ion EC) and unusual mixtures
-        // have no dependable coasting fuel estimate here; keep the fallback.
-        IF fuel:RATIO <= 0 OR fuel:DENSITY <= 0 { RETURN 0. }
-        LOCAL units IS 0.
-        FOR part IN SHIP:PARTS {
-            IF part:DECOUPLEDIN = engineStage {
-                FOR held IN part:RESOURCES {
-                    IF held:NAME = fuel:NAME AND held:ENABLED {
-                        SET units TO units+MAX(0,held:AMOUNT).
-                    }
-                }
-            }
-        }
-        SET mixtureUnits TO MIN(mixtureUnits,units/fuel:RATIO).
-        SET mixtureDensity TO mixtureDensity+fuel:RATIO*fuel:DENSITY.
-    }
-    LOCAL fuelMass IS mixtureUnits*mixtureDensity.
+    IF activeEngine = 0 OR activeEngine:VISP <= 0 { RETURN 0. }
+    LOCAL fuelMass IS _landingEngineFuelMass(activeEngine).
     IF NOT (fuelMass > 0 AND fuelMass < SHIP:MASS) { RETURN 0. }
     LOCAL physicalDv IS activeEngine:VISP*9.80665*LN(SHIP:MASS/(SHIP:MASS-fuelMass)).
     LOCAL stockDv IS STAGE:DELTAV:VACUUM.

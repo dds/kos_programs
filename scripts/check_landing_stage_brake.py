@@ -34,6 +34,8 @@ def hardware():
     env.update(SHIP=ship,STAGE=NS(NUMBER=2,DELTAV=NS(VACUUM=budget)),
                CORE=NS(PART=NS(DECOUPLEDIN=-1)),LN=math.log)
     env['vesselLandingNextEngineStage']=lambda:call('vesselLandingNextEngineStage',env)
+    for name in ('_landingEngineFuelMass','_landingSameEngineGroup'):
+        env[name]=lambda *args,name=name:call(name,env,*args)
     return env,ctx,active,lander,held
 
 
@@ -42,6 +44,15 @@ def check_fuel_credit():
     assert abs(call('vesselLandingBrakeStageDv',env)-313)<1e-9
     env['STAGE'].DELTAV.VACUUM=10000
     assert abs(call('vesselLandingBrakeStageDv',env)-313)<1e-9
+    active.NAME='Torch'
+    twin=NS(**vars(active),UID='second')
+    env['SHIP'].ENGINES.append(twin)
+    assert abs(call('vesselLandingBrakeStageDv',env)-313)<1e-9
+    for attr,changed in [('VISP',300),('NAME','other'),('STAGE',4),('DECOUPLEDIN',0),
+                         ('CONSUMEDRESOURCES',Mixture())]:
+        setattr(twin,attr,changed)
+        assert call('vesselLandingBrakeStageDv',env)==0,attr
+        setattr(twin,attr,getattr(active,attr))
     held[1].AMOUNT/=2
     expected=320*9.80665*math.log(1/(1-(1-math.exp(-313/(320*9.80665)))/2))
     assert abs(call('vesselLandingBrakeStageDv',env)-expected)<1e-9

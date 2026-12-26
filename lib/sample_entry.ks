@@ -197,18 +197,36 @@ LOCAL FUNCTION _sampleVacuumBrake {
     RETURN _sampleBrakeLeg(plan,FALSE).
 }
 
+// Only the Onion keeps the separator itself. An absent tag cannot
+// confirm release on that vehicle, particularly after a reboot.
+LOCAL FUNCTION _sampleSeparated {
+    PARAMETER plan.
+    IF CORE:PART:UID <> plan["core"] { RETURN FALSE. }
+    IF stateGet("vehicle","") = "4A1" {
+        LOCAL pod IS SHIP:ROOTPART.
+        RETURN pod:UID = plan["capsule"] AND pod:ISTYPE("Separator") AND pod:ISDECOUPLED
+            AND sampleStored().
+    }
+    RETURN SHIP:PARTSTAGGED("return_decoupler"):LENGTH = 0.
+}
+
 GLOBAL FUNCTION phaseSampleEntry {
     LOCAL plan IS stateGet("sample_plan",LEXICON()).
     IF NOT _sampleIdentity(plan) {
         mLogError("Sample entry requires the original capsule in Kerbin orbit.").
         yieldToPrompt(). RETURN.
     }
-    IF stateGet("sample_capsule_attempt",FALSE) AND SHIP:PARTSTAGGED("return_decoupler"):LENGTH = 0 {
+    IF stateGet("sample_capsule_attempt",FALSE) AND _sampleSeparated(plan) {
         _samplePassiveEntry().
         phaseAerobrake(). RETURN.
     }
     LOCAL dc IS sampleSeparator("return_decoupler").
     LOCAL firstPass IS plan:HASKEY("firstPass") AND plan["firstPass"].
+    IF stateGet("vehicle","") = "4A1" AND (firstPass OR NOT plan:HASKEY("releaseAlt")
+            OR plan["releaseAlt"] <> 0 OR AEROBRAKE_AP_BURN <> 0) {
+        mLogError("4A1 requires passive entry with pod separation in vacuum.").
+        yieldToPrompt(). RETURN.
+    }
     // Both moon return profiles need a stopped engine by the earliest release.
     // A saved 58 km plan still separates there regardless of airspeed.
     LOCAL assistedGate IS firstPass AND plan:HASKEY("releaseAlt")
@@ -329,9 +347,13 @@ GLOBAL FUNCTION phaseSampleEntry {
         mLogError("Pre-entry release interlock changed. No automatic retry.").
         yieldToPrompt(). RETURN.
     }
-    dc:GETMODULE("ModuleDecouple"):DOEVENT("Decouple").
+    IF stateGet("vehicle","") = "4A1" {
+        dc:GETMODULE("ModuleAnchoredDecoupler"):DOEVENT("Decouple").
+    } ELSE {
+        dc:GETMODULE("ModuleDecouple"):DOEVENT("Decouple").
+    }
     WAIT 1.
-    IF SHIP:PARTSTAGGED("return_decoupler"):LENGTH <> 0 OR CORE:PART:UID <> plan["core"] {
+    IF NOT _sampleSeparated(plan) {
         mLogError("Sample capsule separation unconfirmed. Check shield exposure.").
         yieldToPrompt(). RETURN.
     }

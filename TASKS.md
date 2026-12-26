@@ -1,6 +1,6 @@
 # Flight software worklist
 
-Reviewed 2026-12-25. Keep open work and the latest comparison flight here.
+Reviewed 2026-12-26. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
@@ -10,9 +10,10 @@ original investigations, completed changes and superseded plans. Use the
 - [ ] **4A qualification** — Run [the three flight tests](README.md#4a-lander-qualification)
   uncrewed on 4A1. Parking reached 84.894 × 85.106 km at UT 7506531.
   Record stage 3 Torch delta-v, verify tagged stage 2 separation and Pug
-  ignition, then check a waypoint hop and science storage in the pod.
+  ignition, then fly [Mun science and return](README.md#4a1-mun-science-and-return)
+  uncrewed. Check a waypoint hop and the retained ScienceBox manifest.
   Confirm the actual 4A2 Pea layout. Test pod separation, power, heating
-  and chute sequencing independently before automating crew return.
+  and chute sequencing independently before flying with crew.
 
 - [ ] **Surface review menu** — On an Espoir sample return, try **3** and
   `REBOOT.`, then **2** with a local waypoint. Confirm a fresh science

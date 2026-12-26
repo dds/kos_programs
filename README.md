@@ -198,6 +198,27 @@ separation are manual. Test independent separation and chute deployment
 uncrewed before relying on them for recovery. The current 4A1 retains one
 of its four solar panels on the Onion after separation.
 
+### 4A1 Mun science and return
+
+Select `mun_lander_return` on the ScienceBox-equipped 4A1. The SPH build
+has the box above the Onion. The older VAB build lacks it. Keep the AR202,
+box and stage 0 chute on the pod, the Science Jr. below its built-in
+stage 1 separator, and the Pug and tagged `lander_decoupler` at stage 2.
+Do not add a second `return_decoupler`.
+
+1. Fly via 85 km Kerbin orbit to a 15 km polar Mun orbit. At
+   `LANDING_REVIEW`, select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").`
+   and `REBOOT.` to plan a daylight landing.
+2. Allow ten minutes for surface science. The flight computer collects
+   and verifies the ScienceBox records with transmission disabled.
+   A scientist can reset the experiments on EVA. Reboard before departure.
+3. At surface review choose **2** for a short hop to the active waypoint,
+   **1** to return, or **3** for the prompt. Each hop protects 1,100 m/s
+   for return and starts a new science session on landing.
+4. Return via 10 km Mun orbit. The profile prefers KSC, targets 46 km
+   Kerbin Pe and releases the propulsion and science rack in vacuum
+   before passive entry. Test separation, heating and parachutes uncrewed first.
+
 ### Programmed surface hops
 
 `cmd/hoproute` saves 1–16 explicit latitude/longitude pairs on the current

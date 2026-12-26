@@ -88,7 +88,8 @@ LOCAL FUNCTION _hopFinishRoute {
     }
     LOCAL espoir IS stateGet("vehicle","") = "Espoir".
     LOCAL mid IS stateGet("mission_id","").
-    IF economyReturn AND espoir AND (mid = "mun_lander_return" OR mid = "minmus_contract_lander_return") {
+    IF economyReturn AND ((espoir AND (mid = "mun_lander_return" OR mid = "minmus_contract_lander_return"))
+            OR (stateGet("vehicle","") = "4A1" AND mid = "mun_lander_return")) {
         // Keep the original SAMPLE_ENTRY route, hardware checks and Pe.
         SET nextName TO "SURFACE_RETURN_SETUP".
     } ELSE IF economyReturn {
