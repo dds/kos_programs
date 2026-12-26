@@ -51,12 +51,26 @@ LOCAL FUNCTION _cmdEarlyCapture {
     LOCAL originalPro IS nd:PROGRADE.
     LOCAL oldRad IS nd:RADIALOUT.
     LOCAL peTime IS TIME:SECONDS+ETA:PERIAPSIS.
-    IF NOT (ABS(originalUt-stateGetNum("burn_node_time",-1)) < 0.5
-            AND ABS(originalUt-peTime) < 5 AND ABS(nd:DELTAV:MAG-stateGetNum("burn_dv",-1)) < 0.25
-            AND originalPro < 0 AND nd:NORMAL = 0 AND ABS(oldRad) < 0.01
-            AND SHIP:PERIAPSIS >= 13000 AND SHIP:PERIAPSIS <= 20000
-            AND ETA:PERIAPSIS > 140 AND ETA:PERIAPSIS < latestLead) {
-        PRINT "Need original Pe capture with 140-"+latestLead+"s to Pe and 13-20km Pe. Node unchanged.". RETURN.
+    LOCAL lead IS peTime-TIME:SECONDS.
+    PRINT "Inbound "+moon+" Pe "+ROUND(SHIP:PERIAPSIS)+" m in "+ROUND(lead)+"s.".
+    IF lead >= latestLead {
+        PRINT "Too early. Original node retained. Retry at 1x near UT "+ROUND(peTime-MIN(480,latestLead-60))+".".
+        RETURN.
+    }
+    IF NOT (lead > 140) {
+        PRINT "Too late for early capture. Original node retained.". RETURN.
+    }
+    IF NOT (SHIP:PERIAPSIS >= 13000 AND SHIP:PERIAPSIS <= 20000) {
+        PRINT "Pe outside 13-20 km. Original node retained.". RETURN.
+    }
+    LOCAL savedShift IS originalUt-stateGetNum("burn_node_time",-1).
+    LOCAL dvShift IS nd:DELTAV:MAG-stateGetNum("burn_dv",-1).
+    IF NOT (ABS(savedShift) < 0.5 AND ABS(originalUt-peTime) < 5
+            AND ABS(dvShift) < 0.25 AND originalPro < 0 AND nd:NORMAL = 0 AND ABS(oldRad) < 0.01) {
+        PRINT "Original capture mismatch. Node unchanged.".
+        PRINT "UT drift "+ROUND(savedShift,3)+"s, Pe offset "+ROUND(originalUt-peTime,3)+"s, dV drift "+ROUND(dvShift,4).
+        PRINT "Prograde "+originalPro+" normal "+nd:NORMAL+" radial "+oldRad.
+        RETURN.
     }
 
     // Hyperbolic Kepler equation on the incoming branch. Future ship
