@@ -214,7 +214,7 @@ def replay(fault='',later=False,phase_drift=0):
             if fault=='timeout':env['KUNIVERSE'].REALTIME+=125
     env.update(NODE=node,fixture_wait=tick)
     for name in ('arrival_policy','assist_route','mun_trace'):
-        bind(env,(ROOT/f'lib/{name}.ks').read_text())
+        bind(env,(ROOT/f'lib/{name}.ks').read_text().replace('ADD nd.', 'fixture_add(nd).'))
     if fault.startswith('rotate'):
         model=env['_mtModel']
         def advance(*args):

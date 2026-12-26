@@ -375,7 +375,16 @@ GLOBAL FUNCTION phaseXing {
         stateRemove("munassist_pause").
         IF preview = stateGet("mission_id","") AND SHIP:BODY:NAME = "Kerbin"
                 AND stateGet("target","") = "MINMUS" {
-            yieldToPrompt("XING paused. Run RUNPATH("+CHAR(34)+"0:/cmd/munassist.ks"+CHAR(34)+"). for estimates. REBOOT. for normal departure.").
+            yieldToPrompt("XING paused. Run RUNPATH("+CHAR(34)+"0:/cmd/munassist.ks"+CHAR(34)+"). for estimates. REBOOT. for departure options.").
+            RETURN.
+        }
+    }
+    LOCAL viaMun IS stateGet("burn_departure_mun",LEXICON()).
+    IF viaMun:LENGTH > 0 OR (MUN_ASSIST_REVIEW > 0 AND getTarget("") = "MINMUS") {
+        IF DEFINED MUN_XING_READY {
+            IF munXing(viaMun) { RETURN. }
+        } ELSE {
+            yieldToPrompt("Mun route library unavailable. Reboot with a link before departure.").
             RETURN.
         }
     }

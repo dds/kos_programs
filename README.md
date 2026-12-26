@@ -75,7 +75,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/arrival.ks", "plan").` | Preview an arrival correction and hold for review; does not burn or advance the mission |
 | `RUNPATH("0:/cmd/arrival.ks", "status").` | Show actual arrival Pe, capture fuel estimate, correction spending and interrupted-burn reason without flying |
 | `RUNPATH("0:/cmd/assistsearch.ks").` | Manually search for a missing assist encounter around the existing node using the selected Espoir profile; restores the node and archives the candidate/diagnostics, never burns |
-| `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) from LKO before XING creates a node. Use `"pause"` on the pad to stop at XING |
+| `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) manually. Eligible polar flights show the [XING menu](#minmus-departure-menu) automatically |
 | `RUNPATH("0:/cmd/evecheck.ks").` | Compare direct and Eve-assisted Kerbin returns after Moho exit at an unapproved SOLAR_RETURN hold. Uses temporary nodes only |
 | `RUNPATH("0:/cmd/bplanecheck.ks").` | Read-only archived arrival snapshot: native patch elements/state vectors, B-plane consistency and last executor report; run at1x with idle controls |
 | `RUNPATH("0:/cmd/flybyscience.ks",1).` | Enable optional science on configured flybys at the next reboot; `0` disables it. Adds no maneuver allowance |
@@ -2593,6 +2593,57 @@ KSP's patch-lookahead depth limits how many future legs can be proven. Broad
 opportunity acquisition and native flight tests remain queued. Native compilation
 and compiled storage fit of these new bands also remain unverified.
 
+### Minmus departure menu
+
+A **fresh XING** offers a route choice on the 4A1 and 4A2 `minmus_lander`
+and `minmus_orbit` profiles and Espoir `minmus_lander` and
+`minmus_contract_lander_return`. Leave the active craft at 1× with a link,
+Abort clear and the engines idle. The mission targets a 15 km polar
+capture with no specified LAN or argument of periapsis. Keep the patch
+limit at 5 so KSP can show the full Kerbin → Mun → Kerbin → Minmus path.
+
+Wait for **MINMUS DEPARTURE** after the temporary comparison nodes disappear.
+There is no automatic selection.
+
+1. **Direct** runs the regular XING planner. Its actual departure time
+   and cost can differ from the sampled direct estimate.
+2. **Approve and fly via the Mun** refreshes the selected dates, rebuilds
+   the maneuver, checks the settled vector and native encounter sequence,
+   and starts the normal solar, alarm and burn sequence. Select this
+   experimental route more than ten minutes before departure. Quicksave
+   first and use an uncrewed test flight.
+3. **Prompt** leaves XING stopped. Run `REBOOT.` to compare again.
+
+Option 2 shows a reason when unavailable. XING traces the lowest estimated
+cost match in the survey. It requires a validated 25 km or higher Mun
+flyby, a polar Minmus encounter, at least 25 m/s of estimated savings,
+and enough current-stage fuel for departure, capture and another 100 m/s.
+The mission's landing and return reserve stays protected. The conservative
+departure duration must fit within a tenth of a parking orbit. Savings
+exclude finite burn losses and later corrections.
+
+Keep XING running through both Mun SOI transitions. At ignition and after
+departure it checks Mun clearance and the estimated velocity correction
+needed at Mun exit (at most 50 m/s by default). A small delivery error
+can lose the Minmus patch. BPLANE uses the actual orbit after Mun exit
+to reacquire or refine the encounter within the normal mission limits.
+A failed assisted departure holds for review. It cannot silently switch
+to a direct departure.
+
+An existing direct node or saved burn uses the previous resume path. To
+change an **unflown** transfer, stop the program, verify no departure
+thrust was applied and delete only that departure node. In low Kerbin
+orbit with throttle zero and Abort clear, run
+
+```kos
+RUNPATH("0:/cmd/transferretry.ks").
+REBOOT.
+```
+
+An approved assist resumes against its saved node and mission on reboot.
+Inspect any interrupted burn before changing the flight plan. To disable
+the menu on future departures set `MUN_ASSIST_REVIEW` to 0.
+
 ### Mun flyby preview
 
 Choose a Minmus mission with an XING phase, including 4A1 or Espoir
@@ -2626,7 +2677,7 @@ and the landing and return reserves.
 The command writes `0:/logs/archive/_diagnostics/munassist_*.log`. It
 creates no maneuver. The Lambert legs aim at body centers. Even `fits=True`
 still requires an offset flyby aim and a native patch trace before flight.
-After reviewing the report, `REBOOT.` continues ordinary direct XING.
+After reviewing the report, `REBOOT.` resumes XING and its route menu on eligible flights.
 The preview is separate from the existing fixed-node assist search.
 
 #### Verify a Mun flyby in the map
@@ -2682,7 +2733,7 @@ nodes still require the tighter tolerance after the wait.
 
 The trace does not arm a burn or set an alarm. It does not validate finite
 burn losses, correction authority or landing and return reserves. A normal
-`REBOOT.` with no node resumes the direct transfer.
+`REBOOT.` with no node starts a fresh XING comparison on eligible flights.
 
 ### Manual assist opportunity search
 

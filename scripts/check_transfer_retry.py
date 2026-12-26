@@ -60,6 +60,12 @@ def main():
         before=dict(state)
         assert not ks.call('_transferRetry',env)
         assert state==before
+    env,state=fixture()
+    state.update(burn_departure_mun={'status':'planned'})
+    assert not ks.call('_transferRetry',env) and 'burn_departure_mun' in state
+    state.pop('burn_departure_time')
+    state['burn_started']='false'
+    assert ks.call('_transferRetry',env) and 'burn_departure_mun' not in state
     assert SOURCE.index('bootPreamble().')<SOURCE.index('stateGet(')
     assert 'missionOverrideClear' not in SOURCE and 'executeManeuver' not in SOURCE
     print('PASS: no-thrust retry clears departure hold; preserves mission; ten rejection cases leave state untouched')

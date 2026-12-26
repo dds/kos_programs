@@ -36,7 +36,9 @@ def fixture(phase=0, inc=6):
                diagnosticArchiveClose=lambda *_:None,yieldToPrompt=rows.append)
     bind(env,(ROOT/'lib/solar_assist.ks').read_text())
     bind(env,(ROOT/'lib/aerobrake_ap_math.ks').read_text())
-    bind(env,XFER)
+    env.update(MUN_ASSIST_REVIEW=0,fixtureReady=False)
+    bind(env,(ROOT/'lib/mun_survey.ks').read_text())
+    bind(env,XFER.replace('IF DEFINED MUN_XING_READY','IF fixtureReady'))
     env['phaseTransfer']=lambda:rows.append('direct')
     bind(env,COMMAND.replace('RUNPATH(','fixture_load(').replace('RUNONCEPATH(','fixture_load('))
     return env,saved,rows

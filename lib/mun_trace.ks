@@ -1,4 +1,4 @@
-// Archive-only XING experiment. Check an ideal flyby against KSP's finite
+// Temporary-node XING survey. Check an ideal flyby against KSP's finite
 // patches. Only measurements survive removal of each temporary node.
 @LAZYGLOBAL OFF.
 
@@ -214,6 +214,7 @@ LOCAL FUNCTION _mtProbe {
     IF NOT _mtActive(ctx) { RETURN 0. }
     SET ctx["count"] TO ctx["count"]+1.
     SET row["status"] TO status.
+    SET row["offset"] TO offset.
     IF status <> "refine" AND status <> "polar-encounter" {
         SET ctx["reason"] TO status+" munPe="+row["munPe"]. RETURN 0.
     }
@@ -365,6 +366,7 @@ LOCAL FUNCTION _mtSolve {
             diagnosticArchiveLine(report,line+" captureDv="+row["capture"]+" totalDv="+(row["capture"]+row["dv"])
                 +" radial="+stamp[1]+" normal="+stamp[2]+" prograde="+stamp[3]
                 +" stageDv="+STAGE:DELTAV:VACUUM+" available="+SHIP:DELTAV:VACUUM).
+            SET ctx["solution"] TO row.
             RETURN "polar-encounter".
         }
         // Once the actual encounter is close, optimize its measured Pe and
@@ -413,6 +415,8 @@ LOCAL FUNCTION _mtSolve {
 
 GLOBAL FUNCTION munTrace {
     PARAMETER ctx, depart, meetUt, arrival.
+    SET ctx["solution"] TO 0.
+    SET ctx["reason"] TO "archive-unavailable".
     LOCAL report IS diagnosticArchiveOpen("muntrace").
     IF NOT report["READY"] { RETURN. }
     SET ctx["mission"] TO stateGet("mission_id","").
@@ -448,13 +452,88 @@ GLOBAL FUNCTION munTrace {
     SET ctx["start"] TO orbitalStateVectors(SHIP,depart,ctx["center"]).
     SET ctx["finish"] TO orbitalStateVectors(ctx["dest"],arrival,ctx["center"]).
     LOCAL outcome IS _mtSolve(ctx,report).
+    SET ctx["reason"] TO outcome.
     IF ctx["minLag"] = 1e30 { SET ctx["minLag"] TO -1. }
     LOCAL nodeFree IS SHIP = ctx["ship"] AND SHIP = KUNIVERSE:ACTIVEVESSEL AND NOT HASNODE.
-    IF NOT nodeFree { PRINT "Inspect the flight plan before resuming. Do not execute a test node.". }
+    IF NOT nodeFree { SET ctx["solution"] TO 0. PRINT "Inspect the flight plan before resuming. Do not execute a test node.". }
     diagnosticArchiveLine(report,"STATS muntrace result="+outcome+" probes="+ctx["count"]+" nodeFree="+nodeFree
         +" noBurn=True impulsiveOnly=True maxInitialWriteError="+ctx["maxInitial"]+" maxFinalWriteError="+ctx["maxFinal"]
         +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" maxSettledError="+ctx["maxSettled"]
         +" rawShiftM="+ctx["rawShift"]+" maxDepartureShiftM="+ctx["maxShift"]+" backtracks="+ctx["backtracks"]
         +" minLag="+ctx["minLag"]+" maxLag="+ctx["maxLag"]).
     diagnosticArchiveClose(report,"MUN TRACE").
+}
+
+// Rebuild a *new* executable node from the approved aim in the current
+// frame. Node components survive raw frame rotation. Compare the settled
+// readback against the independent Lambert vector in that same frame,
+// using the flight tolerance, then price KSP's patches.
+GLOBAL FUNCTION munFlightNode {
+    PARAMETER ctx.
+    WAIT 0.
+    IF NOT _mtActive(ctx) OR ctx["solution"] = 0 { RETURN 0. }
+    LOCAL center IS ctx["center"].
+    LOCAL live IS orbitalStateVectors(SHIP,ctx["depart"],center).
+    LOCAL aim IS orbitalStateVectors(ctx["via"],ctx["meetUt"],center).
+    LOCAL datum IS aim["p"]:NORMALIZED.
+    IF NOT (VDOT(ctx["datum"],datum) > 0.99) { RETURN 0. }
+    SET aim["p"] TO aim["p"]+previewReframe(ctx["solution"]["offset"],ctx["datum"],datum).
+    LOCAL leg IS solarTransferLeg(live,aim,ctx["dt"],center:MU).
+    IF leg = 0 OR NOT _mtActive(ctx) { RETURN 0. }
+    LOCAL stamp IS ctx["solution"]["stamp"].
+    LOCAL nd IS NODE(stamp[0],stamp[1],stamp[2],stamp[3]).
+    ADD nd. WAIT 0.02.
+    IF NOT rendezvousOwned(ctx["ship"],nd,stamp) { RETURN 0. }
+    LOCAL axis IS (POSITIONAT(ctx["via"],ctx["meetUt"])-center:POSITION):NORMALIZED.
+    LOCAL requested IS leg["departure"].
+    IF NOT (VDOT(datum,axis) > 0.99 AND requested:MAG > 0 AND requested:MAG <= 1100) {
+        rendezvousRelease(ctx["ship"],nd,stamp). RETURN 0.
+    }
+    LOCAL error IS (nd:DELTAV-previewReframe(requested,datum,axis)):MAG.
+    IF NOT (error <= MAX(0.001,requested:MAG*0.00001)) {
+        mLogWarn("Mun flight node readback error="+error+" m/s.").
+        rendezvousRelease(ctx["ship"],nd,stamp). RETURN 0.
+    }
+    LOCAL result IS assistEvaluate(nd,ctx["route"],LIST(ctx["via"],ctx["dest"]),0).
+    IF NOT rendezvousOwned(ctx["ship"],nd,stamp) { RETURN 0. }
+    IF result["OK"] AND ABS(result["LEGS"][0]["PE_UT"]-ctx["meetUt"]) < 12000
+            AND ABS(result["LEGS"][1]["PE_UT"]-ctx["arrival"]) < 12000
+            AND nd:ORBIT:NEXTPATCH:BODY = ctx["via"]
+            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:BODY = center
+            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:NEXTPATCH:BODY = ctx["dest"]
+            AND nd:ORBIT:NEXTPATCH:NEXTPATCH:NEXTPATCH:ECCENTRICITY > 1
+            AND rendezvousOwned(ctx["ship"],nd,stamp) AND sampleControlsIdle()
+            AND HOMECONNECTION:ISCONNECTED AND TIME:SECONDS < ctx["deadline"] {
+        SET ctx["flight"] TO result.
+        RETURN nd.
+    }
+    rendezvousRelease(ctx["ship"],nd,stamp).
+    RETURN 0.
+}
+
+// Finite thrust and propagation can lose the distant Minmus patch. Require
+// the real unpowered Mun passage and bound the velocity error at SOI exit.
+// BPLANE independently solves and admits any correction after the flyby.
+GLOBAL FUNCTION munExitCheck {
+    PARAMETER plan, first, startUt.
+    IF NOT (first:BODY:NAME = "Kerbin" AND first:PERIAPSIS > first:BODY:ATM:HEIGHT
+            AND first:HASNEXTPATCH AND first:NEXTPATCH:BODY:NAME = "Mun"
+            AND TIME:SECONDS+first:NEXTPATCHETA > startUt) { RETURN FALSE. }
+    LOCAL fly IS first:NEXTPATCH.
+    LOCAL peUt IS arrivalPatchPeUt(fly,TIME:SECONDS+first:NEXTPATCHETA).
+    IF NOT (peUt > startUt AND ABS(peUt-plan["viaUt"]) < 12000
+            AND fly:ECCENTRICITY > 1 AND fly:PERIAPSIS >= 25000
+            AND fly:HASNEXTPATCH AND fly:NEXTPATCH:BODY = first:BODY
+            AND fly:NEXTPATCH:PERIAPSIS > first:BODY:ATM:HEIGHT) { RETURN FALSE. }
+    LOCAL exitUt IS TIME:SECONDS+fly:NEXTPATCHETA.
+    IF NOT (exitUt > peUt AND plan["arrival"] > exitUt+3600) { RETURN FALSE. }
+    LOCAL dest IS BODY("Minmus").
+    LOCAL ctx IS LEXICON("via",fly:BODY,"center",first:BODY,"dest",dest,
+        "finish",orbitalStateVectors(dest,plan["arrival"],first:BODY)).
+    LOCAL start IS _mtExit(ctx,fly,exitUt).
+    LOCAL row IS LEXICON().
+    IF start = 0 OR _mtOnward(ctx,start,plan["arrival"]-exitUt,row) <> "refine" { RETURN FALSE. }
+    LOCAL gap IS row["err"]:MAG.
+    mLog("STATS mun-xing munPe="+fly:PERIAPSIS+" exitGapDv="+gap+" exitUt="+exitUt).
+    RETURN gap >= 0 AND gap <= MIN(ASSIST_DV_CAP,ASSIST_RESERVE_DV).
 }

@@ -25,6 +25,8 @@ GLOBAL MISSION_ASSIST_ROUTE IS LIST().
 GLOBAL MISSION_ASSIST_SEQUENCE IS LIST().
 GLOBAL MISSION_ASSIST_SETTINGS IS LEXICON().
 GLOBAL MISSION_ASSIST_SCIENCE IS 0.
+// Compare direct and Mun-assisted Minmus departures at fresh XING.
+GLOBAL MUN_ASSIST_REVIEW IS 0.
 // Preview at midpoint. A mission can offer an operator-reviewed vacuum route.
 GLOBAL ASSIST_MIDCOURSE_REVIEW IS 0.
 GLOBAL ASSIST_MIDCOURSE_PREVIEW IS 0.
@@ -129,6 +131,9 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
         LOCAL mType IS missionTypeDetect().
         LOCAL seq IS "".
         SET seq TO SEQUENCE.
+        IF mType = "kerbin_moon" AND MUN_ASSIST_REVIEW > 0 AND TARGET_ = "MINMUS" {
+            roots:ADD("mun_xing").
+        }
         IF mType = "interplanetary" AND seq:CONTAINS("XING") {
             roots:ADD("maneuver_intersystem").
         }

@@ -238,6 +238,12 @@ GLOBAL FUNCTION bootArchiveOnlyLibs {
 
 GLOBAL FUNCTION bootLibArchiveOnly {
     PARAMETER ln.
+    // An approved Mun flyby stays in XING across both SOI transitions.
+    // These three normally archive-only providers are needed on a dark reboot.
+    IF DEFINED MUN_ASSIST_REVIEW {
+        IF MUN_ASSIST_REVIEW > 0 AND TARGET_ = "MINMUS"
+                AND (ln = "xfer_plan" OR ln = "maneuver_transfer" OR ln = "lambert") { RETURN FALSE. }
+    }
     // A local intercept can reach PARK out of contact. Cache its solver
     // with the RDV band without expanding the usual XING installation.
     IF ln = "lambert" AND (SEQUENCE:CONTAINS("RDV")

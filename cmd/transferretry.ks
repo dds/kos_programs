@@ -13,6 +13,10 @@ LOCAL FUNCTION _cmdTransferretry {
         IF stateGet("phase", "") <> "XING" {
             mLogError("Transfer retry requires saved phase XING."). RETURN FALSE.
         }
+        IF stateGet("burn_departure_mun","") <> "" AND (stateGet("burn_started","false") = "true"
+                OR stateGet("burn_departure_time","") <> "") {
+            mLogError("Mun-assisted departure already started. Inspect the live trajectory."). RETURN FALSE.
+        }
         IF HASNODE {
             mLogError("Transfer retry requires the old node to be deleted first."). RETURN FALSE.
         }
@@ -49,7 +53,7 @@ LOCAL FUNCTION _cmdTransferretry {
     IF _transferRetry() {
         PRINT "Unflown departure attempt cleared. Mission and overrides retained.".
         IF stateGet("target","") = "MINMUS" {
-            PRINT "Testing a Mun assist? Run cmd/munassist.ks now, before REBOOT.".
+            PRINT "Eligible polar missions compare the Mun assist on fresh XING.".
         }
         PRINT "REBOOT to load updates and plan a new transfer from the current orbit.".
     }

@@ -24,10 +24,14 @@ original investigations, completed changes and superseded plans. Use the
   at UT 7780589 confirmed a 288.609 km Mun flyby and a 14.868 km Minmus
   Pe at 90.019°. The fixed-UT reference reduced apparent departure motion
   from 576.6 m to 14.4 m. Five temporary nodes, all removed, no burn.
-- [ ] **Mun assist flight assessment** — Compare the 967.2 m/s impulsive
-  estimate with a fresh direct route. The earlier UT 7772739 direct estimate
-  was 1,079.8 m/s. Quantify finite burn errors, correction cost and landing
-  and return reserves before implementing assisted flight.
+- [x] **Minmus XING comparison** — [Operator route choice](README.md#minmus-departure-menu)
+  for 4A1, 4A2 and Espoir polar missions. Saved-orbit replay covers
+  approval, edited nodes, reboot, SOI alarms and BPLANE handoff with
+  simulated controls and clock.
+- [ ] **First assisted flight** — Quicksave an uncrewed LKO test, choose
+  2, compare the fresh direct estimate with actual departure, corrections
+  and capture. Record the two `exitGapDv` measurements, Mun Pe and the
+  BPLANE outcome. Check reserve and both SOI alarms in KSP.
 - [ ] **Relay coverage** — Confirm `requireKerbin=0` at a far-side Mun or
   Minmus site in AUTO. Check actual signal at the LAND_ASSIST reboot.
 
