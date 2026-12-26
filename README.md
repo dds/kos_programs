@@ -2039,6 +2039,14 @@ KAC available, no node and at least 30 minutes to Pe, run
 100 km Pe. It requires the attached stage 1 return stack, a bound inbound
 45.5–46.5 km Pe and a clear orbit with affordable apoapsis repair.
 
+If the capsule has **already passed Kerbin** and is escaping toward
+the Sun on an ellipse with the same Pe, use
+`RUNPATH("0:/cmd/parkentry.ks","recapture").` instead. This **executes**
+an outbound braking burn with a radial correction to park at 100 km Pe.
+It checks the predicted orbit for intervening encounters and requires
+at least 100 m/s spare in the active stage. It refuses hyperbolic escapes,
+burns above 300 m/s and departures too close to the SOI boundary.
+
 Wait for **PARKED** and verify the new Pe and KAC wake before switching.
 Leave the program stopped. At the replacement wake 15 minutes before
 apoapsis, switch back on the outbound leg and `REBOOT.` The original

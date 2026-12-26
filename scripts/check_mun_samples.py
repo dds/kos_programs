@@ -405,7 +405,30 @@ def check_vacuum():
         assert env['HASNODE']==(case=='failed')
     print('PASS: pre-entry two-burn guards, live orbit mismatch, interruption, restart and no duplicate ignition')
 
+def check_first_pass_path():
+    env, _, home = solar_fixture()
+    ship = env['SHIP']
+    home.NAME = 'Kerbin'
+    ship.VERTICALSPEED = -416
+    ship.PERIAPSIS = 45839
+    ship.ORBIT = NS(BODY=home, HASNEXTPATCH=True, ECCENTRICITY=.98614,
+                    NEXTPATCH=NS(BODY=home.BODY), NEXTPATCHETA=370000)
+    env['ETA'] = NS(PERIAPSIS=42000)
+    path = env['_sampleEntryPath']
+    plan = Record(firstPass=True)
+    assert path(plan) and not path(Record(firstPass=False))
+    for obj, key, bad in ((ship,'VERTICALSPEED',416), (ship,'PERIAPSIS',100000),
+                          (ship.ORBIT,'NEXTPATCHETA',42100), (ship.ORBIT,'ECCENTRICITY',1.01),
+                          (ship.ORBIT.NEXTPATCH,'BODY',NS(NAME='Mun'))):
+        old = getattr(obj,key)
+        setattr(obj,key,bad)
+        assert not path(plan),key
+        setattr(obj,key,old)
+    print('PASS: C1.14 first pass precedes solar exit, reject outbound and intervening encounters')
+
+
 if __name__=='__main__':
+    check_first_pass_path()
     check_shield()
     check_retrofit()
     check_vacuum()

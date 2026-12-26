@@ -30,10 +30,22 @@ LOCAL FUNCTION _sampleIdentity {
         AND plan["launch"] = stateGetNum("launch_time",0) AND NOT ABORT.
 }
 
+LOCAL FUNCTION _sampleEntryPath {
+    PARAMETER plan.
+    IF NOT (SHIP:ORBIT:ECCENTRICITY >= 0 AND SHIP:ORBIT:ECCENTRICITY < 1) { RETURN FALSE. }
+    IF NOT SHIP:ORBIT:HASNEXTPATCH { RETURN TRUE. }
+    // A distant Ap can be outside Kerbin's SOI. A first-pass capsule
+    // enters the atmosphere before that exit and needs no second orbit.
+    RETURN plan:HASKEY("firstPass") AND plan["firstPass"] AND SHIP:BODY:NAME = "Kerbin"
+        AND SHIP:VERTICALSPEED < 0 AND SHIP:PERIAPSIS > 35000 AND SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT
+        AND SHIP:ORBIT:NEXTPATCH:BODY = SHIP:BODY:BODY
+        AND ETA:PERIAPSIS > 0 AND SHIP:ORBIT:NEXTPATCHETA > ETA:PERIAPSIS+600.
+}
+
 LOCAL FUNCTION _sampleEntryReady {
     PARAMETER plan, peLow, peHigh.
     RETURN _sampleIdentity(plan) AND sampleIdle() AND NOT phaseShouldYield
-        AND NOT SHIP:ORBIT:HASNEXTPATCH AND SHIP:ORBIT:ECCENTRICITY < 1
+        AND _sampleEntryPath(plan)
         AND SHIP:PERIAPSIS >= peLow AND SHIP:PERIAPSIS <= peHigh
         AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT AND sampleCapsuleOk().
 }
@@ -220,8 +232,12 @@ GLOBAL FUNCTION phaseSampleEntry {
         phaseAerobrake(_sampleReleaseOnDescent@).
         RETURN.
     }
+    IF NOT _sampleEntryPath(plan) {
+        mLogError("Sample entry held. No verified entry before SOI change. Pe="+SHIP:PERIAPSIS
+            +" vs="+SHIP:VERTICALSPEED+" ecc="+SHIP:ORBIT:ECCENTRICITY).
+        yieldToPrompt(). RETURN.
+    }
     IF dc = 0 OR dc:UID <> plan["capsule"] OR NOT sampleCapsuleOk() OR NOT sampleIdle()
-            OR SHIP:ORBIT:HASNEXTPATCH OR SHIP:ORBIT:ECCENTRICITY >= 1
             OR stateGet("sample_capsule_attempt",FALSE) {
         mLogError("Sample entry held. Verify capture, capsule hardware and stored science.").
         yieldToPrompt(). RETURN.
