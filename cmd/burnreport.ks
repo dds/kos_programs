@@ -13,9 +13,13 @@ LOCAL FUNCTION _cmdBurnreport {
     PRINT "Subsequent mission handoff (separate from strict cutoff result):".
     PRINT stateGet("last_burn_handoff", "No accepted handoff recorded for this cutoff.").
     PRINT "Saved attempt: phase=" + stateGet("phase", "")
+        + " burnPhase=" + stateGet("burn_phase", "")
+        + " pending=" + stateGet("burn_pending", "false")
         + " status=" + stateGet("burn_status", "")
         + " started=" + stateGet("burn_started", "false")
         + " reason=" + stateGet("burn_abort_reason", "").
+    PRINT "Map node present=" + HASNODE + " savedNodeUT=" + stateGetNum("burn_node_time", -1)
+        + " savedDv=" + ROUND(stateGetNum("burn_dv", 0), 3).
     PRINT "Current hardware: stage=" + STAGE:NUMBER + " ready=" + STAGE:READY
         + " thrust=" + ROUND(SHIP:THRUST,3).
     FOR eng IN SHIP:ENGINES {

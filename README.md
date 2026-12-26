@@ -2641,6 +2641,13 @@ departure, Mun, arrival order. For example, 4A1-Minmus-Lander2 reported
 RUNPATH("0:/cmd/munassist.ks","trace",7824652.6,7845165.4,8103811.3).
 ```
 
+If direct XING armed a burn before you stopped it, deleting the map node
+leaves the saved wait in place. For `node=False pending=true started=false`
+on this launch's XING attempt, **verify that no departure thrust was applied**,
+then run `RUNPATH("0:/cmd/transferretry.ks").` and retry the trace at the
+same prompt. **Do not reboot between commands.** For an interrupted burn
+or uncertain flight history, inspect `RUNPATH("0:/cmd/burnreport.ks").` first.
+
 Keep the vessel active at 1× with a link. This opt-in test adjusts the
 Mun aim point and measures the resulting exit velocity. It tries up to
 37 temporary nodes and removes each one it still owns. A successful

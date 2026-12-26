@@ -49,7 +49,7 @@ def encounter(parent, moon, lo, hi, now):
     return exit_ut,post_p,post_v
 
 
-def replay(fault=''):
+def replay(fault='',later=False):
     env,saved,rows=fixture()
     s=env['SHIP'];k=s.BODY
     k.HASBODY=False
@@ -62,10 +62,16 @@ def replay(fault=''):
     dest.SOIRADIUS=2247428
     mun.ORBIT=saved_orbit(k,12e6,0,1.7,0,0,0,0)
     dest.ORBIT=saved_orbit(k,47e6,0,.9,0,6,78,38)
-    s.ORBIT=saved_orbit(k,684994.5665257,.0001870814863,5.05764978495,7772802.51766,
-                        6.000151596,79.30162589,308.19841948)
-    s.ORBIT.INCLINATION=6.000151596
-    now=7772821.45766
+    if later:
+        s.ORBIT=saved_orbit(k,684991.42758394626,.00018303852578128429,2.2852053273383937,7775769.2362226089,
+                            6.000142825769,79.3021067014,310.49599955)
+        s.ORBIT.INCLINATION=6.000142825769
+        now=7776070.836
+    else:
+        s.ORBIT=saved_orbit(k,684994.5665257,.0001870814863,5.05764978495,7772802.51766,
+                            6.000151596,79.30162589,308.19841948)
+        s.ORBIT.INCLINATION=6.000151596
+        now=7772821.45766
     env['TIME'].SECONDS=now
     saved.update(vehicle='4A1',mission_id='minmus_lander')
     env.update(action='trace',departUt=7824652.6,munUt=7845165.4,arrivalUt=8103811.3,
@@ -73,6 +79,13 @@ def replay(fault=''):
     if fault=='late':env['departUt']=now+599
     if fault=='existing':env['HASNODE']=True
     if fault=='abort':env['ABORT']=True
+    if fault in ('pending','started','foreign','pilot'):
+        saved.update(launch_time=7772349,burn_launch_time=7772349,burn_phase='XING',burn_body='Kerbin',
+                     burn_mission_id=saved['mission_id'],burn_pending='true',burn_started='false',
+                     burn_node_time=7777511.19,burn_dv=917.36028)
+        if fault=='started':saved['burn_started']='true'
+        if fault=='foreign':saved['burn_launch_time']-=1
+        if fault=='pilot':s.CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=.1)
     original=saved.copy()
     made=[]
     class Patched(Node):
@@ -109,22 +122,27 @@ def replay(fault=''):
     return env,rows,made
 
 
-def check_replay():
-    env,rows,made=replay()
+def check_replay(later=False):
+    env,rows,made=replay(later=later)
     assert 'result=polar-encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
     metrics=dict(word.split('=',1) for word in rows[-2].split() if '=' in word)
     assert 289000<float(metrics['munPe'])<290000
     assert 14500<=float(metrics['minmusPe'])<=15000 and abs(float(metrics['inc'])-90)<.5
-    assert abs(float(metrics['departureDv'])-863.7)<.1 and 960<float(metrics['totalDv'])<964
+    assert abs(float(metrics['departureDv'])-(863.91 if later else 863.7))<.1 and 960<float(metrics['totalDv'])<964
     assert 1<len(made)<=37 and all(not n.alive for n in made) and not env['HASNODE']
     print('PASS: 4A1 Lander2 replay reaches a polar Minmus encounter via the Mun and removes all temporary nodes')
 
 
 def check_stops():
-    for fault in ('late','abort','existing','truncated','impact','frame','edited','link','timeout'):
+    for fault in ('pending','started','foreign','pilot','abort','existing'):
+        env,rows,made=replay(fault,later=True)
+        assert not made and 'blocked action=trace' in rows[0],fault
+        assert any('transferretry.ks' in row for row in rows)==(fault=='pending'),(fault,rows)
+        if fault=='pending':assert 'node=False pending=true started=false' in rows[0] and '917.36' in rows[0]
+    for fault in ('late','truncated','impact','frame','edited','link','timeout'):
         env,rows,made=replay(fault)
         assert not any('polar-encounter' in row for row in rows),fault
-        if fault in ('late','abort','existing'):assert not made and not rows
+        if fault=='late':assert not made and not rows
         elif fault=='edited':assert made[0].alive and 'nodeFree=False' in rows[-1]
         else:assert len(made)==1 and not made[0].alive and not env['HASNODE'],fault
     print('PASS: unsafe, edited, truncated and interrupted traces never report a successful encounter')
@@ -132,4 +150,5 @@ def check_stops():
 
 if __name__=='__main__':
     check_replay()
+    check_replay(later=True)
     check_stops()

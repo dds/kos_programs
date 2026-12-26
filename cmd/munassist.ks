@@ -191,6 +191,36 @@ LOCAL FUNCTION _maReport {
     diagnosticArchiveLine(report,row).
 }
 
+// Removing a map node does not remove the maneuver executor's saved wait.
+// Explain the interlock without changing the attempt or creating probe nodes.
+LOCAL FUNCTION _maBlocked {
+    IF SHIP <> KUNIVERSE:ACTIVEVESSEL { PRINT "Select this craft before running Mun assist.". RETURN. }
+    LOCAL pending IS stateGet("burn_pending","false").
+    LOCAL started IS stateGet("burn_started","").
+    LOCAL phase IS stateGet("burn_phase","").
+    LOCAL report IS diagnosticArchiveOpen("munassist").
+    diagnosticArchiveLine(report,"STATS munassist blocked action="+action+" node="+HASNODE
+        +" pending="+pending+" started="+started+" burnPhase="+phase
+        +" savedNodeUT="+stateGetNum("burn_node_time",-1)+" dv="+ROUND(stateGetNum("burn_dv",0),2)).
+    diagnosticArchiveLine(report,"Abort="+ABORT+" warp="+WARP+" settled="+KUNIVERSE:TIMEWARP:ISSETTLED
+        +" thrust="+SHIP:THRUST+" throttle="+SHIP:CONTROL:MAINTHROTTLE
+        +" pilot="+SHIP:CONTROL:PILOTMAINTHROTTLE).
+    IF NOT sampleControlsIdle() {
+        diagnosticArchiveLine(report,"Wait at 1x with Abort clear, thrust and both throttles zero.").
+    } ELSE IF HASNODE {
+        diagnosticArchiveLine(report,"Inspect the existing map node before tracing. No node removed.").
+    } ELSE IF pending = "true" AND started = "false" AND phase = "XING" AND stateGet("phase","") = "XING"
+            AND stateGet("burn_body","") = "Kerbin" AND stateGet("burn_mission_id","") = stateGet("mission_id","")
+            AND stateGetNum("burn_launch_time",-1) = stateGetNum("launch_time",0) {
+        diagnosticArchiveLine(report,"Saved XING wait without a node. ONLY if no departure thrust was applied:").
+        diagnosticArchiveLine(report,"RUNPATH("+CHAR(34)+"0:/cmd/transferretry.ks"+CHAR(34)+").").
+        diagnosticArchiveLine(report,"Then retry Mun assist here without rebooting.").
+    } ELSE {
+        diagnosticArchiveLine(report,"Inspect the saved burn with cmd/burnreport.ks before proceeding.").
+    }
+    diagnosticArchiveClose(report,"MUN ASSIST").
+}
+
 LOCAL FUNCTION _cmdMunassist {
     IF NOT HOMECONNECTION:ISCONNECTED OR SHIP:BODY:NAME <> "Kerbin" {
         PRINT "Requires a link at Kerbin.". RETURN.
@@ -206,9 +236,8 @@ LOCAL FUNCTION _cmdMunassist {
     IF stateGetNum("burn_departure_time",-1) >= 0 {
         PRINT "Departure already recorded. Run the preview before the transfer burn.". RETURN.
     }
-    IF NOT sampleIdle() {
-        PRINT "Requires active craft at 1x, throttle zero, no node or pending burn, Abort clear.". RETURN.
-    }
+    RUNONCEPATH("0:/lib/diagnostic_log.ks").
+    IF NOT sampleIdle() { _maBlocked(). RETURN. }
     IF action = "pause" AND SHIP:STATUS = "PRELAUNCH" AND stateGet("phase","") = "PRELAUNCH" {
         stateSet("munassist_pause",mid).
         PRINT "One stop requested before XING. REBOOT. for normal launch.".
@@ -219,7 +248,6 @@ LOCAL FUNCTION _cmdMunassist {
             OR SHIP:APOAPSIS > 150000 OR SHIP:ORBIT:ECCENTRICITY > 0.02 OR SHIP:ORBIT:INCLINATION > 10 {
         PRINT "Use pause at held PRELAUNCH, or preview at stopped XING in near-circular low Kerbin orbit.". RETURN.
     }
-    RUNONCEPATH("0:/lib/diagnostic_log.ks").
     RUNONCEPATH("0:/lib/lambert.ks").
     RUNONCEPATH("0:/lib/aerobrake_ap_math.ks").
     RUNONCEPATH("0:/lib/sample_return_math.ks").

@@ -48,6 +48,9 @@ LOCAL FUNCTION _cmdTransferretry {
 
     IF _transferRetry() {
         PRINT "Unflown departure attempt cleared. Mission and overrides retained.".
+        IF stateGet("target","") = "MINMUS" {
+            PRINT "Testing a Mun assist? Run cmd/munassist.ks now, before REBOOT.".
+        }
         PRINT "REBOOT to load updates and plan a new transfer from the current orbit.".
     }
 }

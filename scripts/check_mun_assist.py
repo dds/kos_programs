@@ -137,7 +137,9 @@ def check_holds():
         before=saved.copy()
         env['_cmdMunassist']()
         assert saved==before and env['HASNODE']==(fault=='node')
-        if fault in ('node','abort','burn'): assert not rows
+        if fault in ('node','abort','burn'):
+            assert 'blocked action=preview' in rows[0] and not any('Gain' in row for row in rows)
+            assert not any('transferretry' in row for row in rows)
         else: assert 'interrupted' in rows[1] and not any('Gain' in row for row in rows)
     print('PASS: busy or interrupted previews cannot publish a comparison or alter mission state')
 
