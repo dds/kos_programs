@@ -23,7 +23,10 @@ LOCAL FUNCTION _assistMidcourseHold {
     }
     mLogError("STATS assist-mcc decision=hold reason=" + reason).
     PRINT "Assist preview needs review: " + reason + "; no correction authorized.".
-    PRINT "Inspect the archived original vector; arrival action replan discards the retained node and retries.".
+    IF stateGet("phase","") = "CAPTURE" {
+        PRINT "Inspect any node. When idle with no node, run".
+        PRINT "RUNPATH("+CHAR(34)+"0:/cmd/assistmcc.ks"+CHAR(34)+","+CHAR(34)+"decline"+CHAR(34)+"). REBOOT.".
+    } ELSE { PRINT "Inspect the archived original vector. Arrival replan discards the retained node and retries.". }
     yieldToPrompt().
     RETURN FALSE.
 }
@@ -35,6 +38,8 @@ LOCAL FUNCTION _assistMccPolicy {
 
 LOCAL FUNCTION _assistMccPrompt {
     PARAMETER record.
+    // At SOI the caller compares this restored proposal with live pass quotes.
+    IF record:HASKEY("slot") AND record["slot"] = 3 { RETURN TRUE. }
     PRINT "Vacuum assist for review. Burn " + ROUND(assistSearchMagnitude(record["choice"]),3)
         + " m/s at UT " + ROUND(record["ut"],1).
     FOR leg IN record["legs"] {
@@ -42,7 +47,18 @@ LOCAL FUNCTION _assistMccPrompt {
     }
     PRINT "Correction + capture "+ROUND(record["total"],1)+" vs direct >= "
         + ROUND(record["direct"],1)+" m/s. Approve before UT "+ROUND(record["expiry"],1)+".".
-    FOR action IN LIST("approve","decline") {
+    LOCAL actions IS LIST("decline","approve").
+    IF DEFINED DUNA_HAS_PASS_PREVIEW {
+        PRINT "1 decline = direct     2 approve = vacuum assist".
+        PRINT "3 air = direct, pause at Duna for atmospheric review".
+        actions:ADD("air").
+        IF record["legs"][1]["BODY"] = "Duna" {
+            PRINT "4 combined = Ike assist, then pause at Duna for review".
+            actions:ADD("combined").
+        }
+        PRINT "No drag credit. Every pass requires separate approval.".
+    }
+    FOR action IN actions {
         PRINT "RUNPATH("+CHAR(34)+"0:/cmd/assistmcc.ks"+CHAR(34)+","+CHAR(34)+action+CHAR(34)+").".
     }
     PRINT "Then REBOOT. Direct maneuver restored. Atmospheric entry excluded.".
@@ -53,9 +69,12 @@ LOCAL FUNCTION _assistMccPrompt {
 LOCAL FUNCTION _assistMccResume {
     PARAMETER saved.
     PARAMETER targetBody.
+    LOCAL origin IS "REFINE_BPLANE".
+    IF saved:HASKEY("slot") AND saved["slot"] = 3 { SET origin TO "CAPTURE". }
+    IF stateGet("phase","") <> origin { RETURN _assistMidcourseHold("review-phase-changed"). }
     IF saved["status"] = "review" { RETURN _assistMccPrompt(saved). }
     IF (saved["status"] <> "approved" AND saved["status"] <> "declined")
-            OR stateGet("phase","") <> "REFINE_BPLANE" OR NOT assistSearchIdle()
+            OR NOT assistSearchIdle()
             OR saved["body"] <> SHIP:BODY:NAME OR stateGet("assist_flight",LEXICON()):LENGTH > 0 {
         RETURN _assistMidcourseHold("wrong-context-or-interrupted-approval").
     }
@@ -71,6 +90,12 @@ LOCAL FUNCTION _assistMccResume {
     }
     LOCAL record IS saved:COPY.
     IF saved["status"] = "declined" {
+        IF saved:HASKEY("air") AND saved["air"] {
+            IF stateGet("duna_trial",LEXICON()):LENGTH > 0 OR _assistMccPolicy() <> saved["policy"] {
+                RETURN _assistMidcourseHold("trial-or-policy-changed").
+            }
+            stateSet("duna_trial",LEXICON("step","armed","mission",saved["mission"],"launch",saved["launch"])).
+        }
         SET record["status"] TO "done". SET record["declined"] TO TRUE.
         stateSet("assist_mcc_preview",record).
         RETURN TRUE.
@@ -81,6 +106,10 @@ LOCAL FUNCTION _assistMccResume {
             OR NOT xferSeq:CONTAINS("ASSIST") OR NOT xferSeq:CONTAINS("ASSIST_COAST")
             OR assistGoalMode(MISSION_ASSIST_ROUTE) <> "ORBIT" {
         RETURN _assistMidcourseHold("approval-expired-or-policy-changed").
+    }
+    IF origin = "CAPTURE" AND (SHIP:BODY <> targetBody OR NOT saved["seeded"]
+            OR arrivalPatchPeUt(SHIP:ORBIT,TIME:SECONDS) <= saved["ut"]+300) {
+        RETURN _assistMidcourseHold("arrival-window-changed").
     }
     LOCAL settings IS assistContinuationSettings().
     LOCAL bodies IS assistRouteBodies(MISSION_ASSIST_ROUTE).
@@ -127,6 +156,8 @@ LOCAL FUNCTION _assistMccResume {
     SET flight["reserve"] TO limits["RESERVE_DV"].
     SET flight["mccMax"] TO MIN(saved["total"]+1,direct["COST"]-limits["MIN_GAIN"]-saved["guard"]).
     SET flight["mccCap"] TO cap.
+    IF origin = "CAPTURE" { SET flight["arrivalPeUt"] TO arrivalPatchPeUt(SHIP:ORBIT,TIME:SECONDS). }
+    IF saved:HASKEY("combined") AND saved["combined"] { SET flight["reviewPass"] TO TRUE. }
     SET flight["mccPolicy"] TO configLiteral(LIST(MISSION_ASSIST_ROUTE,settings)).
     _bplaneReserveCorrection(nd,targetBody).
     assistStorePlan(flight,nd).
@@ -173,22 +204,27 @@ GLOBAL FUNCTION previewMidcourseAssist {
         IF previous:HASKEY("declined") AND previous["declined"] { RETURN TRUE. }
     }
     IF checkOnly OR ASSIST_MIDCOURSE_PREVIEW <= 0 { RETURN TRUE. }
-    IF stateGet("phase","") <> "REFINE_BPLANE" OR missionTypeDetect() <> "interplanetary"
+    LOCAL atCapture IS stateGet("phase","") = "CAPTURE".
+    IF (NOT atCapture AND stateGet("phase","") <> "REFINE_BPLANE") OR missionTypeDetect() <> "interplanetary"
             OR MISSION_ASSIST_ROUTE:LENGTH < 2 { RETURN TRUE. }
     IF stateGet("duna_trial",LEXICON()):LENGTH > 0 { RETURN TRUE. }
-    LOCAL slot IS _assistCruiseSlot(targetBody).
+    LOCAL slot IS 3.
+    IF atCapture {
+        IF SHIP:BODY <> targetBody OR targetBody:NAME <> "Duna" OR nd <> 0
+                OR stateGet("assist_flight",LEXICON()):LENGTH > 0 { RETURN TRUE. }
+    } ELSE { SET slot TO _assistCruiseSlot(targetBody). }
     IF slot < 0 { RETURN TRUE. }
     IF _assistMidcourseBound(previous,targetBody) {
         LOCAL lastSlot IS 0.
         IF previous:HASKEY("slot") { SET lastSlot TO previous["slot"]. }
-        IF slot <= lastSlot OR TIME:SECONDS < previous["ut"]+21600 { RETURN TRUE. }
+        IF slot <= lastSlot OR (NOT atCapture AND TIME:SECONDS < previous["ut"]+21600) { RETURN TRUE. }
     }
-    // Planetary cruise only, not a late moon-transfer refinement.
+    // Planetary transfers only, including their arrival checkpoint.
     IF NOT targetBody:HASBODY { RETURN TRUE. }
-    IF targetBody:BODY:HASBODY OR SHIP:BODY <> targetBody:BODY { RETURN TRUE. }
+    IF targetBody:BODY:HASBODY OR (NOT atCapture AND SHIP:BODY <> targetBody:BODY) { RETURN TRUE. }
     LOCAL passReport IS "".
     IF DEFINED DUNA_HAS_PASS_PREVIEW {
-        IF assistSearchIdle() { SET passReport TO dunaPassReview("midcourse",nd). }
+        IF NOT atCapture AND assistSearchIdle() { SET passReport TO dunaPassReview("midcourse",nd). }
     }
     IF NOT HOMECONNECTION:ISCONNECTED {
         mLog("STATS assist-mcc decision=skip reason=no-archive-link"). RETURN TRUE.
@@ -215,20 +251,26 @@ GLOBAL FUNCTION previewMidcourseAssist {
     }
     SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],ASSIST_RESERVE_DV).
     SET limits["RESERVE_DV"] TO MAX(limits["RESERVE_DV"],MAX(CAPTURE_RESERVE_DV,BPLANE_CAPTURE_MARGIN)).
+    IF atCapture {
+        SET limits["CHANGE_DV"] TO MIN(50,_bplaneTrimCap(targetBody,MIN(REFINE_BPLANE_DV_CAP,ASSIST_DV_CAP))).
+        IF limits["CHANGE_DV"] <= limits["MIN_BURN_DV"] { RETURN TRUE. }
+    }
     LOCAL nodeDv IS 0.
     IF NOT seeded { SET nodeDv TO nd:DELTAV:MAG. }
     LOCAL duration IS arrivalBurnSeconds(nodeDv+limits["CHANGE_DV"]).
     IF NOT (duration >= 0 AND duration < 1e30) {
         mLog("STATS assist-mcc decision=skip reason=unavailable-burn-duration"). RETURN TRUE.
     }
-    LOCAL epoch IS TIME:SECONDS+arrivalCorrectionLead(duration).
-    IF seeded { SET epoch TO MAX(epoch,TIME:SECONDS+600+duration/2). }
-    ELSE { SET epoch TO nd:TIME. }
+    LOCAL epoch IS TIME:SECONDS+600+duration/2.
+    IF NOT seeded { SET epoch TO nd:TIME. }
+    ELSE IF NOT atCapture { SET epoch TO MAX(epoch,TIME:SECONDS+arrivalCorrectionLead(duration)). }
     SET limits["STOP_UT"] TO epoch-duration/2-180.
     // Do not consume final approach time or a nearly due correction.
-    IF NOT SHIP:ORBIT:HASNEXTPATCH { RETURN TRUE. }
+    LOCAL boundary IS 0.
+    IF atCapture { SET boundary TO arrivalPatchPeUt(SHIP:ORBIT,TIME:SECONDS)-300. }
+    ELSE IF SHIP:ORBIT:HASNEXTPATCH { SET boundary TO TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA. }
     IF NOT (limits["STOP_UT"] > TIME:SECONDS+limits["GAME_SECONDS"]+5
-            AND epoch+duration/2+SOI_BUFFER_TIME < TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA) {
+            AND epoch+duration/2+SOI_BUFFER_TIME < boundary) {
         mLog("STATS assist-mcc decision=skip reason=insufficient-time"). RETURN TRUE.
     }
     LOCAL owner IS assistSearchContext(nd,epoch).
@@ -246,7 +288,7 @@ GLOBAL FUNCTION previewMidcourseAssist {
     IF NOT reportState["COMPLETE"] { RETURN TRUE. }
     LOCAL record IS LEXICON("mission",owner["MISSION"],"launch",owner["LAUNCH"],
         "vehicle",stateGet("vehicle",""),"target",targetBody:NAME,"status","started",
-        "slot",slot,"ut",epoch,"axes",owner["BASE"],"seeded",seeded,"report",reportState["PATH"]).
+        "slot",slot,"body",SHIP:BODY:NAME,"ut",epoch,"axes",owner["BASE"],"seeded",seeded,"report",reportState["PATH"]).
     // Save before the first mutation. A reboot cannot silently repeat an
     // interrupted experiment, even if its temporary node survived.
     stateSet("assist_mcc_preview",record).
@@ -308,7 +350,6 @@ GLOBAL FUNCTION previewMidcourseAssist {
                 AND TIME:SECONDS < limits["STOP_UT"] AND assistContinuationSettings():LENGTH > 0 {
             SET record TO record:COPY.
             SET record["status"] TO "review".
-            SET record["body"] TO SHIP:BODY:NAME.
             SET record["policy"] TO _assistMccPolicy().
             SET record["choice"] TO result["AXES"].
             SET record["legs"] TO result["LEGS"].

@@ -28,6 +28,16 @@ LOCAL FUNCTION _dunaApSpeed {
     RETURN SQRT(2*planet:MU*(1/ra-1/(ra+planet:RADIUS+peri))).
 }
 
+// Keep the powered reference usable even without atmospheric data.
+GLOBAL FUNCTION dunaDirectCaptureDv {
+    LOCAL patch IS SHIP:ORBIT.
+    LOCAL planet IS SHIP:BODY.
+    IF NOT (patch:ECCENTRICITY > 1 AND patch:ECCENTRICITY < 1e6 AND TARGET_AP >= 0)
+            OR NOT capturePeriapsisOk(patch:PERIAPSIS) OR patch:PERIAPSIS <= planet:ATM:HEIGHT { RETURN -1. }
+    LOCAL incoming IS SQRT(planet:MU*(1+patch:ECCENTRICITY)/(planet:RADIUS+patch:PERIAPSIS)).
+    RETURN incoming-_dunaApSpeed(planet,patch:PERIAPSIS,MAX(TARGET_AP,patch:PERIAPSIS)).
+}
+
 GLOBAL FUNCTION dunaTrialQuote {
     PARAMETER pe.
     LOCAL planet IS SHIP:BODY.
@@ -45,7 +55,7 @@ GLOBAL FUNCTION dunaTrialQuote {
     LOCAL radius_ IS planet:RADIUS+patch:PERIAPSIS.
     LOCAL incoming IS SQRT(planet:MU*(1+patch:ECCENTRICITY)/radius_).
     LOCAL capture IS incoming-_dunaApSpeed(planet,patch:PERIAPSIS,apo).
-    LOCAL direct IS incoming-_dunaApSpeed(planet,patch:PERIAPSIS,MAX(TARGET_AP,patch:PERIAPSIS)).
+    LOCAL direct IS dunaDirectCaptureDv().
     LOCAL lower IS _dunaApSpeed(planet,apo,patch:PERIAPSIS)-_dunaApSpeed(planet,apo,pe).
     LOCAL lift IS _dunaApSpeed(planet,apo,CAPTURE_PE)-_dunaApSpeed(planet,apo,pe).
     LOCAL trim IS _dunaApSpeed(planet,CAPTURE_PE,apo)-_dunaApSpeed(planet,CAPTURE_PE,TARGET_AP).

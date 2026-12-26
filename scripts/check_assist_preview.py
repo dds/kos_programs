@@ -354,7 +354,7 @@ def check_native_reference_drift_allowance():
     proof=env['assistEvaluate'](nd,route,env['assistRouteBodies'](route),0,'','Sun')
     assert proof['OK']
     guard=.01
-    ctx=Map(NODE=nd,BODY=env['SHIP'].BODY,LIMITS=limits,DIRECT=Map(COST=proof['COST']+100),
+    ctx=Map(PHASE=state["phase"],NODE=nd,BODY=env['SHIP'].BODY,LIMITS=limits,DIRECT=Map(COST=proof['COST']+100),
             BASE_HAS_ROUTE=False,PRICE_GUARD_DV=guard)
     env['SHIP'].DELTAV.VACUUM=proof['COST']+limits['RESERVE_DV']+guard/2
     assert not env['_assistSearchAdmissible'](ctx,proof)

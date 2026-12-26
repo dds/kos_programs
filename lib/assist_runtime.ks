@@ -173,6 +173,12 @@ GLOBAL FUNCTION assistFlightHandoff {
     LOCAL values IS flight["settings"].
     LOCAL firstPhase IS values["SEQUENCE"][0].
     SET flight TO assistFlightStore(flight,"handoff").
+    // Never reuse atmospheric predictions across a moon encounter.
+    IF flight:HASKEY("reviewPass") AND flight["reviewPass"] AND firstPhase = "CAPTURE"
+            AND values["TARGET_"] = "Duna" AND SHIP:BODY:NAME = "Duna"
+            AND stateGet("duna_trial",LEXICON()):LENGTH = 0 {
+        stateSet("duna_trial",LEXICON("step","armed","mission",flight["mission"],"launch",flight["launch"])).
+    }
     missionOverrideUpdate(values).
     stateSet("target",values["TARGET_"]).
     stateSaveReloadState("ASSIST_TERMINAL",firstPhase,bootLibBandForPhase(firstPhase,"")).

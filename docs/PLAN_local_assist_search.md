@@ -327,6 +327,13 @@ approach. Save the checkpoint index before probing. A completed midpoint
 can be followed by one preview at each of the existing cruise wakes near
 75% and 90%. A decline or armed Duna pass suppresses later previews.
 The ignition callback rechecks native route, cost, node and fuel.
+Duna CAPTURE uses one more bounded search from an empty maneuver plan.
+This search changes the inbound trajectory before capture. Partial powered
+capture followed by an Ike flyby remains future work. Slot 3 shares the
+cruise correction ledger and validates burn timing against the live Pe,
+the first flyby and any earlier patch boundary. A combined selection carries
+only a request to review braking into the terminal Duna handoff. The pass
+controller still requires an independent quote and approval on that orbit.
 Native acquisition and approved execution await flight validation.
 
 Relevant native API references: [future-position prediction](https://ksp-kos.github.io/KOS/commands/prediction.html),

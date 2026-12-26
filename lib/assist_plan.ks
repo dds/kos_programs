@@ -12,8 +12,13 @@ LOCAL FUNCTION _assistFallback {
 
 LOCAL FUNCTION _assistApproved {
     PARAMETER flight. PARAMETER evidence.
-    RETURN ALLNODES:LENGTH = 1 AND SHIP = KUNIVERSE:ACTIVEVESSEL AND assistFlightIdle()
-        AND NEXTNODE:DELTAV:MAG > 0.3 AND NEXTNODE:DELTAV:MAG <= flight["mccCap"]
+    IF NOT HASNODE OR ALLNODES:LENGTH <> 1 OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT assistFlightIdle() { RETURN FALSE. }
+    IF flight:HASKEY("arrivalPeUt") {
+        LOCAL seconds IS arrivalBurnSeconds(NEXTNODE:DELTAV:MAG).
+        IF NOT (seconds >= 0 AND seconds < 1e30 AND SHIP:BODY:NAME = "Duna"
+                AND NEXTNODE:TIME+seconds/2+120 < MIN(flight["arrivalPeUt"],evidence["LEGS"][0]["PE_UT"])) { RETURN FALSE. }
+    }
+    RETURN NEXTNODE:DELTAV:MAG > 0.3 AND NEXTNODE:DELTAV:MAG <= flight["mccCap"]
         AND evidence["COST"] <= flight["mccMax"] AND ASSIST_MIDCOURSE_REVIEW > 0
         AND stateGet("duna_trial",LEXICON()):LENGTH = 0
         AND MISSION_ASSIST_ROUTE:LENGTH = flight["route"]:LENGTH
@@ -98,9 +103,12 @@ GLOBAL FUNCTION phaseAssist {
             mLogSummary("STATS assist correction decision=skip reason=gain-no-longer-present").
         } ELSE {
             LOCAL duration IS arrivalBurnSeconds(NEXTNODE:DELTAV:MAG).
-            IF NOT (duration >= 0 AND duration < 1e30 AND SHIP:ORBIT:HASNEXTPATCH
+            LOCAL boundary IS 0.
+            IF SHIP:ORBIT:HASNEXTPATCH { SET boundary TO TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA. }
+            IF flight:HASKEY("arrivalPeUt") { SET boundary TO arrivalPatchPeUt(SHIP:ORBIT,TIME:SECONDS). }
+            IF NOT (duration >= 0 AND duration < 1e30
                     AND NEXTNODE:TIME-duration/2 > TIME:SECONDS+30
-                    AND NEXTNODE:TIME+duration/2+120 < TIME:SECONDS+SHIP:ORBIT:NEXTPATCHETA) {
+                    AND NEXTNODE:TIME+duration/2+120 < boundary) {
                 assistFlightHold("correction-window-changed"). RETURN.
             }
             SET flight TO assistFlightStore(flight,"burning").

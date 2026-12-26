@@ -240,7 +240,7 @@ GLOBAL FUNCTION assistSearchVectors {
     IF zero["ELIGIBLE"] { SET best TO zero. SET best["OK"] TO TRUE. }
     SET budget["GUIDED"] TO 0.
     // Seek a moon on either side of its parent's vacuum flyby.
-    LOCAL guide IS ctx["PHASE"] = "REFINE_BPLANE" AND ctx["BODIES"]:LENGTH >= 2
+    LOCAL guide IS (ctx["PHASE"] = "REFINE_BPLANE" OR ctx["PHASE"] = "CAPTURE") AND ctx["BODIES"]:LENGTH >= 2
             AND ((ctx["SEEK"] = 0 AND ctx["BODIES"][0]:HASBODY
                 AND ctx["BODIES"][0]:BODY = ctx["BODIES"][ctx["BODIES"]:LENGTH-1])
             OR (ctx["BODIES"]:LENGTH = 2 AND ctx["BODIES"][1]:HASBODY

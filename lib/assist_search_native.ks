@@ -251,6 +251,7 @@ GLOBAL FUNCTION _assistSearchAdmissible {
     IF nd:DELTAV:MAG > 0 { SET duration TO arrivalBurnSeconds(nd:DELTAV:MAG). }
     IF NOT (duration >= 0 AND duration < 1e30 AND nd:ORBIT:BODY = ctx["BODY"]
             AND nd:TIME-duration/2 > TIME:SECONDS+30) { RETURN FALSE. }
+    IF ctx["PHASE"] = "CAPTURE" AND nd:TIME+duration/2+120 >= evidence["LEGS"][0]["PE_UT"] { RETURN FALSE. }
     FOR patch IN LIST(SHIP:ORBIT,nd:ORBIT) {
         IF patch:HASNEXTPATCH {
             IF NOT (nd:TIME+duration/2+120 < TIME:SECONDS+patch:NEXTPATCHETA) { RETURN FALSE. }

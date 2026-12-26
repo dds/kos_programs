@@ -10,7 +10,7 @@ from check_deorbit_geometry import Vec,dot,cross
 from check_espoir_fleet import native,Map,Items
 
 MATH=(ROOT/'lib/lib_bplane_math.ks').read_text()
-ARRIVAL=(ROOT/'lib/arrival_bplane.ks').read_text()
+ARRIVAL=(ROOT/'lib/arrival_bplane.ks').read_text() + "\n" + (ROOT/"lib/arrival_budget.ks").read_text()
 
 
 class Vector(Vec):
@@ -106,6 +106,11 @@ def check_reboot_reservations():
     assert env['_bplaneTrimCap'](body,150)==3
     env['BPLANE_ARRIVAL_MODE']='ORBIT'
     assert env['_bplaneTrimCap'](body,150)==150
+    env['SHIP'].BODY=body
+    assert env['_bplaneTrimCap'](body,150)==3
+    node.TIME+=1000
+    env['_bplaneReserveCorrection'](node,body)
+    assert saved['bplane_budget_spent']==2*node.DELTAV.MAG
     env,saved,body,node=budget_fixture()
     for _ in range(3):env['_bplaneReserveCorrection'](node,body)
     assert saved['bplane_budget_spent']==18.943128 # Native report double-charged37.886256.

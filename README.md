@@ -2891,6 +2891,11 @@ command at the stopped prompt, then run `REBOOT.`
   vacuum route. A changed node, lost route or insufficient margin can block it.
 - `RUNPATH("0:/cmd/assistmcc.ks","decline").` returns to normal direct
   refinement. Use this if the proposal has expired.
+- `RUNPATH("0:/cmd/assistmcc.ks","air").` takes the direct route and stops
+  at Duna for a pass review.
+- `RUNPATH("0:/cmd/assistmcc.ks","combined").` approves the vacuum Ike
+  flyby and requests a new pass review on reaching Duna again. This option
+  requires a Duna destination.
 
 No qualifying proposal means the normal correction path continues.
 Atmospheric trials still need their own explicit approval.
@@ -2922,15 +2927,42 @@ next eligible wake, at least one Kerbin day later. Declining an offer
 skips later previews on this leg. An armed Duna atmospheric trial, final
 approach retries, missing link or insufficient time skip the search.
 No new wake alarms are needed.
-Conditional dependencies cache the helpers only for enabled interplanetary
-refinement; ordinary Mun/Minmus missions do not cache the preview helpers.
+Mun and Minmus transfers do not load the Duna arrival planner.
 
-An interrupted preview or unverified node restoration holds for review.
-Disabling previews does not clear that interruption. After inspecting the
-archived original vector and the retained node, explicit
-`RUNPATH("0:/cmd/arrival.ks","replan").` discards that node, clears the attempt
-marker and resumes normal planning. Native midpoint execution remains to be
-flight-tested; source fixtures exercise both node paths and interruption.
+### Espoir Duna arrival menu
+
+On the first fresh Duna `CAPTURE`, a linked, idle probe can search once more
+(`slot=3`) even if its last cruise check was recent. Stay on that vessel at 1x.
+It needs an inbound periapsis in the capture corridor and over 30 minutes
+plus half the estimated capture burn before Pe. It tests a correction about
+10 minutes ahead, within the unspent cruise allowance and the 50 m/s limit.
+It leaves scheduled captures alone. A previously armed trial goes straight
+to the requested review. The search never runs during landing.
+
+If there's a live alternative, press a key in the terminal. **After 30 seconds
+the default is powered capture.** Only available choices appear.
+
+| Key | Action |
+| --- | --- |
+| 1 | Plan ordinary powered Duna capture. Ike missions plan a separate transfer later. |
+| 2 | Authorize the verified vacuum route. A Duna probe flies by Ike. An Ike probe flies by Duna and captures directly at Ike. |
+| 3 | Pause to review one 40 km Duna pass from a bound orbit. The probe stays stopped pending approval or cancellation. |
+| 4 | Authorize the Ike flyby and pause at the subsequent Duna encounter to price a pass again. Only available on Duna missions. |
+| 5 | Hold at the prompt. Run `REBOOT.` to review again while the offer is current. |
+
+The assist must pay for itself without drag. For Ike, the direct comparison
+excludes the later Ike transfer and capture. No atmospheric pass preserves a
+predicted onward Ike encounter. The controller replans from the recovered orbit.
+For option 3, follow the approval procedure below within 300 seconds.
+For option 4, run the review step first after the Ike encounter.
+
+An interrupted preview or uncertain node restoration stops for inspection.
+Check the archived original vector and any remaining node. In
+`REFINE_BPLANE`, `RUNPATH("0:/cmd/arrival.ks","replan").` discards the node
+and replans. In Duna `CAPTURE`, inspect and clear any temporary node first.
+With idle controls and no pending burn, run
+`RUNPATH("0:/cmd/assistmcc.ks","decline").` then `REBOOT.` to use the normal
+capture checks. This command never deletes a node.
 
 ### Espoir Duna pass trials
 

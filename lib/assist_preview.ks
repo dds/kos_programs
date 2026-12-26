@@ -56,7 +56,7 @@ GLOBAL FUNCTION assistPreviewDirect {
         LOCAL proof IS assistEvaluate(nd,route,bodies,0,"",SHIP:BODY:NAME).
         // A direct capture above nominal Ap circularizes at the live Pe,
         // as planCapture does. Never relax the assist's terminal contract.
-        IF NOT proof["OK"] AND stateGet("phase","") = "REFINE_BPLANE"
+        IF NOT proof["OK"] AND LIST("REFINE_BPLANE","CAPTURE"):CONTAINS(stateGet("phase",""))
                 AND assistGoalMode(route) = "ORBIT" {
             LOCAL trace IS assistTrace(nd,route,bodies,0,"",SHIP:BODY:NAME).
             IF trace["OK"] AND trace["PATCH"]:PERIAPSIS > fallbackGoal["AP"] {

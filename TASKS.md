@@ -90,6 +90,11 @@ original investigations, completed changes and superseded plans. Use the
   Compare drag, peak pressure, attitude, Ap and actual trim fuel with direct
   capture before choosing a depth for the next probe. Verify a lander's
   stage, chutes and reserve at LANDING_REVIEW and check the terminal log.
+  On a separate unarmed probe, check the Duna CAPTURE menu at 1x.
+  Save the slot 3 assistmcc log, verify the 30 s direct fallback, then on
+  another flight compare any offered flyby with the actual arrival.
+  For an Ike flyby followed by a Duna trial, confirm a fresh approval stop
+  after Ike exit. Monitor stage and total reserves through capture.
   Review the archived assistmcc diagnostic and confirm that the existing
   plan, maneuver nodes and arrival alarms survive the preview. The departure
   test at UT 5028809 came no closer than 18.85 Ike SOI radii in 62 probes.

@@ -13,7 +13,7 @@ from check_surface_return import read_settings
 from check_runtime_contracts import run
 
 ROOT = Path(__file__).resolve().parents[1]
-BPLANE = (ROOT / 'lib/arrival_bplane.ks').read_text()
+BPLANE = (ROOT / 'lib/arrival_bplane.ks').read_text() + "\n" + (ROOT/"lib/arrival_budget.ks").read_text()
 SHAPE = (ROOT / 'lib/orbit_shape.ks').read_text()
 LOGS = (ROOT / 'lib/logs.ks').read_text()
 

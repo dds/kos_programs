@@ -241,6 +241,16 @@ GLOBAL FUNCTION phaseCapture {
         mLogError("CAPTURE: vessel is not inside " + target:NAME + " SOI.").
         RETURN.
     }
+    IF target:NAME = "Duna" {
+        LOCAL proposal IS stateGet("assist_mcc_preview",LEXICON()).
+        IF proposal:HASKEY("status") AND proposal["status"] <> "done" {
+            LOCAL loaded IS FALSE.
+            IF DEFINED DUNA_HAS_ARRIVAL_MENU { SET loaded TO TRUE. }
+            IF NOT loaded OR HASNODE OR maneuverBurnInterrupted() OR stateGet("duna_trial",LEXICON()):LENGTH > 0 {
+                yieldToPrompt("Pending assist review. Inspect the retained maneuver and approval before capture."). RETURN.
+            }
+        }
+    }
     IF target:NAME = "Duna" AND stateGet("duna_trial",LEXICON()):HASKEY("step") {
         IF DEFINED DUNA_HAS_TRIAL { dunaTrialHandle(). }
         ELSE { mLogError("Duna pass pending but controller unavailable. Review before capture."). yieldToPrompt(). }
@@ -255,6 +265,9 @@ GLOBAL FUNCTION phaseCapture {
     }
     IF NOT success AND NOT scheduled {
         IF DEFINED DUNA_HAS_PASS_PREVIEW { dunaPassReview("capture-soi",0). }
+        IF DEFINED DUNA_HAS_ARRIVAL_MENU {
+            IF NOT dunaArrivalReview(target) { RETURN. }
+        }
         WAIT 2.
         mLog("Planning capture into elliptical orbit at " + target:NAME + ".").
     }

@@ -46,6 +46,7 @@ def check_profiles():
             roots=execute(ROOTS,args)
             assert ('duna_pass' in roots)==(band!='LANDING')
             assert ('assist_midcourse' in roots)==(band=='XFER_BPLANE')
+            assert ('duna_arrival' in roots)==(band=='XFER_ARRIVE')
             assert 'duna_trial' not in roots
             args['stateGet']=lambda *a:Map(step='armed')
             assert ('duna_trial' in execute(ROOTS,args))==(band=='XFER_ARRIVE')
@@ -320,6 +321,66 @@ def check_burn_guards():
     print('PASS: Pe lowering keeps stage fuel, reserve and chronology checks, preserves foreign nodes and rejects a future Ike encounter')
 
 
+def check_arrival_menu():
+    source=(ROOT/'lib/duna_arrival.ks').read_text()
+    menu=function_body(source,'_dunaArrivalChoice').split('.',1)[1]
+    review=function_body(source,'dunaArrivalReview')
+    for fault in ('1','2','3','4','5','timeout','late','no-link','lost-stage','changed','ike'):
+        env,state=trial_fixture('ike_lander' if fault=='ike' else 'duna_lander')
+        ship=env['SHIP']
+        state['launch_time']=Number(10)
+        env['ETA'].PERIAPSIS=800 if fault=='late' else 10000
+        calls=[]
+        env.update(yieldToPrompt=lambda *_:calls.append('held'),CHAR=chr)
+        if fault=='no-link':env['HOMECONNECTION'].ISCONNECTED=False
+        if fault=='lost-stage':env['STAGE'].DELTAV.VACUUM=0
+        def preview(body,node,check=False):
+            assert node==0 and body is ship.BODY
+            if check:
+                assert state['assist_mcc_preview']['status']=='approved'
+                calls.append('recheck')
+                return False
+            calls.append('preview')
+            if fault not in ('timeout','lost-stage'):
+                legs=Items([Map(BODY='Ike'),Map(BODY='Duna')])
+                if fault=='ike':legs.reverse()
+                state['assist_mcc_preview']=Map(status='review',slot=3,legs=legs,expiry=5000)
+            return True
+        env['previewMidcourseAssist']=preview
+        class Keys:
+            def __init__(self):self.keys=['4'] # queued input must not fly
+            HASCHAR=property(lambda self:bool(self.keys))
+            def GETCHAR(self):return self.keys.pop(0)
+        keys=Keys()
+        env['TERMINAL']=NS(INPUT=keys)
+        def wait(dt):
+            env['TIME'].SECONDS+=dt
+            env['ETA'].PERIAPSIS-=dt
+            if not keys.keys and fault!='timeout':
+                keys.keys.append(dict(changed='3',ike='4').get(fault,fault))
+                if fault=='changed':ship.MASS+=.1
+        env['fixture_wait']=wait
+        def choose(*args):
+            calls.append('menu')
+            return execute(menu,dict(env,**dict(zip(('quote','offer','gravity','air','combined'),args))))
+        env['_dunaArrivalChoice']=choose
+        def run():return execute(review,dict(env,targetBody=ship.BODY))
+        direct=fault in ('1','timeout','late','no-link','lost-stage','ike')
+        assert run()==direct,(fault,calls,state)
+        assert not env['HASNODE'] and 'assist_flight' not in state
+        assert ('duna_trial' in state)==(fault=='3')
+        if fault=='3':assert state['duna_trial']['step']=='review'
+        if fault in ('2','4'):
+            assert state['assist_mcc_preview']['combined']==(fault=='4') and calls[-1]=='recheck'
+        if fault in ('5','changed'):assert calls[-1]=='held'
+        if fault in ('timeout','ike'):assert env['TIME'].SECONDS>=1030
+        if fault in ('late','no-link'):assert not calls
+        if direct and calls:
+            before=list(calls)
+            assert run() and calls==before
+    print('PASS: Duna SOI menu discards queued input, times out to direct, guards stage, time and link, and separates flyby approval from pass review')
+
+
 if __name__=='__main__':
     check_profiles()
     check_physics()
@@ -329,3 +390,4 @@ if __name__=='__main__':
     check_pass_measurement()
     check_command()
     check_burn_guards()
+    check_arrival_menu()

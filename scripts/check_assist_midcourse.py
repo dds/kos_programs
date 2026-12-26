@@ -255,7 +255,7 @@ def check_circular_fallback():
 
 def check_review():
     command=executable(function_body((ROOT/'cmd/assistmcc.ks').read_text(),'_cmdAssistmcc'))
-    for fault in ('decline','approve','edit','late','cost','seed','expired-command','changed-route'):
+    for fault in ('decline','approve','combined','air','edit','late','cost','seed','expired-command','changed-route'):
         seeded=fault=='seed'
         env,nd,target,state,world,rows,results,created,removed=fixture(seeded)
         nd.PROGRADE=.05
@@ -275,20 +275,23 @@ def check_review():
         assert nd.PROGRADE==.05 and nd.RADIALOUT==0 and env['phaseShouldYield']
         assert not env['previewMidcourseAssist'](target,0,True) and len(results)==1
         env['phaseShouldYield']=False
-        env['enabled']='decline' if fault=='decline' else 'approve'
+        env['enabled']=fault if fault in ('air','combined','decline') else 'approve'
         if fault=='expired-command':env['TIME'].SECONDS=4999
         try:ks.run(command,dict(env))
         except ks.Returned:pass
         if fault=='expired-command':
             assert state['assist_mcc_preview']['status']=='review'
             continue
-        assert state['assist_mcc_preview']['status']==env['enabled']+'d'
+        assert state['assist_mcc_preview']['status']==('declined' if fault in ('decline','air') else 'approved')
         if fault=='late':env['TIME'].SECONDS=4999
         if fault=='edit':nd.NORMAL=7
         if fault=='cost':env['_bplaneTrimCap']=lambda *_:1
         if fault=='changed-route':env['MISSION_ASSIST_SETTINGS']['CAPTURE_PE']=1
-        assert env['previewMidcourseAssist'](target,0,True)==(fault=='decline')
-        if fault in ('approve','seed'):
+        assert env['previewMidcourseAssist'](target,0,True)==(fault in ('air','decline'))
+        assert ('duna_trial' in state)==(fault=='air')
+        if fault=='air':assert state['duna_trial']['step']=='armed'
+        if fault in ('approve','seed','combined'):
+            assert state['assist_flight'].get('reviewPass',False)==(fault=='combined')
             assert state['phase']=='ASSIST' and state['assist_flight']['status']=='planned'
             assert env['assistFlightNodeMatches'](state['assist_flight'])
             assert 'reserved' in rows and rows[-1]=='reboot'
@@ -315,6 +318,55 @@ def check_operator_flag():
     print('PASS: enable/disable writes only its override, invalid/no-mission inputs do nothing, and explicit arrival replan clears the interrupted-preview marker before discarding/replanning nodes')
 
 
+def check_arrival_search():
+    for fault in ('review','combined','interrupted','budget','late','frozen','wrong-phase'):
+        env,nd,target,state,world,rows,results,created,removed=fixture(True)
+        state['phase']='CAPTURE'
+        ship=env['SHIP']
+        ship.BODY=target
+        ship.ORBIT=ship.ORBIT.NEXTPATCH
+        ship.ORBIT.HASNEXTPATCH=False
+        # The first predicted patch now starts inside Duna. A useful steering
+        # change still has to create an actual Ike encounter and safe exit.
+        original=type(nd).ORBIT
+        type(nd).ORBIT=property(lambda self:original.__get__(self).NEXTPATCH)
+        state['assist_mcc_preview']=Map(status='done',slot=2,ut=900,mission=state['mission_id'],
+                vehicle='Espoir',launch=state['launch_time'],target=target.NAME)
+        env.update(ASSIST_MIDCOURSE_REVIEW=1,ASSIST_DV_CAP=50,ASSIST_MIN_GAIN=25,REFINE_BPLANE_DV_CAP=50,
+            MISSION_ASSIST_SETTINGS=Map(),MISSION_ASSIST_SEQUENCE=Items(['CAPTURE']),
+            xferSeq=Items(['ASSIST','ASSIST_COAST','REFINE_BPLANE','CAPTURE']),
+            _bplaneTrimCap=lambda _,cap:.3 if fault=='budget' else cap,
+            assistContinuationSettings=lambda:Map(CAPTURE_PE=300000),
+            _bplaneReserveCorrection=lambda *args:rows.append('reserved'),
+            stateSaveReloadState=lambda why,phase,band:state.update(phase=phase),
+            fixture_reboot=lambda:rows.append('reboot'))
+        for name in ('_assistMccPrompt','_assistMccPolicy','_assistMccResume'):
+            env[name]=lambda *args,name=name:call(name,env,*args)
+        if fault=='late':ship.ORBIT.ETA=NS(PERIAPSIS=900)
+        if fault=='interrupted':state['assist_mcc_preview']['status']='started'
+        run=env['previewMidcourseAssist']
+        assert run(target,0)==(fault!='interrupted'),(fault,rows)
+        if fault in ('late','interrupted','budget'):
+            assert not results and not created
+            continue
+        assert len(results)==1 and removed==created and not env['HASNODE']
+        proposal=state['assist_mcc_preview']
+        assert proposal['status']=='review' and proposal['slot']==3,(fault,results)
+        assert run(target,0) and len(results)==1
+        if fault=='review':continue
+        state['assist_mcc_preview']=Map(proposal,status='approved',combined=True)
+        if fault=='frozen':ship.ORBIT.ETA=NS(PERIAPSIS=100)
+        if fault=='wrong-phase':state['phase']='REFINE_BPLANE'
+        assert not run(target,0,True)
+        if fault=='combined':
+            flight=state['assist_flight']
+            assert flight['reviewPass'] and flight['arrivalPeUt']==16000 and state['phase']=='ASSIST'
+            assert 'reserved' in rows and 'duna_trial' not in state and env['HASNODE']
+        else:
+            assert not env['HASNODE'] and 'reserved' not in rows
+    print('PASS: after SOI, a fresh bounded native search restores its seed, survives review reboot, and requires a new price before reserving flight')
+
+
 if __name__=='__main__':
     check_actual_search_and_seed()
     check_cruise_reviews()
@@ -323,3 +375,4 @@ if __name__=='__main__':
     check_operator_flag()
     check_circular_fallback()
     check_review()
+    check_arrival_search()

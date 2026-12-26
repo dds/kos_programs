@@ -86,6 +86,9 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
             roots:ADD("duna_pass").
             IF bandKey = "XFER_ARRIVE" AND stateGet("duna_trial",LEXICON()):HASKEY("step") {
                 roots:ADD("duna_trial").
+            } ELSE IF bandKey = "XFER_ARRIVE" AND ASSIST_MIDCOURSE_PREVIEW > 0
+                    AND ASSIST_MIDCOURSE_REVIEW > 0 AND MISSION_ASSIST_ROUTE:LENGTH = 2 {
+                roots:ADD("duna_arrival").
             }
         }
     }

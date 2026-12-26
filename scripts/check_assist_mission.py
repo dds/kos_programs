@@ -128,7 +128,10 @@ def check_profiles_and_native_continuations():
         assert saved['phase']=='ASSIST_COAST' and not env['phaseShouldYield'],(name,events)
         flight=saved['assist_flight']
         assert flight['index']==0 and flight['status']=='coast' and not any(e[0]=='burn' for e in events)
+        if name in ('duna_lander','ike_lander'):flight['reviewPass']=True
         coast(env)
+        assert ('duna_trial' in saved)==(name=='duna_lander')
+        if 'duna_trial' in saved:assert saved['duna_trial']['step']=='armed'
         assert not env['phaseShouldYield'] and overrides and not alarms,(name,saved,events[-10:])
         values=overrides[-1];terminal='Ike' if name.startswith('ike_') else 'Duna'
         first='CAPTURE'
@@ -375,6 +378,47 @@ def check_repeated_flyby_progress():
     print('PASS: repeated encounters with the same moon consume distinct physically observed periapses and finish at the terminal planet without duplicate phase names or double-counting the outgoing patch')
 
 
+def check_arrival_execution():
+    for name in ('duna_lander','ike_lander'):
+        for fault in ('ok','late','early-transition','changed-pe'):
+            env,saved,events,alarms,overrides,patches,move=fixture(name)
+            move(10001)
+            ship=env['SHIP']
+            # An unperturbed inbound Duna patch, then a different trajectory
+            # with the moon encounter after installing the approved node.
+            direct=copy(patches[1])
+            direct.HASNEXTPATCH=False
+            direct.ETA=EventEta(env['TIME'],10600 if fault=='late' else 16000)
+            if fault=='early-transition':
+                direct.HASNEXTPATCH=True
+                direct.NEXTPATCHETA=500
+                direct.NEXTPATCH=patches[0]
+            ship.ORBIT=direct
+            env['KUNIVERSE'].ACTIVEVESSEL=ship
+            env['configLiteral']=str
+            settings=env['assistContinuationSettings']()
+            flight=env['assistNewFlight'](settings)
+            flight.update(mccPolicy=str([env['MISSION_ASSIST_ROUTE'],settings]),
+                          mccMax=2000,mccCap=50,arrivalPeUt=16000)
+            class Node(env['NODE']):
+                @property
+                def ORBIT(self):return super().ORBIT.NEXTPATCH
+            nd=Node(10500,0,0,4)
+            env['fixture_add'](nd)
+            env['assistStorePlan'](flight,nd)
+            fire=env['executeManeuver']
+            def guarded(_,check):
+                if fault=='changed-pe':saved['assist_flight']['arrivalPeUt']=10550
+                if not check(nd):return False
+                ship.ORBIT=patches[1]
+                return fire()
+            env['executeManeuver']=guarded
+            env['phaseAssist']()
+            assert any(e[0]=='burn' for e in events)==(fault=='ok'),(name,fault,events)
+            assert saved['phase']==('ASSIST_COAST' if fault=='ok' else 'ASSIST')
+    print('PASS: both Duna arrival routes execute before Pe without a visible SOI exit and refuse short or truncated windows')
+
+
 if __name__=='__main__':
     check_profiles_and_native_continuations()
     check_entry_sampling_override()
@@ -385,3 +429,4 @@ if __name__=='__main__':
     check_interrupted_terminal_write_and_cache()
     check_long_coast_checkpoint_cadence()
     check_repeated_flyby_progress()
+    check_arrival_execution()
