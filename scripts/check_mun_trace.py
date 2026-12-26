@@ -162,26 +162,31 @@ def replay(fault='',later=False,phase_drift=0):
         nd.writes=0
         made.append(nd)
         return nd
-    def tick(_):
+    def tick(delay):
+        if fault=='sync-abort' and delay==0:env['ABORT']=True
         if phase_drift:
             # Approximate the changing prediction at fixed departure UT.
-            # One tick with a node, five more for removal and solver work.
-            ticks=1 if env['HASNODE'] else 5
+            # One tick per attached wait, five for removal and solver work.
+            ticks=1 if env['HASNODE'] else 2 if delay==0 else 3
             s.ORBIT.mean+=ticks*phase_drift/2270
         if env['HASNODE']:
             env['NEXTNODE'].writes+=1
             if fault=='retry-edit' and env['NEXTNODE'].writes==3:env['NEXTNODE'].NORMAL+=1
             if fault=='tick-edit' and env['NEXTNODE'].writes==2:env['NEXTNODE'].NORMAL+=1
-        if fault=='edited':env['NEXTNODE'].NORMAL+=1
-        if fault=='link':env['HOMECONNECTION'].ISCONNECTED=False
-        if fault=='timeout':env['KUNIVERSE'].REALTIME+=125
+            if fault=='edited':env['NEXTNODE'].NORMAL+=1
+            if fault=='link':env['HOMECONNECTION'].ISCONNECTED=False
+            if fault=='timeout':env['KUNIVERSE'].REALTIME+=125
     env.update(NODE=node,fixture_wait=tick)
     for name in ('arrival_policy','assist_route','mun_trace'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text())
-    if fault=='overshoot':
+    if fault in ('overshoot','bad-direction','persistent'):
         step=env['_mtStep']
-        def too_far(ctx,offset,row,axes,polish):
-            change=step(ctx,offset,row,axes,polish)
+        def too_far(ctx,offset,row,axes,polish,h):
+            change=step(ctx,offset,row,axes,polish,h)
+            if fault!='overshoot':
+                if ctx['count']==8 or (fault=='persistent' and ctx['count']==15):
+                    return -0.1*change
+                return change
             return 4*change if ctx['count']==16 else change
         env['_mtStep']=too_far
     env['_cmdMunassist']()
@@ -210,6 +215,13 @@ def check_moving_departure():
     assert 'result=polar-encounter' in rows[-1] and 'backtracks=0' not in rows[-1],rows
     errors=[float(line.split('exitError=')[1].split()[0]) for line in rows if 'polish=False' in line]
     assert all(a>b for a,b in zip(errors,errors[1:])) and len(made)<=37 and not env['HASNODE']
+    env,rows,made=replay('bad-direction')
+    assert any('sampleM=7500 retry=True' in row for row in rows),rows
+    assert 'result=polar-encounter' in rows[-1] and len(made)<=37 and not env['HASNODE'],rows
+    env,rows,made=replay('persistent')
+    assert 'result=no-improving-step' in rows[-1] and len(made)==19 and not env['HASNODE'],rows
+    env,rows,made=replay('sync-abort')
+    assert not made and 'result=context-or-deadline' in rows[-1] and not env['HASNODE']
     print('PASS: changing Lander2 departure states and an oversized correction converge within 37 probes')
 
 

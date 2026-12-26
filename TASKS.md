@@ -22,10 +22,10 @@ original investigations, completed changes and superseded plans. Use the
 
 - [ ] **4A1-Minmus-Lander2** — Run the [native Mun trace](README.md#verify-a-mun-flyby-in-the-map)
   before direct XING. The UT 7772739 preview estimated 115.7 m/s savings.
-  UT 7777649 passed vector checks on all 37 samples but never reached
-  Minmus. Exit error rose from 65.5 to 207.8 m/s before ending at 21.1.
-  Verify `maxDepartureShiftM`, `backtracks` and `polish` with the live
-  departure prediction. Replays with synthetic phase drift converged.
+  UT 7777927 stopped after 12 probes at 70.7 m/s exit error with four
+  rejected steps and 343 m departure shift. Verify the wider samples,
+  `minLag`, `maxLag` and the single direction retry in flight. Replays
+  with synthetic drift and a deliberately bad direction converged.
   Compare the native patches with the offline replay (289.2 km Mun Pe,
   14.835 km Minmus Pe, 89.97°). Test finite burn errors, correction cost
   and landing reserves before implementing assisted flight.

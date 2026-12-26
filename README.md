@@ -2653,6 +2653,8 @@ Mun aim point and measures the resulting exit velocity. It tries up to
 37 temporary nodes and removes each one it still owns. Each probe uses
 the latest parking orbit at the same departure time. If a correction
 worsens the predicted exit velocity, the solver tries a shorter step.
+If all four lengths fail and budget remains, it measures the response
+over a wider interval once to try a different direction.
 Once close to Minmus, it scores corrections by Pe and inclination.
 `maxDepartureShiftM` reports how far the predicted departure position
 moved during the search. `backtracks` counts rejected steps. A successful
