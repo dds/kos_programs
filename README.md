@@ -2629,6 +2629,31 @@ still requires an offset flyby aim and a native patch trace before flight.
 After reviewing the report, `REBOOT.` continues ordinary direct XING.
 The preview is separate from the existing fixed-node assist search.
 
+#### Verify a Mun flyby in the map
+
+Quicksave and stay at the stopped XING prompt. The one-time pause has
+already been used. If the computer restarts, press a key for manual mode
+to prevent direct planning. With at least ten minutes to departure and
+no node, supply the three UTs from the **same** `fits=True` line, in
+departure, Mun, arrival order. For example, 4A1-Minmus-Lander2 reported
+
+```kos
+RUNPATH("0:/cmd/munassist.ks","trace",7824652.6,7845165.4,8103811.3).
+```
+
+Keep the vessel active at 1× with a link. This opt-in test adjusts the
+Mun aim point and measures the resulting exit velocity. It tries up to
+37 temporary nodes and removes each one it still owns. A successful
+`polar-encounter` requires KSP to show the Mun flyby above 25 km, a return
+to Kerbin's sphere of influence and a Minmus Pe of 14.5–15 km within
+0.5° of polar. It estimates an impulsive capture to 15 km Ap. Check
+`nodeFree=True` and the `muntrace_*.log` archive. If the command stops
+with a node, inspect it or reload the quicksave. Never execute a probe node.
+
+The trace does not arm a burn or set an alarm. It does not validate finite
+burn losses, correction authority or landing and return reserves. A normal
+`REBOOT.` with no node resumes the direct transfer.
+
 ### Manual assist opportunity search
 
 Quicksave first. From a linked manual prompt at 1x, with throttle and Abort off,

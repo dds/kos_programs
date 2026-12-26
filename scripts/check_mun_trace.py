@@ -1,0 +1,135 @@
+"""Replay the 4A1 survey using independently propagated finite SOI patches."""
+import math
+from types import SimpleNamespace as NS
+
+from check_mun_assist import fixture, ROOT, bind, V, Orbit
+from check_rendezvous import Node
+from check_survey_orbit import propagate
+from check_deorbit_geometry import cross, dot, exclude
+
+
+def saved_orbit(center, radius, ecc, mean, epoch, inc, lan, aop):
+    i,o,w=map(math.radians,(inc,lan,aop))
+    u=V((math.cos(o),0,math.sin(o)))
+    v=V((-math.sin(o)*math.cos(i),math.sin(i),math.cos(o)*math.cos(i)))
+    axes=tuple(u*math.cos(w)+v*math.sin(w)),tuple(v*math.cos(w)-u*math.sin(w))
+    return Orbit(center,*propagate(center.MU,radius,ecc,mean,epoch,*axes,epoch),epoch)
+
+
+def encounter(parent, moon, lo, hi, now):
+    # Bracket the inbound crossing, then reflect the incoming state about
+    # the line of apsides. No flight code computes the reference exit.
+    def relative(ut):
+        p,v=parent.state(ut)
+        q,w=moon.ORBIT.state(ut)
+        return V(p)-V(q),V(v)-V(w)
+    if relative(lo)[0].MAG<=moon.SOIRADIUS or relative(hi)[0].MAG>moon.SOIRADIUS:return None
+    for _ in range(36):
+        mid=(lo+hi)/2
+        if relative(mid)[0].MAG>moon.SOIRADIUS:lo=mid
+        else:hi=mid
+    p,v=relative(hi)
+    h=cross(p,v)
+    axis=cross(v,h)/moon.MU-p.NORMALIZED
+    e=axis.MAG
+    a=moon.MU/(v.MAG**2-2*moon.MU/p.MAG)
+    anomaly=math.acosh((p.MAG/a+1)/e)
+    dt=(e*math.sinh(anomaly)-anomaly)*math.sqrt(a**3/moon.MU)
+    pe=a*(e-1)-moon.RADIUS
+    exit_ut=hi+2*dt
+    post_p,post_v=moon.ORBIT.state(exit_ut)
+    peri=axis.NORMALIZED
+    post_p=V(post_p)+2*dot(p,peri)*peri-p
+    post_v=V(post_v)-2*dot(v,peri)*peri+v
+    parent.HASNEXTPATCH=True
+    parent.NEXTPATCHETA=hi-now
+    parent.NEXTPATCH=NS(BODY=moon,PERIAPSIS=pe,ECCENTRICITY=e,POSITION=p+moon.POSITION,
+        VELOCITY=NS(ORBIT=v),INCLINATION=math.degrees(math.acos(h.NORMALIZED[1])),
+        ETA=NS(PERIAPSIS=hi+dt-now),HASNEXTPATCH=False,NEXTPATCHETA=exit_ut-now)
+    return exit_ut,post_p,post_v
+
+
+def replay(fault=''):
+    env,saved,rows=fixture()
+    s=env['SHIP'];k=s.BODY
+    k.HASBODY=False
+    k.ATM.EXISTS=True
+    mun=env['BODY']('Mun');dest=env['BODY']('Minmus')
+    for moon in (mun,dest):
+        moon.HASBODY=True
+        moon.POSITION=V((100,0,200))
+        moon.ANGULARVEL=V((0,.001,0))
+    dest.SOIRADIUS=2247428
+    mun.ORBIT=saved_orbit(k,12e6,0,1.7,0,0,0,0)
+    dest.ORBIT=saved_orbit(k,47e6,0,.9,0,6,78,38)
+    s.ORBIT=saved_orbit(k,684994.5665257,.0001870814863,5.05764978495,7772802.51766,
+                        6.000151596,79.30162589,308.19841948)
+    s.ORBIT.INCLINATION=6.000151596
+    now=7772821.45766
+    env['TIME'].SECONDS=now
+    saved.update(vehicle='4A1',mission_id='minmus_lander')
+    env.update(action='trace',departUt=7824652.6,munUt=7845165.4,arrivalUt=8103811.3,
+               VXCL=exclude,fixture_load=lambda _:None)
+    if fault=='late':env['departUt']=now+599
+    if fault=='existing':env['HASNODE']=True
+    if fault=='abort':env['ABORT']=True
+    original=saved.copy()
+    made=[]
+    class Patched(Node):
+        @property
+        def ORBIT(self):
+            assert self.alive
+            orb=super().ORBIT
+            outgoing=encounter(orb,mun,self.TIME,env['munUt'],now)
+            if not outgoing or fault=='truncated':return orb
+            hit=orb.NEXTPATCH
+            if fault=='frame':hit.POSITION*=2
+            if fault=='impact':hit.PERIAPSIS=-1
+            t,p,v=outgoing
+            hit.HASNEXTPATCH=True
+            if v.MAG**2>=2*k.MU/p.MAG:
+                hit.NEXTPATCH=NS(BODY=k,HASNEXTPATCH=False)
+            else:
+                post=hit.NEXTPATCH=Orbit(k,p,v,t)
+                encounter(post,dest,env['arrivalUt']-40000,env['arrivalUt'],now)
+            return orb
+    def node(*args):
+        nd=Patched(env,*args)
+        made.append(nd)
+        return nd
+    def tick(_):
+        if fault=='edited':env['NEXTNODE'].NORMAL+=1
+        if fault=='link':env['HOMECONNECTION'].ISCONNECTED=False
+        if fault=='timeout':env['KUNIVERSE'].REALTIME+=125
+    env.update(NODE=node,fixture_wait=tick)
+    for name in ('arrival_policy','assist_route','mun_trace'):
+        bind(env,(ROOT/f'lib/{name}.ks').read_text())
+    env['_cmdMunassist']()
+    assert saved==original
+    return env,rows,made
+
+
+def check_replay():
+    env,rows,made=replay()
+    assert 'result=polar-encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
+    metrics=dict(word.split('=',1) for word in rows[-2].split() if '=' in word)
+    assert 289000<float(metrics['munPe'])<290000
+    assert 14500<=float(metrics['minmusPe'])<=15000 and abs(float(metrics['inc'])-90)<.5
+    assert abs(float(metrics['departureDv'])-863.7)<.1 and 960<float(metrics['totalDv'])<964
+    assert 1<len(made)<=37 and all(not n.alive for n in made) and not env['HASNODE']
+    print('PASS: 4A1 Lander2 replay reaches a polar Minmus encounter via the Mun and removes all temporary nodes')
+
+
+def check_stops():
+    for fault in ('late','abort','existing','truncated','impact','frame','edited','link','timeout'):
+        env,rows,made=replay(fault)
+        assert not any('polar-encounter' in row for row in rows),fault
+        if fault in ('late','abort','existing'):assert not made and not rows
+        elif fault=='edited':assert made[0].alive and 'nodeFree=False' in rows[-1]
+        else:assert len(made)==1 and not made[0].alive and not env['HASNODE'],fault
+    print('PASS: unsafe, edited, truncated and interrupted traces never report a successful encounter')
+
+
+if __name__=='__main__':
+    check_replay()
+    check_stops()

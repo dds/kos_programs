@@ -1,7 +1,8 @@
 // Optional pause at XING and a read-only Kerbin -> Mun -> Minmus survey.
-// The two Lambert legs meet at the Mun's centre. No node or flight authority.
+// Default survey has no nodes. Explicit trace uses temporary nodes only.
 @LAZYGLOBAL OFF.
 PARAMETER action IS "preview".
+PARAMETER departUt IS 0, munUt IS 0, arrivalUt IS 0.
 
 LOCAL FUNCTION _maActive {
     PARAMETER ctx.
@@ -213,7 +214,7 @@ LOCAL FUNCTION _cmdMunassist {
         PRINT "One stop requested before XING. REBOOT. for normal launch.".
         RETURN.
     }
-    IF action <> "preview" OR stateGet("phase","") <> "XING" OR SHIP:STATUS <> "ORBITING"
+    IF (action <> "preview" AND action <> "trace") OR stateGet("phase","") <> "XING" OR SHIP:STATUS <> "ORBITING"
             OR SHIP:ORBIT:HASNEXTPATCH OR SHIP:PERIAPSIS <= SHIP:BODY:ATM:HEIGHT
             OR SHIP:APOAPSIS > 150000 OR SHIP:ORBIT:ECCENTRICITY > 0.02 OR SHIP:ORBIT:INCLINATION > 10 {
         PRINT "Use pause at held PRELAUNCH, or preview at stopped XING in near-circular low Kerbin orbit.". RETURN.
@@ -228,6 +229,20 @@ LOCAL FUNCTION _cmdMunassist {
     LOCAL ctx IS LEXICON("ship",SHIP,"center",SHIP:BODY,"via",via,"dest",BODY("Minmus"),
         "first",nowUt+1200,"last",nowUt+1200+3*via:ORBIT:PERIOD,"deadline",nowUt+240,
         "period",SHIP:ORBIT:PERIOD,"direct",0,"fit",0,"near",0,"trials",0).
+    IF action = "trace" {
+        IF NOT (departUt > nowUt+600 AND departUt <= ctx["last"]
+                AND munUt > departUt+3600 AND munUt < departUt+via:ORBIT:PERIOD
+                AND arrivalUt > munUt+12000 AND arrivalUt < munUt+ctx["dest"]:ORBIT:PERIOD) {
+            PRINT "Trace needs future departure, Mun and Minmus UTs from a preview. Leave 10 minutes before departure.".
+            RETURN.
+        }
+        RUNONCEPATH("0:/lib/rendezvous_geometry.ks").
+        RUNONCEPATH("0:/lib/arrival_policy.ks").
+        RUNONCEPATH("0:/lib/assist_route.ks").
+        RUNONCEPATH("0:/lib/mun_trace.ks").
+        munTrace(ctx,departUt,munUt,arrivalUt).
+        RETURN.
+    }
     LOCAL report IS diagnosticArchiveOpen("munassist").
     IF NOT report["READY"] { RETURN. }
     diagnosticArchiveLine(report,"STATS munassist advisory=True native=False vehicle="+stateGet("vehicle","")

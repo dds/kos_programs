@@ -20,11 +20,11 @@ original investigations, completed changes and superseded plans. Use the
   `REBOOT.`, then **2** with a local waypoint. Confirm a fresh science
   timer after the hop and choose **1** to start return setup.
 
-- [ ] **4A1 or Espoir Minmus lander** — Try the [Mun flyby preview](README.md#mun-flyby-preview)
-  before XING. Compare departure and capture estimates with the actual
-  direct flight. Next, aim the Mun flyby off center and verify a native
-  Mun exit, Minmus polar encounter, correction cost and landing reserve
-  before considering any assisted flight.
+- [ ] **4A1-Minmus-Lander2** — Run the [native Mun trace](README.md#verify-a-mun-flyby-in-the-map)
+  before direct XING. The UT 7772739 preview estimated 115.7 m/s savings.
+  Compare the native patches with the offline replay (289.2 km Mun Pe,
+  14.835 km Minmus Pe, 89.97°). Test finite burn errors, correction cost
+  and landing reserves before implementing assisted flight.
 - [ ] **Relay coverage** — Confirm `requireKerbin=0` at a far-side Mun or
   Minmus site in AUTO. Check actual signal at the LAND_ASSIST reboot.
 
