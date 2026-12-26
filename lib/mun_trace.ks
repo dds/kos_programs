@@ -193,6 +193,8 @@ GLOBAL FUNCTION munTrace {
     SET ctx["maxInitial"] TO 0.
     SET ctx["maxFinal"] TO -1.
     SET ctx["maxAttempts"] TO 0.
+    SET ctx["maxDrift"] TO 0.
+    SET ctx["refreshes"] TO 0.
     SET ctx["reason"] TO "context-or-deadline".
     SET ctx["wallEnd"] TO KUNIVERSE:REALTIME+120.
     SET ctx["deadline"] TO MIN(TIME:SECONDS+90,depart-300).
@@ -210,6 +212,6 @@ GLOBAL FUNCTION munTrace {
     IF NOT nodeFree { PRINT "Inspect the flight plan before resuming. Do not execute a test node.". }
     diagnosticArchiveLine(report,"STATS muntrace result="+outcome+" probes="+ctx["count"]+" nodeFree="+nodeFree
         +" noBurn=True impulsiveOnly=True maxInitialError="+ctx["maxInitial"]+" maxFinalError="+ctx["maxFinal"]
-        +" maxAttempts="+ctx["maxAttempts"]).
+        +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" refreshes="+ctx["refreshes"]).
     diagnosticArchiveClose(report,"MUN TRACE").
 }

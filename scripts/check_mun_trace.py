@@ -90,8 +90,24 @@ def replay(fault='',later=False):
     made=[]
     class Patched(Node):
         @property
+        def PROGRADE(self):
+            return self.pro
+
+        @PROGRADE.setter
+        def PROGRADE(self,value):
+            self.pro=value
+            self.epoch=getattr(self,'writes',0)
+
+        @property
         def DELTAV(self):
             dv=super().DELTAV
+            if fault in ('tick','tick-edit','tick-large','tick-persistent') and dv.MAG>1:
+                # Each component write rebuilds the native patch. Simulate
+                # a changing live reference after the wait, keeping the
+                # same node components and almost identical dV magnitude.
+                if self.epoch!=self.writes or (fault=='tick-persistent' and self.writes>=2):
+                    error=.1 if fault=='tick-large' else .010519984257767
+                    return dv+error*cross(dv,V((0,1,0))).NORMALIZED
             if fault=='radial' and self.writes==1 and self.RADIALOUT==1 and not getattr(self,'sampled',False):
                 self.sampled=True
                 return dv*1.00069600875195
@@ -137,6 +153,7 @@ def replay(fault='',later=False):
         if env['HASNODE']:
             env['NEXTNODE'].writes+=1
             if fault=='retry-edit' and env['NEXTNODE'].writes==3:env['NEXTNODE'].NORMAL+=1
+            if fault=='tick-edit' and env['NEXTNODE'].writes==2:env['NEXTNODE'].NORMAL+=1
         if fault=='edited':env['NEXTNODE'].NORMAL+=1
         if fault=='link':env['HOMECONNECTION'].ISCONNECTED=False
         if fault=='timeout':env['KUNIVERSE'].REALTIME+=125
@@ -160,6 +177,20 @@ def check_replay(later=False):
 
 
 def check_vector_guard():
+    env,rows,made=replay('tick',later=True)
+    metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
+    assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
+    assert int(metrics['refreshes'])==len(made) and int(metrics['maxAttempts'])==1
+    assert abs(float(metrics['maxTickDrift'])-.010519984257767)<1e-8
+    assert all(nd.writes==2 and not nd.alive for nd in made)
+    env,rows,made=replay('tick-edit',later=True)
+    assert 'node-ownership-vector' in rows[-1] and env['HASNODE'] and made[0].alive
+    assert made[0].epoch==1 and 'refreshes=0' in rows[-1]
+    env,rows,made=replay('tick-large',later=True)
+    assert 'refreshes=0' in rows[-1] and 'node-vector-mismatch' in rows[-1] and not env['HASNODE']
+    env,rows,made=replay('tick-persistent',later=True)
+    assert f'refreshes={len(made)}' in rows[-1] and not env['HASNODE']
+    assert 'maxAttempts=2' in rows[-1] and 'result=polar-encounter' in rows[-1]
     for fault,attempts in (('radial',1),('shrinking',3)):
         env,rows,made=replay(fault,later=True)
         metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)

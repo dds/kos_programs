@@ -109,6 +109,15 @@ GLOBAL FUNCTION rendezvousNode {
     RETURN nd.
 }
 
+LOCAL FUNCTION _nativePreviewIdle {
+    PARAMETER trace.
+    RETURN NOT ABORT AND WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED
+        AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
+        AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
+        AND HOMECONNECTION:ISCONNECTED AND TIME:SECONDS < trace["deadline"]
+        AND KUNIVERSE:REALTIME < trace["wallEnd"].
+}
+
 GLOBAL FUNCTION nativeVectorNode {
     PARAMETER burnUt, dvVec, trace IS 0.
     LOCAL craftRef IS SHIP.
@@ -145,12 +154,33 @@ GLOBAL FUNCTION nativeVectorNode {
         SET nd:RADIALOUT TO VDOT(request,radialAxis).
         SET nd:NORMAL TO VDOT(request,normalAxis).
         SET nd:PROGRADE TO VDOT(request,proAxis).
+        LOCAL written IS 0.
+        IF trace <> 0 { SET written TO nd:DELTAV. }
         SET stamp TO rendezvousStamp(nd). WAIT 0.02.
         IF NOT rendezvousOwned(craftRef,nd,stamp) {
             IF trace <> 0 { SET trace["reason"] TO "node-ownership-vector attempt="+attempt. }
             RETURN 0.
         }
         LOCAL measured IS nd:DELTAV.
+        // GetBurnVector compares the future patch against the live parking
+        // orbit. A tick later those can have different reference states.
+        // Rebuild the same owned preview once, with no component change.
+        // Both fresh reads must agree with the request at the original limit.
+        LOCAL drift IS 0.
+        LOCAL writeError IS 0.
+        IF trace <> 0 {
+            SET drift TO (measured-written):MAG.
+            SET trace["maxDrift"] TO MAX(trace["maxDrift"],drift).
+            SET writeError TO (dvVec-written):MAG.
+            IF writeError <= limit AND (dvVec-measured):MAG > limit
+                    AND drift <= 2*limit AND _nativePreviewIdle(trace) {
+                IF NOT rendezvousOwned(craftRef,nd,stamp) { SET trace["reason"] TO "node-ownership-refresh". RETURN 0. }
+                SET nd:PROGRADE TO stamp[3].
+                SET measured TO nd:DELTAV.
+                SET trace["refreshes"] TO trace["refreshes"]+1.
+                IF NOT rendezvousOwned(craftRef,nd,stamp) { SET trace["reason"] TO "node-ownership-refresh". RETURN 0. }
+            }
+        }
         LOCAL residual IS dvVec-measured.
         IF trace <> 0 {
             IF attempt = 0 {
@@ -170,12 +200,11 @@ GLOBAL FUNCTION nativeVectorNode {
         IF trace = 0 { BREAK. }
         SET trace["reason"] TO "node-vector-mismatch requested="+dvVec:MAG+" measured="+measured:MAG
             +" initialError="+trace["firstError"]+" error="+residual:MAG+" limit="+limit
+            +" writeError="+writeError+" tickDrift="+drift
             +" rawRadial="+trace["rawRadial"]+" axes="+radialAxis:MAG+","+normalAxis:MAG+","+proAxis:MAG.
-        IF attempt >= 2 OR NOT (residual:MAG <= MIN(1,dvVec:MAG*0.001) AND residual:MAG < previousError)
-                OR NOT (KUNIVERSE:TIMEWARP:ISSETTLED AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
-                    AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0)
-                OR NOT HOMECONNECTION:ISCONNECTED OR TIME:SECONDS >= trace["deadline"]
-                OR KUNIVERSE:REALTIME >= trace["wallEnd"] { BREAK. }
+        IF attempt >= 2 OR (writeError <= limit AND drift > 2*limit)
+                OR NOT (residual:MAG <= MIN(1,dvVec:MAG*0.001) AND residual:MAG < previousError)
+                OR NOT _nativePreviewIdle(trace) { BREAK. }
         IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
         SET previousError TO residual:MAG.
         SET request TO request+residual.
