@@ -123,6 +123,15 @@ GLOBAL FUNCTION nativeVectorNode {
         RETURN 0.
     }
     LOCAL radialAxis IS nd:DELTAV.
+    // Only the first axis has crossed a physics tick. In a trace, sample
+    // both signs immediately after edits to cancel a common velocity offset.
+    IF trace <> 0 {
+        SET trace["rawRadial"] TO radialAxis:MAG.
+        SET nd:RADIALOUT TO -1.
+        LOCAL negative IS nd:DELTAV.
+        SET nd:RADIALOUT TO 1.
+        SET radialAxis TO (nd:DELTAV-negative)/2.
+    }
     SET nd:RADIALOUT TO 0. SET nd:NORMAL TO 1.
     LOCAL normalAxis IS nd:DELTAV.
     SET nd:NORMAL TO 0. SET nd:PROGRADE TO 1.
@@ -131,7 +140,8 @@ GLOBAL FUNCTION nativeVectorNode {
     LOCAL request IS dvVec.
     // Only the Mun preview can refine the same temporary node. Flight callers
     // retain their single projection and all callers verify the original vector.
-    FOR attempt IN RANGE(0,2) {
+    LOCAL previousError IS 1e30.
+    FOR attempt IN RANGE(0,3) {
         SET nd:RADIALOUT TO VDOT(request,radialAxis).
         SET nd:NORMAL TO VDOT(request,normalAxis).
         SET nd:PROGRADE TO VDOT(request,proAxis).
@@ -143,25 +153,32 @@ GLOBAL FUNCTION nativeVectorNode {
         LOCAL measured IS nd:DELTAV.
         LOCAL residual IS dvVec-measured.
         IF trace <> 0 {
-            IF attempt = 0 { SET trace["firstError"] TO residual:MAG. }
-            SET trace["finalError"] TO residual:MAG.
+            IF attempt = 0 {
+                SET trace["firstError"] TO residual:MAG.
+                SET trace["maxInitial"] TO MAX(trace["maxInitial"],residual:MAG).
+            }
+            SET trace["maxAttempts"] TO MAX(trace["maxAttempts"],attempt+1).
         }
         IF ABORT OR WARP <> 0 {
             IF trace <> 0 { SET trace["reason"] TO "node-controls abort="+ABORT+" warp="+WARP. }
             BREAK.
         }
-        IF residual:MAG <= limit { RETURN nd. }
+        IF residual:MAG <= limit {
+            IF trace <> 0 { SET trace["maxFinal"] TO MAX(trace["maxFinal"],residual:MAG). }
+            RETURN nd.
+        }
         IF trace = 0 { BREAK. }
         SET trace["reason"] TO "node-vector-mismatch requested="+dvVec:MAG+" measured="+measured:MAG
             +" initialError="+trace["firstError"]+" error="+residual:MAG+" limit="+limit
-            +" axes="+radialAxis:MAG+","+normalAxis:MAG+","+proAxis:MAG.
-        IF attempt > 0 OR NOT (residual:MAG <= MIN(1,dvVec:MAG*0.001))
+            +" rawRadial="+trace["rawRadial"]+" axes="+radialAxis:MAG+","+normalAxis:MAG+","+proAxis:MAG.
+        IF attempt >= 2 OR NOT (residual:MAG <= MIN(1,dvVec:MAG*0.001) AND residual:MAG < previousError)
                 OR NOT (KUNIVERSE:TIMEWARP:ISSETTLED AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
                     AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0)
                 OR NOT HOMECONNECTION:ISCONNECTED OR TIME:SECONDS >= trace["deadline"]
                 OR KUNIVERSE:REALTIME >= trace["wallEnd"] { BREAK. }
         IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
-        SET request TO dvVec+residual.
+        SET previousError TO residual:MAG.
+        SET request TO request+residual.
     }
     rendezvousRelease(craftRef,nd,stamp). RETURN 0.
 }

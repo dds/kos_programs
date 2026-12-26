@@ -92,10 +92,20 @@ def replay(fault='',later=False):
         @property
         def DELTAV(self):
             dv=super().DELTAV
+            if fault=='radial' and self.writes==1 and self.RADIALOUT==1 and not getattr(self,'sampled',False):
+                self.sampled=True
+                return dv*1.00069600875195
+            if fault=='shrinking' and dv.MAG>1:
+                # The logged error norms do not identify the directions.
+                # Replay them on one axis with a stable bias after tick two.
+                bias=.0732627007742043
+                if self.writes>=3:bias+=.00952179892188711
+                return dv+V((bias,0,0))
             if fault in ('skew','retry-edit','large','drift'):
                 # A slightly non-orthogonal radial axis biases a dot-product
                 # projection. A changing readback cannot be corrected reliably.
-                if fault=='drift' and dv.MAG>1:
+                if fault=='drift':
+                    if dv.MAG<=1:return dv
                     return dv+V((.15 if self.writes==2 else -.15,0,0))
                 scale=.01 if fault=='large' else .0002
                 return dv+V((scale*self.RADIALOUT,0,0))
@@ -150,6 +160,13 @@ def check_replay(later=False):
 
 
 def check_vector_guard():
+    for fault,attempts in (('radial',1),('shrinking',3)):
+        env,rows,made=replay(fault,later=True)
+        metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
+        assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
+        assert int(metrics['maxAttempts'])==attempts and float(metrics['maxFinalError'])<.001
+        assert all(nd.writes==attempts+1 and not nd.alive for nd in made)
+        if fault=='shrinking':assert abs(float(metrics['maxInitialError'])-.0732627)<1e-6
     env,rows,made=replay('skew',later=True)
     metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
     assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
@@ -162,7 +179,7 @@ def check_vector_guard():
             assert 'node-ownership-vector' in rows[-1] and made[0].alive and env['HASNODE']
         else:
             assert 'node-vector-mismatch' in rows[-1] and 'limit=' in rows[-1] and not env['HASNODE'],rows
-    print('PASS: a small projection bias corrects once, large or persistent errors stop, edits retain the node')
+    print('PASS: radial readback bias and shrinking errors recover, large or worsening errors stop, edits retain the node')
 
 
 def check_stops():

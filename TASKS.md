@@ -22,9 +22,10 @@ original investigations, completed changes and superseded plans. Use the
 
 - [ ] **4A1-Minmus-Lander2** — Run the [native Mun trace](README.md#verify-a-mun-flyby-in-the-map)
   before direct XING. The UT 7772739 preview estimated 115.7 m/s savings.
-  At UT 7776574 the saved XING wait was clear but the trace returned
-  `node-unavailable` with zero samples and no node left. Repeat with the
-  vector error and node ownership diagnostics before judging the route.
+  UT 7776944 cleared the XING wait but rejected the first temporary node
+  (73.26 → 9.52 mm/s vector error, limit 8.56 mm/s). No node remained.
+  Verify the paired radial measurements and bounded correction in KSP.
+  Synthetic tests reproduce the reported magnitudes with assumed directions.
   Compare the native patches with the offline replay (289.2 km Mun Pe,
   14.835 km Minmus Pe, 89.97°). Test finite burn errors, correction cost
   and landing reserves before implementing assisted flight.
