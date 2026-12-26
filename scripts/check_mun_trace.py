@@ -49,7 +49,7 @@ def encounter(parent, moon, lo, hi, now):
     return exit_ut,post_p,post_v
 
 
-def replay(fault='',later=False):
+def replay(fault='',later=False,phase_drift=0):
     env,saved,rows=fixture()
     s=env['SHIP'];k=s.BODY
     k.HASBODY=False
@@ -62,7 +62,13 @@ def replay(fault='',later=False):
     dest.SOIRADIUS=2247428
     mun.ORBIT=saved_orbit(k,12e6,0,1.7,0,0,0,0)
     dest.ORBIT=saved_orbit(k,47e6,0,.9,0,6,78,38)
-    if later:
+    if phase_drift:
+        # Lander2 save just before the first 37-probe iteration limit.
+        s.ORBIT=saved_orbit(k,684952.00941957114,.00018615981889,2.00034061482,7777570.8961823,
+                            6.0002419743,79.30202502,309.01150038)
+        s.ORBIT.INCLINATION=6.0002419743
+        now=7777649.
+    elif later:
         s.ORBIT=saved_orbit(k,684991.42758394626,.00018303852578128429,2.2852053273383937,7775769.2362226089,
                             6.000142825769,79.3021067014,310.49599955)
         s.ORBIT.INCLINATION=6.000142825769
@@ -157,6 +163,11 @@ def replay(fault='',later=False):
         made.append(nd)
         return nd
     def tick(_):
+        if phase_drift:
+            # Approximate the changing prediction at fixed departure UT.
+            # One tick with a node, five more for removal and solver work.
+            ticks=1 if env['HASNODE'] else 5
+            s.ORBIT.mean+=ticks*phase_drift/2270
         if env['HASNODE']:
             env['NEXTNODE'].writes+=1
             if fault=='retry-edit' and env['NEXTNODE'].writes==3:env['NEXTNODE'].NORMAL+=1
@@ -167,6 +178,12 @@ def replay(fault='',later=False):
     env.update(NODE=node,fixture_wait=tick)
     for name in ('arrival_policy','assist_route','mun_trace'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text())
+    if fault=='overshoot':
+        step=env['_mtStep']
+        def too_far(ctx,offset,row,axes,polish):
+            change=step(ctx,offset,row,axes,polish)
+            return 4*change if ctx['count']==16 else change
+        env['_mtStep']=too_far
     env['_cmdMunassist']()
     assert saved==original
     return env,rows,made
@@ -181,6 +198,19 @@ def check_replay(later=False):
     assert abs(float(metrics['departureDv'])-(863.91 if later else 863.7))<.1 and 960<float(metrics['totalDv'])<964
     assert 1<len(made)<=37 and all(not n.alive for n in made) and not env['HASNODE']
     print('PASS: 4A1 Lander2 replay reaches a polar Minmus encounter via the Mun and removes all temporary nodes')
+
+
+def check_moving_departure():
+    for change in (.028,-.028):
+        env,rows,made=replay(phase_drift=change)
+        assert 'result=polar-encounter' in rows[-1],rows
+        assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>1000
+        assert len(made)<=37 and not env['HASNODE'] and all(not n.alive for n in made)
+    env,rows,made=replay('overshoot')
+    assert 'result=polar-encounter' in rows[-1] and 'backtracks=0' not in rows[-1],rows
+    errors=[float(line.split('exitError=')[1].split()[0]) for line in rows if 'polish=False' in line]
+    assert all(a>b for a,b in zip(errors,errors[1:])) and len(made)<=37 and not env['HASNODE']
+    print('PASS: changing Lander2 departure states and an oversized correction converge within 37 probes')
 
 
 def check_vector_guard():
@@ -245,5 +275,6 @@ def check_stops():
 if __name__=='__main__':
     check_replay()
     check_replay(later=True)
+    check_moving_departure()
     check_vector_guard()
     check_stops()

@@ -84,8 +84,13 @@ LOCAL FUNCTION _mtMeasure {
 LOCAL FUNCTION _mtProbe {
     PARAMETER ctx, offset.
     IF NOT _mtActive(ctx) { RETURN 0. }
+    IF ctx["count"] >= 37 { SET ctx["reason"] TO "probe-limit". RETURN 0. }
     LOCAL aim IS LEXICON("p",ctx["meet"]["p"]+offset,"v",ctx["meet"]["v"]).
-    LOCAL leg IS solarTransferLeg(ctx["start"],aim,ctx["dt"],ctx["center"]:MU).
+    // Keep the dates and moon aim fixed, but match the parking orbit KSP
+    // will use for THIS node. Even a small phase change corrupts derivatives.
+    LOCAL live IS orbitalStateVectors(SHIP,ctx["depart"],ctx["center"]).
+    SET ctx["maxShift"] TO MAX(ctx["maxShift"],(live["p"]-ctx["start"]["p"]):MAG).
+    LOCAL leg IS solarTransferLeg(live,aim,ctx["dt"],ctx["center"]:MU).
     IF leg = 0 OR NOT (leg["departure"]:MAG > 0 AND leg["departure"]:MAG <= 1100) {
         SET ctx["reason"] TO "departure-out-of-range". RETURN 0.
     }
@@ -115,14 +120,16 @@ LOCAL FUNCTION _mtProbe {
 LOCAL FUNCTION _mtStep {
     PARAMETER ctx, offset, row, axes, polish.
     LOCAL h IS 500.
-    IF polish { SET h TO 2. }
+    IF polish { SET h TO 25. }
     LOCAL cols IS LIST().
     FOR axis IN axes {
         LOCAL test IS _mtProbe(ctx,offset+h*axis).
         IF test = 0 { RETURN V(0,0,0). }
-        IF test["status"] = "polar-encounter" { RETURN h*axis. }
+        // Keep the measured result. Repeating a winning probe later may
+        // lose the encounter as the live parking orbit changes.
+        IF test["status"] = "polar-encounter" { SET ctx["hit"] TO test. RETURN V(0,0,0). }
         IF polish {
-            IF test["inc"] < 0 { RETURN V(0,0,0). }
+            IF test["inc"] < 0 { SET ctx["reason"] TO "lost-minmus". RETURN V(0,0,0). }
             cols:ADD(V(test["pe"]-row["pe"],test["inc"]-row["inc"],0)).
             IF cols:LENGTH = 2 { BREAK. }
         } ELSE { cols:ADD(test["err"]-row["err"]). }
@@ -138,6 +145,13 @@ LOCAL FUNCTION _mtStep {
     LOCAL stepVec IS h/det*(VDOT(rhs,VCRS(b,c))*axes[0]+VDOT(rhs,VCRS(c,a))*axes[1]+VDOT(rhs,VCRS(a,b))*axes[2]).
     IF NOT (stepVec:MAG > 0.00001 AND stepVec:MAG < 1e8) { SET ctx["reason"] TO "stalled". RETURN V(0,0,0). }
     RETURN MIN(200000,stepVec:MAG)*stepVec:NORMALIZED.
+}
+
+LOCAL FUNCTION _mtError {
+    PARAMETER row, polish.
+    IF NOT polish { RETURN row["err"]:MAG. }
+    IF row["inc"] < 0 { RETURN 1e30. }
+    RETURN MAX(ABS(row["pe"]-14750)/250,ABS(row["inc"]-90)/0.5).
 }
 
 LOCAL FUNCTION _mtSolve {
@@ -157,9 +171,9 @@ LOCAL FUNCTION _mtSolve {
     LOCAL rp IS ctx["via"]:RADIUS+trial["pe"].
     LOCAL offset IS side*rp*SQRT(1+2*ctx["via"]:MU/(rp*incoming:MAG^2)).
     LOCAL polish IS FALSE.
+    LOCAL row IS _mtProbe(ctx,offset).
+    IF row = 0 { RETURN ctx["reason"]. }
     FOR i IN RANGE(0,10) {
-        LOCAL row IS _mtProbe(ctx,offset).
-        IF row = 0 { RETURN ctx["reason"]. }
         LOCAL line IS "STATS muntrace step="+i+" status="+row["status"]+" departureDv="+row["dv"]
             +" munPe="+row["munPe"]+" minmusPe="+row["pe"]+" inc="+row["inc"].
         IF row["status"] = "polar-encounter" {
@@ -169,14 +183,33 @@ LOCAL FUNCTION _mtSolve {
                 +" stageDv="+STAGE:DELTAV:VACUUM+" available="+SHIP:DELTAV:VACUUM).
             RETURN "polar-encounter".
         }
-        diagnosticArchiveLine(report,line+" exitError="+row["err"]:MAG).
-        IF row["err"]:MAG < 0.003 AND row["inc"] >= 0 AND ABS(row["pe"]-14750) < 20000
+        // Once the actual encounter is close, optimize its measured Pe and
+        // inclination. Only assistEvaluate can declare the route successful.
+        IF row["err"]:MAG < 0.05 AND row["inc"] >= 0 AND ABS(row["pe"]-14750) < 20000
                 AND ABS(row["inc"]-90) < 15 { SET polish TO TRUE. }
-        IF polish AND row["inc"] < 0 { RETURN "lost-minmus". }
+        diagnosticArchiveLine(report,line+" exitError="+row["err"]:MAG+" polish="+polish+" probes="+ctx["count"]).
         IF i = 9 { BREAK. }
         LOCAL change IS _mtStep(ctx,offset,row,axes,polish).
-        IF change:MAG = 0 { RETURN ctx["reason"]. }
-        SET offset TO offset+change.
+        IF ctx["hit"] <> 0 {
+            SET row TO ctx["hit"].
+        } ELSE {
+            IF change:MAG = 0 { RETURN ctx["reason"]. }
+            LOCAL score IS _mtError(row,polish).
+            LOCAL accepted IS FALSE.
+            FOR fraction IN LIST(1,0.5,0.25,0.125) {
+                LOCAL candidate IS offset+fraction*change.
+                LOCAL trialRow IS _mtProbe(ctx,candidate).
+                IF trialRow = 0 { RETURN ctx["reason"]. }
+                IF trialRow["status"] = "polar-encounter" OR _mtError(trialRow,polish) < score {
+                    SET offset TO candidate.
+                    SET row TO trialRow.
+                    SET accepted TO TRUE.
+                    BREAK.
+                }
+                SET ctx["backtracks"] TO ctx["backtracks"]+1.
+            }
+            IF NOT accepted { RETURN "no-improving-step". }
+        }
     }
     RETURN "iteration-limit".
 }
@@ -190,6 +223,9 @@ GLOBAL FUNCTION munTrace {
     SET ctx["arrival"] TO arrival.
     SET ctx["dt"] TO meetUt-depart.
     SET ctx["count"] TO 0.
+    SET ctx["hit"] TO 0.
+    SET ctx["maxShift"] TO 0.
+    SET ctx["backtracks"] TO 0.
     SET ctx["maxInitial"] TO 0.
     SET ctx["maxFinal"] TO -1.
     SET ctx["maxAttempts"] TO 0.
@@ -212,6 +248,7 @@ GLOBAL FUNCTION munTrace {
     IF NOT nodeFree { PRINT "Inspect the flight plan before resuming. Do not execute a test node.". }
     diagnosticArchiveLine(report,"STATS muntrace result="+outcome+" probes="+ctx["count"]+" nodeFree="+nodeFree
         +" noBurn=True impulsiveOnly=True maxInitialWriteError="+ctx["maxInitial"]+" maxFinalWriteError="+ctx["maxFinal"]
-        +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" maxSettledError="+ctx["maxSettled"]).
+        +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" maxSettledError="+ctx["maxSettled"]
+        +" maxDepartureShiftM="+ctx["maxShift"]+" backtracks="+ctx["backtracks"]).
     diagnosticArchiveClose(report,"MUN TRACE").
 }

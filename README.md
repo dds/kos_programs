@@ -2650,7 +2650,12 @@ or uncertain flight history, inspect `RUNPATH("0:/cmd/burnreport.ks").` first.
 
 Keep the vessel active at 1× with a link. This opt-in test adjusts the
 Mun aim point and measures the resulting exit velocity. It tries up to
-37 temporary nodes and removes each one it still owns. A successful
+37 temporary nodes and removes each one it still owns. Each probe uses
+the latest parking orbit at the same departure time. If a correction
+worsens the predicted exit velocity, the solver tries a shorter step.
+Once close to Minmus, it scores corrections by Pe and inclination.
+`maxDepartureShiftM` reports how far the predicted departure position
+moved during the search. `backtracks` counts rejected steps. A successful
 `polar-encounter` requires KSP to show the Mun flyby above 25 km, a return
 to Kerbin's sphere of influence and a Minmus Pe of 14.5–15 km within
 0.5° of polar. It estimates an impulsive capture to 15 km Ap. Check
