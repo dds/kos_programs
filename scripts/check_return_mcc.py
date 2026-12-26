@@ -215,8 +215,8 @@ def check_phase_flow():
     print('PASS: actual-orbit handoff, bounded retries, failure holds and saved AEROBRAKE recovery')
 
 
-def recovery_fixture(inclination=60):
-    mu,radius,rp,ra=3.5316e12,600000.,651096.,811500.
+def recovery_fixture(inclination=60, rp=651096., ra=811500.):
+    mu,radius=3.5316e12,600000.
     ship=NS(BODY=NS(MU=mu),APOAPSIS=ra-radius,PERIAPSIS=rp-radius,DELTAV=NS(VACUUM=153),
             ORBIT=NS(BODY=NS(MU=mu,RADIUS=radius),SEMIMAJORAXIS=(rp+ra)/2,INCLINATION=inclination))
     env=ks.environment();nodes=[]

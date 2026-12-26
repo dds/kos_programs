@@ -2030,6 +2030,21 @@ uses the updated fast threshold on the next linked boot. Fixed 58 km,
 passive Mun (45/56 km), vacuum (0) and powered skip (42 km) plans keep
 their release rules.
 
+#### Delaying a C1 entry
+
+If two Kerbin entries overlap, quicksave and stop the waiting program on
+the craft to delay. From a linked, idle `SAMPLE_ENTRY` prompt at 1× with
+KAC available, no node and at least 30 minutes to Pe, run
+`RUNPATH("0:/cmd/parkentry.ks").` This **executes** a radial-out burn for
+100 km Pe. It requires the attached stage 1 return stack, a bound inbound
+45.5–46.5 km Pe and a clear orbit with affordable apoapsis repair.
+
+Wait for **PARKED** and verify the new Pe and KAC wake before switching.
+Leave the program stopped. At the replacement wake 15 minutes before
+apoapsis, switch back on the outbound leg and `REBOOT.` The original
+sample return lowers Pe to its entry target and schedules the next pass.
+A high Minmus return orbit can take about 18 Kerbin days for the round trip.
+
 #### Measuring a C1 return to KSC or open water
 
 Espoir returns from both moons favor a Kerbin periapsis near KSC. The
