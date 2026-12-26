@@ -23,6 +23,22 @@ LOCAL FUNCTION _cmdHome {
         PRINT "Check saved vehicle, active hop route and interrupted burns before return.".
         RETURN.
     }
+    LOCAL mid IS stateGet("mission_id","").
+    LOCAL onion IS stateGet("vehicle","") = "4A1".
+    IF onion {
+        IF NOT ((mid = "minmus_lander" AND BODY:NAME = "Minmus")
+                OR (mid = "mun_lander_return" AND BODY:NAME = "Mun"))
+                OR NOT LIST("DONE","SURFACE_SCIENCE","SURFACE_REVIEW","SURFACE_RETURN_SETUP"):CONTAINS(stateGet("phase","")) {
+            PRINT "Check the 4A1 landing mission, moon and surface phase. No return selected.".
+            RETURN.
+        }
+        // The original Minmus checkout ended at DONE without collecting anything.
+        IF stateGet("phase","") = "DONE" {
+            stateSaveReloadState("collect before return","SURFACE_SCIENCE","SURFACE_SCIENCE").
+            PRINT "REBOOT. with a link for ScienceBox collection, then select 1 for Kerbin.".
+            RETURN.
+        }
+    }
     // Ctrl+C during the science dwell bypasses its normal alarm cleanup.
     IF ADDONS:KAC:AVAILABLE {
         LOCAL reviewName IS kacShipAlarmName("Surface science review: " + BODY:NAME).
@@ -30,8 +46,7 @@ LOCAL FUNCTION _cmdHome {
             IF alarm:NAME = reviewName { DELETEALARM(alarm:ID). }
         }
     }
-    LOCAL mid IS stateGet("mission_id","").
-    IF stateGet("vehicle","") = "Espoir" AND (mid = "minmus_contract_lander_return" OR mid = "mun_lander_return") {
+    IF onion OR (stateGet("vehicle","") = "Espoir" AND (mid = "minmus_contract_lander_return" OR mid = "mun_lander_return")) {
         stateSaveReloadState("shielded return","SURFACE_RETURN_SETUP",bootLibBandForPhase("SURFACE_RETURN_SETUP","SURFACE_RETURN_SETUP")).
         PRINT "Shielded sample return selected. REBOOT. with a link to load the mission profile.".
         RETURN.

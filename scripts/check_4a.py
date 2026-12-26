@@ -32,7 +32,7 @@ def profiles(vehicle):
             if not linked:
                 assert all(e[0] == "run" and e[1].startswith("1:/") for e in events)
         extras = ["crew_lander"]
-        if name == "mun_lander_return":
+        if vehicle == "4A1" and name in ("mun_lander_return","minmus_lander"):
             extras.append("sample_storage")
             state["phase"] = "SURFACE_RETURN_SETUP"
             assert env["missionExtraLibs"]() == ["crew_lander"]
@@ -51,10 +51,11 @@ def profiles(vehicle):
     assert local[-2:] == ["PARK", "DONE"] and "XING" not in local
     assert orbit == local[:-1] + ["XING", "BPLANE", "COAST_1HALF", "REFINE_BPLANE",
                                  "COAST_2HALF", "CAPTURE", "SHAPE", "DONE"]
-    assert land["SEQUENCE"] == orbit[:-1] + ["LANDING_REVIEW", "LAND_DEORBIT", "LAND_ASSIST", "DONE"]
+    ending = ["SURFACE_SCIENCE","SURFACE_REVIEW","SURFACE_RETURN_SETUP"] if vehicle=="4A1" else ["DONE"]
+    assert land["SEQUENCE"] == orbit[:-1] + ["LANDING_REVIEW", "LAND_DEORBIT", "LAND_ASSIST"] + ending
     assert land["LANDING_STAGE_LIMIT"] == land["LAUNCH_STAGE_LIMIT"] - 1 and land["LANDING_TARGET_REVIEW_REQUIRED"]
     assert land["LANDING_RELEASE_DECOUPLER_TAG"] == "lander_decoupler"
-    assert all(land[k] == v for k, v in settings["minmus_orbit"].items() if k != "SEQUENCE")
+    assert all(land[k] == v for k, v in settings["minmus_orbit"].items() if k not in ("SEQUENCE","LIBS_EXTRA"))
     return settings
 
 
@@ -107,18 +108,19 @@ def departures(profile):
     assert "unavailable" in check()
 
 
-def mun_return(cfg):
+def moon_return(cfg, body, reserve, parking):
     import check_surface_return as home
     assert cfg["SEQUENCE"][-6:] == ["LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST",
                                     "SURFACE_SCIENCE","SURFACE_REVIEW","SURFACE_RETURN_SETUP"]
     assert cfg["CAPTURE_INC"] == cfg["SHAPE_INC"] == 90
     assert cfg["SHAPE_AP"] == cfg["SHAPE_PE"] == 15000
     assert cfg["SCIENCE_SURFACE_DWELL"] == 600 and cfg["SCIENCE_SURFACE_STORE"] == 1
-    assert cfg["TARGET_DEORBIT_RESERVE_DV"] > cfg["HOP_RETURN_RESERVE_DV"] == cfg["SURFACE_RETURN_MIN_DV"] == 1100
+    assert cfg["TARGET_DEORBIT_RESERVE_DV"] > cfg["HOP_RETURN_RESERVE_DV"] == cfg["SURFACE_RETURN_MIN_DV"] == reserve
     values = home.defaults()
-    values.update(cfg,BODY_NAME="MUN")
+    values.update(cfg,BODY_NAME=body.upper())
     ascent = read_settings(home.emit_profile("phaseSurfaceReturnSetup",values),home.defaults())
     assert ascent["SEQUENCE"] == ["PRELAUNCH","LAUNCH","PARK","RETURN_SETUP"]
+    assert ascent["PARKING_ALT"] == parking and ascent["TARGET_"] == body.upper()
     assert ascent["LAUNCH_STAGE_LIMIT"] == ascent["BURN_STAGE_LIMIT"] == 2
     returned = read_settings(home.emit_profile("phaseReturnSetup",dict(ascent,targetPe=ascent["RETURN_PE"])),{})
     assert returned["SEQUENCE"] == ["ESCAPE","COAST","MCC","SAMPLE_ENTRY","SAMPLE_DESCENT","DONE"]
@@ -129,7 +131,7 @@ def mun_return(cfg):
     state.update(vehicle="4A1",lander_launch_crew=1)
     crew = Items(["Scientist"])
     env.update(ascent, STAGE=NS(NUMBER=2),LIBS_EXTRA=Items(),SEQUENCE=Items(ascent["SEQUENCE"]),
-               SHIP=NS(BODY=NS(NAME=Text("Mun"),ATM=NS(EXISTS=False)),CREW=lambda:crew,
+               SHIP=NS(BODY=NS(NAME=Text(body),ATM=NS(EXISTS=False)),CREW=lambda:crew,
                        PARTS=Items([NS(HASMODULE=lambda _:True)]*2)))
     for phase in ("PRELAUNCH","LAUNCH"):
         state["phase"]=env["flightPhase"]=phase
@@ -140,7 +142,7 @@ def mun_return(cfg):
         crew.append("Scientist")
     env["STAGE"].NUMBER=1
     assert "stage 2" in env["run_body"](GATE)
-    print("PASS: 4A1 Mun science and hop reserves, ascent crew continuity and protected return profiles")
+    print("PASS: 4A1 "+body+" science and hop reserves, ascent crew continuity and protected return profiles")
 
 
 def onion_entry():
@@ -229,10 +231,17 @@ def onion_entry():
 
 if __name__ == "__main__":
     onion, pea = profiles("4A1"), profiles("4A2")
-    mun_return(onion["mun_lander_return"])
+    moon_return(onion["mun_lander_return"], "Mun", 1100, 10000)
+    moon_return(onion["minmus_lander"], "Minmus", 700, 15000)
     onion_entry()
     for mission in pea:
-        differences = {k for k in onion[mission].keys() | pea[mission].keys()
+        common = onion[mission].keys() & pea[mission].keys()
+        if mission=="minmus_lander":
+            assert pea[mission].keys() <= common
+            common -= {"SEQUENCE","LIBS_EXTRA"}
+        else:
+            assert onion[mission].keys() == pea[mission].keys()
+        differences = {k for k in common
                        if onion[mission].get(k) != pea[mission].get(k)}
         assert differences <= {"LAUNCH_STAGE_LIMIT", "BURN_STAGE_LIMIT", "LANDING_STAGE_LIMIT"}
     for configs in (onion, pea):

@@ -10,8 +10,9 @@ original investigations, completed changes and superseded plans. Use the
 - [ ] **4A qualification** — Run [the three flight tests](README.md#4a-lander-qualification)
   uncrewed on 4A1. Parking reached 84.894 × 85.106 km at UT 7506531.
   Record stage 3 Torch delta-v, verify tagged stage 2 separation and Pug
-  ignition, then fly [Mun science and return](README.md#4a1-mun-science-and-return)
-  uncrewed. Check a waypoint hop and the retained ScienceBox manifest.
+  ignition, then fly [moon science and return](README.md#4a1-moon-science-and-return)
+  uncrewed. Minmus Lander1 reached DONE with the original test profile.
+  Verify `cmd/home.ks` starts science there, then check the retained manifest and return.
   Confirm the actual 4A2 Pea layout. Test pod separation, power, heating
   and chute sequencing independently before flying with crew.
 

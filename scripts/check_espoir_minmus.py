@@ -443,14 +443,18 @@ def check_assisted_return(cfg):
 def check_home_command():
     import check_surface_return as home
     source=function_body((ROOT/'cmd/home.ks').read_text(),'_cmdHome')
-    for case in ('science','done','capsule','node','abort','airborne','burn','throttle','route','missing'):
+    for case in ('science','done','capsule','onion-done','onion-review','onion-mismatch','onion-mun','node','abort','airborne','burn','throttle','route','missing'):
         env,ship,state,events,_,_=fixture(True)
         state.update(phase='DONE' if case=='done' else 'SURFACE_SCIENCE',
                      burn_pending='true' if case=='burn' else 'false',hop_route_active=case=='route')
         if case=='airborne':ship.STATUS='FLYING'
         if case=='throttle':ship.CONTROL.PILOTMAINTHROTTLE=1
-        if case=='capsule':
-            state['mission_id']='minmus_contract_lander_return'
+        if case.startswith('onion'):
+            state.update(vehicle='4A1',mission_id='minmus_lander' if case in ('onion-review','onion-done') else 'mun_lander_return',
+                         phase='DONE' if case=='onion-done' else 'SURFACE_REVIEW')
+            if case=='onion-mun':ship.BODY.NAME='Mun'
+        if case=='capsule' or case.startswith('onion'):
+            if case=='capsule':state['mission_id']='minmus_contract_lander_return'
             env.update(bootLibBandForPhase=lambda phase,_:'RETURN_SETUP',
                        stateSaveReloadState=lambda _,phase,band:events.append((phase,band)))
         env.update(home.defaults(),BODY=ship.BODY,HASNODE=case=='node',ABORT=case=='abort',
@@ -463,7 +467,9 @@ def check_home_command():
         if case in ('science','done'):
             assert events==['review','return'],events
             check_assisted_return(env)
-        elif case=='capsule':assert events==['review',('SURFACE_RETURN_SETUP','RETURN_SETUP')]
+        elif case in ('capsule','onion-review'):assert events==['review',('SURFACE_RETURN_SETUP','RETURN_SETUP')]
+        elif case=='onion-done':assert events==[('SURFACE_SCIENCE','SURFACE_SCIENCE')]
+        elif case=='onion-mun':assert events==[('SURFACE_RETURN_SETUP','RETURN_SETUP')]
         else:assert not events,case
     print('PASS: home from settled science/DONE, scoped KAC cleanup, interrupted burn and control guards')
 

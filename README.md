@@ -173,6 +173,8 @@ transmission off.
 | `minmus_orbit` | Plane-timed launch, transfer and capture into a 15 km polar orbit | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
 | `minmus_lander` | Same orbit, then `LANDING_REVIEW` | Select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").` and `REBOOT.` to plan descent. |
 
+For a 4A1 that already reached `DONE` on Minmus, see [return from the surface](#4a1-moon-science-and-return).
+
 For the landing mission, tag the separator between the lander and
 transfer tanks `lander_decoupler` and keep crossfeed off. The approach
 forecast reserves 900 m/s on the retained vehicle.
@@ -185,7 +187,7 @@ forecast reserves 900 m/s on the retained vehicle.
 Preflight checks the separator against the selected profile and verifies
 that a throttleable engine in that stage stays with the lander.
 
-After touchdown the computer stops for manual science. Collect the
+On the 4A2 qualification profile, the computer stops for manual science. Collect the
 results into the retained pod and verify its contents. A scientist
 can reset the Science Jr. and Goo on EVA. Reboard everyone, select the
 next waypoint and run `RUNPATH("0:/cmd/hop.ks").` then `REBOOT.`.
@@ -193,29 +195,35 @@ The departure check compares the number aboard with the launch count.
 It cannot check identities. See [hops](#programmed-surface-hops) for
 subsequent legs and their separate fuel checks.
 
-These tests end in orbit or on the surface. Kerbin return and capsule
-separation are manual. Test independent separation and chute deployment
+The 4A2 tests end in orbit or on the surface. Kerbin return and capsule
+separation on the 4A2 are manual. Test independent separation and chute deployment
 uncrewed before relying on them for recovery. The current 4A1 retains one
 of its four solar panels on the Onion after separation.
 
-### 4A1 Mun science and return
+### 4A1 Moon science and return
 
-Select `mun_lander_return` on the ScienceBox-equipped 4A1. The SPH build
+Select `minmus_lander` or `mun_lander_return` on the ScienceBox-equipped 4A1.
+For a Minmus checkout already landed at `DONE`, run
+`RUNPATH("0:/cmd/home.ks").` on the AR202 at 1× with a link, no node,
+Abort clear and throttle zero. After the collection message, `REBOOT.`
+to start step 2. The computer waits for your return selection.
+
+The SPH build
 has the box above the Onion. The older VAB build lacks it. Keep the AR202,
 box and stage 0 chute on the pod, the Science Jr. below its built-in
 stage 1 separator, and the Pug and tagged `lander_decoupler` at stage 2.
 Do not add a second `return_decoupler`.
 
-1. Fly via 85 km Kerbin orbit to a 15 km polar Mun orbit. At
+1. Fly via 85 km Kerbin orbit to a 15 km polar orbit at the selected moon. At
    `LANDING_REVIEW`, select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").`
    and `REBOOT.` to plan a daylight landing.
 2. Allow ten minutes for surface science. The flight computer collects
    and verifies the ScienceBox records with transmission disabled.
    A scientist can reset the experiments on EVA. Reboard before departure.
 3. At surface review choose **2** for a short hop to the active waypoint,
-   **1** to return, or **3** for the prompt. Each hop protects 1,100 m/s
+   **1** to return, or **3** for the prompt. Each hop protects 700 m/s on Minmus or 1,100 m/s on the Mun
    for return and starts a new science session on landing.
-4. Return via 10 km Mun orbit. The profile prefers KSC, targets 46 km
+4. Return via 15 km Minmus orbit or 10 km Mun orbit. The profile prefers KSC, targets 46 km
    Kerbin Pe and uses the Pug for optional entry braking. The Onion releases
    its lower stack at 53 km if airspeed exceeds 2,700 m/s there, otherwise
    at 50.5 km. Test separation, heating and parachutes uncrewed first.
