@@ -1,4 +1,4 @@
-// RUNPATH("0:/cmd/earlycapture.ks"). Executes a temporary Minmus capture.
+// RUNPATH("0:/cmd/earlycapture.ks"). Executes a temporary Mun or Minmus capture.
 // Stop the waiting program first. Keep the unflown Pe node in place.
 @LAZYGLOBAL OFF.
 
@@ -8,21 +8,43 @@ LOCAL FUNCTION _cmdEarlyCapture {
     bootLibLoadList(LIST("orbit_burn_recovery")).
     IF NOT BOOT_LIB_RAN:CONTAINS("orbit_burn_recovery") { PRINT "Capture libraries unavailable.". RETURN. }
 
+    LOCAL moon IS SHIP:BODY:NAME.
+    LOCAL munFlight IS moon = "Mun" AND stateGet("vehicle","") = "4A1"
+        AND stateGet("mission_id","") = "mun_lander_return".
+    LOCAL goalAp IS 140000.
+    LOCAL latestLead IS 450.
+    LOCAL maxCost IS 220.
+    LOCAL reserve IS 900.
+    LOCAL shapeCost IS 45.
+    IF munFlight {
+        SET goalAp TO 800000.
+        SET latestLead TO 1200.
+        SET maxCost TO 300.
+        SET reserve TO 1900.
+        // Include the later SHAPE burn and allow for a 13-20km Pe.
+        SET shapeCost TO 180.
+    } ELSE IF moon <> "Minmus" OR stateGet("mission_id","") <> "minmus_contract_lander_return" {
+        PRINT "Requires the 4A1 Mun return or Minmus contract lander return.". RETURN.
+    }
+    LOCAL stageNum IS STAGE:NUMBER.
+    LOCAL launch IS stateGetNum("launch_time",0).
+    LOCAL mission IS stateGet("mission_id","").
     LOCAL FUNCTION idle {
         RETURN NOT ABORT AND WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED
-            AND SHIP = KUNIVERSE:ACTIVEVESSEL AND SHIP:BODY:NAME = "Minmus"
+            AND SHIP = KUNIVERSE:ACTIVEVESSEL AND SHIP:BODY:NAME = moon
             AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
             AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0
             AND SHIP:VERTICALSPEED < 0 AND SHIP:ORBIT:ECCENTRICITY > 1
             AND HASNODE AND ALLNODES:LENGTH = 1 AND stateGet("phase","") = "CAPTURE"
-            AND stateGet("mission_id","") = "minmus_contract_lander_return"
+            AND stateGet("mission_id","") = mission AND launch > 0 AND launch = stateGetNum("launch_time",0)
+            AND STAGE:NUMBER = stageNum AND (NOT munFlight OR stageNum = 3)
             AND stateGet("burn_mission_id","") = stateGet("mission_id","")
             AND stateGetNum("burn_launch_time",-1) = stateGetNum("launch_time",0)
-            AND stateGet("burn_phase","") = "CAPTURE" AND stateGet("burn_body","") = "Minmus"
+            AND stateGet("burn_phase","") = "CAPTURE" AND stateGet("burn_body","") = moon
             AND stateGet("burn_pending","") = "true" AND stateGet("burn_started","") = "false".
     }
     IF NOT idle() {
-        PRINT "Need idle Minmus lander, inbound, 1x, Abort clear, single unflown CAPTURE node.". RETURN.
+        PRINT "Need idle lander, inbound, 1x, Abort clear, single unflown CAPTURE node.". RETURN.
     }
     LOCAL nd IS NEXTNODE.
     LOCAL originalUt IS nd:TIME.
@@ -33,8 +55,8 @@ LOCAL FUNCTION _cmdEarlyCapture {
             AND ABS(originalUt-peTime) < 5 AND ABS(nd:DELTAV:MAG-stateGetNum("burn_dv",-1)) < 0.25
             AND originalPro < 0 AND nd:NORMAL = 0 AND ABS(oldRad) < 0.01
             AND SHIP:PERIAPSIS >= 13000 AND SHIP:PERIAPSIS <= 20000
-            AND ETA:PERIAPSIS > 140 AND ETA:PERIAPSIS < 450) {
-        PRINT "Need original Pe capture with 140-450s to Pe and 13-20km Pe. Node unchanged.". RETURN.
+            AND ETA:PERIAPSIS > 140 AND ETA:PERIAPSIS < latestLead) {
+        PRINT "Need original Pe capture with 140-"+latestLead+"s to Pe and 13-20km Pe. Node unchanged.". RETURN.
     }
 
     // Hyperbolic Kepler equation on the incoming branch. Future ship
@@ -55,7 +77,7 @@ LOCAL FUNCTION _cmdEarlyCapture {
     LOCAL expH IS 2.718281828459045^low.
     LOCAL radiusAtBurn IS scale*(ecc*(expH+1/expH)/2-1).
     LOCAL rp IS SHIP:BODY:RADIUS+15000.
-    LOCAL ra IS SHIP:BODY:RADIUS+140000.
+    LOCAL ra IS SHIP:BODY:RADIUS+goalAp.
     LOCAL r IS radiusAtBurn.
     IF NOT (r > rp AND r < ra AND scale > 0) { PRINT "Outside temporary orbit. Node unchanged.". RETURN. }
     LOCAL speed IS SQRT(mu*(2/r+1/scale)).
@@ -68,8 +90,9 @@ LOCAL FUNCTION _cmdEarlyCapture {
     LOCAL rad IS (newT*inward-newIn*tangent)/speed.
     LOCAL dv IS SQRT(pro^2+rad^2).
     LOCAL FUNCTION funded {
-        RETURN dv > 0 AND dv < 220 AND STAGE:DELTAV:VACUUM >= dv+5
-            AND SHIP:DELTAV:VACUUM >= dv+950 AND SHIP:DELTAV:VACUUM < 1e30
+        RETURN dv > 0 AND dv < maxCost AND STAGE:DELTAV:VACUUM >= dv+5
+            AND (NOT munFlight OR STAGE:DELTAV:VACUUM >= dv+shapeCost+5)
+            AND SHIP:DELTAV:VACUUM >= dv+reserve+shapeCost+5 AND SHIP:DELTAV:VACUUM < 1e30
             AND SHIP:AVAILABLETHRUST*25 > dv*SHIP:MASS.
     }
     IF NOT idle() OR NEXTNODE <> nd OR NOT funded() OR ABS(nd:TIME-originalUt) >= 0.5
@@ -88,7 +111,7 @@ LOCAL FUNCTION _cmdEarlyCapture {
             AND ABS(candidate:PROGRADE-pro) < 0.1 AND ABS(candidate:RADIALOUT-rad) < 0.1
             AND ABS(candidate:NORMAL) < 0.01 AND patch:BODY = SHIP:BODY
             AND patch:ECCENTRICITY < 1 AND NOT patch:HASNEXTPATCH
-            AND ABS(patch:PERIAPSIS-15000) < 500 AND ABS(patch:APOAPSIS-140000) < 3000.
+            AND ABS(patch:PERIAPSIS-15000) < 500 AND ABS(patch:APOAPSIS-goalAp) < 3000.
     }
     IF NOT valid(nd) OR nd:ETA < 50 {
         IF HASNODE AND NEXTNODE = nd AND ALLNODES:LENGTH = 1 AND ABS(nd:TIME-epoch) < 0.5
@@ -109,11 +132,12 @@ LOCAL FUNCTION _cmdEarlyCapture {
     LOCAL ok IS executeManeuver(0,ignition@).
     IF NOT thrustCutoffOk() { PRINT "Check throttle now!". RETURN. }
     IF NOT ok { SET ok TO orbitBurnRecover("CAPTURE",13000,20000). }
-    PRINT "Actual Minmus Pe/Ap "+ROUND(SHIP:PERIAPSIS)+"/"+ROUND(SHIP:APOAPSIS)+" m.".
-    IF NOT ok OR HASNODE OR ABORT OR SHIP:BODY:NAME <> "Minmus"
+    PRINT "Actual "+moon+" Pe/Ap "+ROUND(SHIP:PERIAPSIS)+"/"+ROUND(SHIP:APOAPSIS)+" m.".
+    IF NOT ok OR HASNODE OR ABORT OR SHIP:BODY:NAME <> moon
             OR NOT (SHIP:ORBIT:ECCENTRICITY < 1 AND NOT SHIP:ORBIT:HASNEXTPATCH
                 AND SHIP:PERIAPSIS >= 13000 AND SHIP:PERIAPSIS <= 20000
-                AND SHIP:APOAPSIS < 200000 AND SHIP:DELTAV:VACUUM >= 900) {
+                AND SHIP:APOAPSIS < goalAp+60000 AND SHIP:DELTAV:VACUUM >= reserve
+                AND (NOT munFlight OR (SHIP:DELTAV:VACUUM >= reserve+shapeCost AND STAGE:NUMBER = stageNum))) {
         PRINT "Check actual orbit and burn report. No further burn scheduled.". RETURN.
     }
     stateSaveReloadState("early capture","SHAPE","SHAPE").
