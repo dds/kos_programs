@@ -33,6 +33,32 @@ def fixture(fixed=False,cap=100,acc=10):
     return env,control,nd,command
 
 
+def check_capture_pointing():
+    # 4A1-Mun-Lander2.2, boot 011. At the first excursion the vessel
+    # was rotating at 0.20 rad/s. It resumed at 61.9 degrees after timeout.
+    source=body(SOURCE,'executeManeuver')
+    gate=source[source.index('IF slewGuardActive AND NOT fixedBurnVector'):source.index('LOCK STEERING TO steerVec.',source.index('IF slewGuardActive AND NOT fixedBurnVector'))]
+    reacquire=source[source.index('IF ae <= BURN_ALIGN_REACQUIRE_DEG AND avNow'):source.index('                WAIT 0.05.',source.index('IF ae <= BURN_ALIGN_REACQUIRE_DEG AND avNow'))]
+    for fixed in (False,True):
+        env,_,_,_=fixture(fixed)
+        env.update(slewGuardActive=True,curAe=63.1,avNow=.2,fixedBurnVector=fixed,
+                   bvSlew=11.1,bvOk=True,pauseReason='',throttleCmd=1)
+        ks.run(ks.parse(gate),env)
+        assert env['throttleCmd']==0 and env['pauseReason']=='attitude-divergence'
+        for angle,rate,valid,slew,allowed in [
+                (61.9,.303,True,0,False),(6,0,True,0,False),(4.2,.325,True,1,True),
+                (1,.6,True,0,False),(1,0,False,0,fixed),(1,0,True,100,fixed)]:
+            env.update(ae=angle,avNow=rate,bvOk=valid,bvSlew=slew,now=10.1,pauseStart=0,
+                       reacquired=False,burnAbort='',remNow=71.1,_fs=lambda *_:'0',
+                       mLogError=lambda *_:None,HUDTEXT=lambda *_:None,RED=0,ROUND=lambda n,p:str(round(n,p)))
+            env['SHIP'].ORBIT=NS(ECCENTRICITY=.78)
+            try:ks.run(ks.parse(reacquire),env)
+            except ks.Broken:pass
+            assert env['reacquired']==allowed and bool(env['burnAbort'])!=allowed
+            assert env['throttleCmd']==0
+    print('PASS: 4A1 early capture pauses immediately at 63 degrees and cannot resume at 62 degrees on a timer')
+
+
 def check_capture_transition():
     # Mun C1.10 boot 008. The node jumped while measured thrust and
     # gravity-corrected velocity independently recorded about 43 m/s.
@@ -382,6 +408,7 @@ def check_passive_cpu_and_probe():
 
 
 if __name__=='__main__':
+    check_capture_pointing()
     check_capture_transition()
     check_frozen_node()
     check_heartbeat_abort_staging()

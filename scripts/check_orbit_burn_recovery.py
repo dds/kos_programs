@@ -167,7 +167,11 @@ def check_cleanup_crash_receipt_and_context():
     env,_,state,node,_,_=fixture()
     assert env['_captureRecoverResidual'](env['SHIP'].BODY)
     # A genuinely new executor plan invalidates the old accepted intent.
+    state.update(burn_status='interrupted',burn_abort_reason='live-impulse-limit',burn_abort_residual=33.2)
+    report=state['last_burn_report']
     harness.invoke(BURN,'_mpb',env,node,1,env['TIME'].SECONDS+100)
+    assert not any(k.startswith('burn_abort_') or k=='burn_status' for k in state)
+    assert state['last_burn_report']==report
     assert 'orbit_burn_recovery' not in state and state['burn_mission_id']==state['mission_id']
     print('PASS: durable mission/body/launch/phase receipt survives three cleanup power-loss checkpoints without replaying capture; new burns invalidate it and record mission provenance')
 

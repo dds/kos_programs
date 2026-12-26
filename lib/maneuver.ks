@@ -10,7 +10,6 @@ GLOBAL BURN_BRIEF IS 1.
 GLOBAL BURN_ART IS 1.
 GLOBAL BURN_ALIGN_GUARD_DEG IS 20.
 GLOBAL BURN_ALIGN_REACQUIRE_DEG IS 5.
-GLOBAL BURN_ALIGN_DEBOUNCE IS 0.5.
 GLOBAL BURN_ALIGN_REACQUIRE_TIMEOUT IS 10.
 GLOBAL BURN_BV_SLEW_MAX_DEG_PER_S IS 60.
 GLOBAL BURN_BV_SLEW_MIN_DV IS 20.
@@ -371,7 +370,6 @@ GLOBAL FUNCTION executeManeuver {
     LOCAL dra IS FALSE.
     LOCAL burnAbort IS "".
     LOCAL burnAbortDetail IS "".
-    LOCAL alignOverStart IS -1.
     LOCAL nextTickLog IS TIME:SECONDS.
     LOCAL pauseCount IS 0.
     LOCAL totalPaused IS 0.
@@ -531,32 +529,22 @@ GLOBAL FUNCTION executeManeuver {
         IF bvOk AND NOT fixedBurnVector {
             SET curAe TO VANG(SHIP:FACING:FOREVECTOR, curBV).
         }
-        LOCAL realTumble IS slewGuardActive
-                AND curAe > BURN_ALIGN_GUARD_DEG
-                AND avNow >= BURN_TUMBLE_AV_MIN.
+        // A large pointing error wastes impulse even at low angular rate.
+        // Pause before steering onto a jumped vector, including during a
+        // slow turn. The live impulse and node limits stay armed.
         IF slewGuardActive AND NOT fixedBurnVector AND NOT bvOk {
             SET pauseReason TO "burnvector-invalid".
-        } ELSE IF NOT fixedBurnVector
-                AND realTumble
-                AND bvSlew > BURN_BV_SLEW_MAX_DEG_PER_S {
-            SET pauseReason TO "burnvector-slew".
+        } ELSE IF slewGuardActive AND curAe > BURN_ALIGN_GUARD_DEG {
+            SET pauseReason TO "attitude-divergence".
+            IF NOT fixedBurnVector AND bvSlew > BURN_BV_SLEW_MAX_DEG_PER_S {
+                SET pauseReason TO "burnvector-slew".
+            }
         } ELSE IF bvOk AND NOT fixedBurnVector {
             SET steerVec TO curBV.
         }
+        IF pauseReason <> "" { SET throttleCmd TO 0. }
         LOCK STEERING TO steerVec.
-
-        LOCAL ae IS VANG(SHIP:FACING:FOREVECTOR, steerVec).
-        IF pauseReason = "" {
-            IF realTumble AND ae > BURN_ALIGN_GUARD_DEG {
-                IF alignOverStart < 0 {
-                    SET alignOverStart TO now.
-                } ELSE IF now - alignOverStart > BURN_ALIGN_DEBOUNCE {
-                    SET pauseReason TO "attitude-divergence".
-                }
-            } ELSE {
-                SET alignOverStart TO -1.
-            }
-        }
+        LOCAL ae IS curAe.
 
         IF now >= nextTickLog {
             SET nextTickLog TO now + BURN_TICK_LOG_INTERVAL.
@@ -667,96 +655,45 @@ GLOBAL FUNCTION executeManeuver {
                     SET reacquired TO TRUE.
                     BREAK.
                 }
-                SET slewGuardActive TO remNow >= BURN_BV_SLEW_MIN_DV.
-                IF NOT slewGuardActive {
-                    SET reacquired TO TRUE.
-                    BREAK.
-                }
-                IF fixedBurnVector {
-                    LOCK STEERING TO steerVec.
-                    SET ae TO VANG(SHIP:FACING:FOREVECTOR, steerVec).
-                    IF ae <= BURN_ALIGN_REACQUIRE_DEG {
-                        SET reacquired TO TRUE.
-                    } ELSE IF now - pauseStart > BURN_ALIGN_REACQUIRE_TIMEOUT {
-                        IF ae > BURN_ALIGN_GUARD_DEG
-                                AND avNow >= BURN_TUMBLE_AV_MIN {
-                            SET burnAbort TO pauseReason + "-timeout".
-                            SET burnAbortDetail TO "ae=" + ROUND(ae,1)
-                                + " av=" + ROUND(avNow,3)
-                                + " rem=" + ROUND(remNow,2)
-                                + " applied=" + ROUND(appliedDv,2)
-                                + " ecc=" + _fs(SHIP:ORBIT:ECCENTRICITY,4).
-                            SET throttleCmd TO 0.0.
-                            stateSet("burn_status", "aborted-tumbling").
-                            stateSet("burn_abort_reason", burnAbort).
-                            stateSet("burn_abort_detail", burnAbortDetail).
-                            mLogError("Burn abort: could not reacquire fixed vector after "
-                                + ROUND(now - pauseStart,1) + "s ("
-                                + burnAbortDetail + ").").
-                            HUDTEXT("BURN ABORT: attitude not recovered", 8, 2, 18, RED, FALSE).
-                        } ELSE {
-                            SET reacquired TO TRUE.
-                        }
-                    }
-                } ELSE {
+                IF NOT fixedBurnVector {
                     SET curBV TO nd:BURNVECTOR.
                     SET bvOk TO _bvo(curBV).
                     SET bvSlew TO 0.
                     IF bvOk AND _bvo(prevBV) {
-                        SET bvSlew TO VANG(prevBV, curBV) / MAX(0.001, now - prevBVTime).
+                        SET bvSlew TO VANG(prevBV, curBV) / MAX(0.001, now-prevBVTime).
                     }
                     SET prevBV TO curBV.
                     SET prevBVTime TO now.
-                    IF bvOk AND bvSlew <= BURN_BV_SLEW_MAX_DEG_PER_S {
-                        SET steerVec TO curBV.
-                    }
-                    LOCK STEERING TO steerVec.
-                    SET ae TO VANG(SHIP:FACING:FOREVECTOR, steerVec).
-
-                    IF now >= nextTickLog {
-                        SET nextTickLog TO now + BURN_TICK_LOG_INTERVAL.
-                        mLogWarn("BURN tick status=paused-recovering"
-                            + " reason=" + pauseReason
-                            + " rem=" + ROUND(nd:DELTAV:MAG,2)
-                            + " applied=" + ROUND(appliedDv,2)
-                            + " intRem=" + ROUND(intRem,2)
-                            + " ae=" + ROUND(ae,1)
-                            + " av=" + ROUND(avNow,3)
-                            + " bvSlew=" + ROUND(bvSlew,1)
-                            + " ecc=" + _fs(SHIP:ORBIT:ECCENTRICITY,4)
-                            + " pausedFor=" + ROUND(now - pauseStart,1)
-                            + " thr=" + ROUND(throttleCmd,2)).
-                    }
-
-                    IF bvOk AND bvSlew <= BURN_BV_SLEW_MAX_DEG_PER_S
-                            AND ae <= BURN_ALIGN_REACQUIRE_DEG {
-                        SET reacquired TO TRUE.
-                    } ELSE IF now - pauseStart > BURN_ALIGN_REACQUIRE_TIMEOUT {
-                        IF pauseReason = "burnvector-invalid"
-                                OR (ae > BURN_ALIGN_GUARD_DEG
-                                    AND avNow >= BURN_TUMBLE_AV_MIN) {
-                            SET burnAbort TO pauseReason + "-timeout".
-                            SET burnAbortDetail TO "ae=" + ROUND(ae,1)
-                                + " av=" + ROUND(avNow,3)
-                                + " bvSlew=" + ROUND(bvSlew,1)
-                                + " rem=" + ROUND(remNow,2)
-                                + " ecc=" + _fs(SHIP:ORBIT:ECCENTRICITY,4).
-                            SET throttleCmd TO 0.0.
-                            stateSet("burn_status", "aborted-tumbling").
-                            stateSet("burn_abort_reason", burnAbort).
-                            stateSet("burn_abort_detail", burnAbortDetail).
-                            mLogError("Burn abort: could not reacquire after "
-                                + ROUND(now - pauseStart,1) + "s (" + burnAbortDetail + ").").
-                            HUDTEXT("BURN ABORT: attitude not recovered", 8, 2, 18, RED, FALSE).
-                        } ELSE {
-                            SET reacquired TO TRUE.
-                            mLogWarn("Burn recovery resumed: angular velocity low"
-                                + " ae=" + ROUND(ae,1)
-                                + " av=" + ROUND(avNow,3)
-                                + " bvSlew=" + ROUND(bvSlew,1)
-                                + " rem=" + ROUND(remNow,2) + ".").
-                        }
-                    }
+                    IF bvOk AND bvSlew <= BURN_BV_SLEW_MAX_DEG_PER_S { SET steerVec TO curBV. }
+                }
+                LOCK STEERING TO steerVec.
+                SET ae TO VANG(SHIP:FACING:FOREVECTOR, steerVec).
+                IF now >= nextTickLog {
+                    SET nextTickLog TO now+BURN_TICK_LOG_INTERVAL.
+                    mLogWarn("BURN tick status=paused-recovering reason=" + pauseReason
+                        + " rem=" + ROUND(remNow,2) + " applied=" + ROUND(appliedDv,2)
+                        + " intRem=" + ROUND(intRem,2) + " ae=" + ROUND(ae,1)
+                        + " av=" + ROUND(avNow,3) + " bvSlew=" + ROUND(bvSlew,1)
+                        + " ecc=" + _fs(SHIP:ORBIT:ECCENTRICITY,4)
+                        + " pausedFor=" + ROUND(now-pauseStart,1) + " thr=" + ROUND(throttleCmd,2)).
+                }
+                IF ae <= BURN_ALIGN_REACQUIRE_DEG AND avNow < BURN_TUMBLE_AV_MIN
+                        AND (fixedBurnVector OR (bvOk AND bvSlew <= BURN_BV_SLEW_MAX_DEG_PER_S)) {
+                    SET reacquired TO TRUE.
+                    BREAK.
+                }
+                IF now-pauseStart > BURN_ALIGN_REACQUIRE_TIMEOUT {
+                    SET burnAbort TO pauseReason + "-timeout".
+                    SET burnAbortDetail TO "ae=" + ROUND(ae,1) + " av=" + ROUND(avNow,3)
+                        + " bvSlew=" + ROUND(bvSlew,1) + " rem=" + ROUND(remNow,2)
+                        + " ecc=" + _fs(SHIP:ORBIT:ECCENTRICITY,4).
+                    SET throttleCmd TO 0.
+                    stateSet("burn_status", "aborted-tumbling").
+                    stateSet("burn_abort_reason", burnAbort).
+                    stateSet("burn_abort_detail", burnAbortDetail).
+                    mLogError("Burn abort: could not reacquire after "
+                        + ROUND(now-pauseStart,1) + "s (" + burnAbortDetail + ").").
+                    HUDTEXT("BURN ABORT: attitude not recovered", 8, 2, 18, RED, FALSE).
                 }
                 WAIT 0.05.
             }
@@ -765,7 +702,6 @@ GLOBAL FUNCTION executeManeuver {
             SET lastDvTime TO TIME:SECONDS.
             SET prevVel TO SHIP:VELOCITY:ORBIT.
             SET prevGravity TO _gacc().
-            SET alignOverStart TO -1.
             IF burnDone {
                 stateRemove("burn_pause_reason").
             } ELSE IF burnAbort = "" {
@@ -1419,6 +1355,9 @@ LOCAL FUNCTION _mpb {
     // A receipt can reconcile cleanup after a reboot, never a later burn.
     stateRemove("orbit_burn_recovery").
     stateRemove("escape_burn_handoff").
+    // A prior abort belongs to last_burn_report, never to this new wait.
+    FOR key IN LIST("burn_status","burn_pause_reason","burn_abort_reason","burn_abort_detail",
+            "burn_abort_time","burn_abort_residual","burn_abort_paused") { stateRemove(key). }
     stateSet("burn_pending", "true").
     stateSet("burn_started", "false").
     stateSet("burn_phase", stateGet("phase", "")).
