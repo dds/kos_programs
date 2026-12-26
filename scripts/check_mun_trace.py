@@ -44,7 +44,7 @@ def encounter(parent, moon, lo, hi, now):
     parent.HASNEXTPATCH=True
     parent.NEXTPATCHETA=hi-now
     parent.NEXTPATCH=NS(BODY=moon,PERIAPSIS=pe,ECCENTRICITY=e,POSITION=p+moon.POSITION,
-        VELOCITY=NS(ORBIT=v),INCLINATION=math.degrees(math.acos(h.NORMALIZED[1])),
+        VELOCITY=NS(ORBIT=v),INCLINATION=math.degrees(math.acos(dot(h.NORMALIZED,moon.ANGULARVEL.NORMALIZED))),
         ETA=NS(PERIAPSIS=hi+dt-now),HASNEXTPATCH=False,NEXTPATCHETA=exit_ut-now)
     return exit_ut,post_p,post_v
 
@@ -62,7 +62,15 @@ def replay(fault='',later=False,phase_drift=0):
     dest.SOIRADIUS=2247428
     mun.ORBIT=saved_orbit(k,12e6,0,1.7,0,0,0,0)
     dest.ORBIT=saved_orbit(k,47e6,0,.9,0,6,78,38)
-    if fault.startswith('seed-'):
+    if fault.startswith('rotate'):
+        # UT 7780083. Use the opposite spin pole to exercise the other
+        # polar aim and measure inclination from that pole on both moons.
+        mun.ANGULARVEL=dest.ANGULARVEL=V((0,-.001,0))
+        s.ORBIT=saved_orbit(k,684916.49514404393,.00016568567723763,3.45384340006119,7779982.525664817,
+                            6.000281711954746,79.3014785883488,323.8142239691274)
+        s.ORBIT.INCLINATION=6.000281711954746
+        now=7780083.
+    elif fault.startswith('seed-'):
         # Save 13 s after the model stalled on its fourth move at UT 7779369.
         s.ORBIT=saved_orbit(k,684929.6378801039,.00019002144963598,1.5646335756376055,7779382.4856782285,
                             6.000290934975049,79.30168473459253,318.0784918026081)
@@ -174,7 +182,20 @@ def replay(fault='',later=False,phase_drift=0):
         nd.writes=0
         made.append(nd)
         return nd
+    # Rotate the whole coordinate frame independently of any change in
+    # parking phase. The native patch and the unit node axes rotate too.
+    def turn(angle):
+        def rotate(vec):
+            x,y,z=vec
+            return (math.cos(angle)*x-math.sin(angle)*z,y,math.sin(angle)*x+math.cos(angle)*z)
+        for orbit in (mun.ORBIT,dest.ORBIT,s.ORBIT):
+            orbit.p,orbit.qq=rotate(orbit.p),rotate(orbit.qq)
     def tick(delay):
+        if fault.startswith('rotate'):
+            duration=.04 if env['HASNODE'] else .06
+            if fault=='rotate-jump' and env['HASNODE']:turn(.2)
+            else:turn(-duration*2*math.pi/21549.425)
+
         if fault=='sync-abort' and delay==0:env['ABORT']=True
         if phase_drift:
             if fault=='latest' and not made:
@@ -194,6 +215,13 @@ def replay(fault='',later=False,phase_drift=0):
     env.update(NODE=node,fixture_wait=tick)
     for name in ('arrival_policy','assist_route','mun_trace'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text())
+    if fault.startswith('rotate'):
+        model=env['_mtModel']
+        def advance(*args):
+            # Model calculations span ticks without explicit WAITs in kOS.
+            turn(-.06*2*math.pi/21549.425)
+            return model(*args)
+        env['_mtModel']=advance
     if fault.startswith('seed-'):
         step=env['_mtStep']
         steps=0
@@ -209,7 +237,7 @@ def replay(fault='',later=False,phase_drift=0):
         env['_mtStep']=stalled
     if fault in ('overshoot','bad-direction','persistent'):
         # Exercise the original native search when the analytic seed is unavailable.
-        env['_mtRewind']=lambda *args:0
+        env['_mtEllipse']=lambda *args:0
         step=env['_mtStep']
         def too_far(ctx,offset,row,axes,polish,h):
             change=step(ctx,offset,row,axes,polish,h)
@@ -248,6 +276,21 @@ def check_latest():
         else:
             assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>1000
     print('PASS: UT 7778911 orbit and simulated drift converge in at most 12 native probes')
+
+
+def check_rotating_frame():
+    for drift in (0,.001,-.001):
+        env,rows,made=replay('rotate',phase_drift=drift)
+        assert 'result=polar-encounter' in rows[-1] and not env['HASNODE'],rows
+        assert len(made)<=12 and all(not nd.alive for nd in made)
+        stats=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
+        assert float(stats['rawShiftM'])>500,rows
+        shift=float(stats['maxDepartureShiftM'])
+        if drift:assert shift>5,rows
+        else:assert shift<.001,rows
+    env,rows,made=replay('rotate-jump')
+    assert 'result=invalid-preview-frame' in rows[-1] and len(made)==1 and not env['HASNODE'],rows
+    print('PASS: rotating UT 7780083 replay removes apparent motion, preserves parking drift and rejects frame jumps')
 
 
 def check_seed_recovery():
@@ -345,6 +388,7 @@ if __name__=='__main__':
     check_replay(later=True)
     check_latest()
     check_seed_recovery()
+    check_rotating_frame()
     check_moving_departure()
     check_vector_guard()
     check_stops()

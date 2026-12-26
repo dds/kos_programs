@@ -118,6 +118,15 @@ LOCAL FUNCTION _nativePreviewIdle {
         AND KUNIVERSE:REALTIME < trace["wallEnd"].
 }
 
+// Re-express a vector between two orientations of the equatorial frame.
+// The Mun preview measures the direction of the same fixed-UT Mun radius
+// at both instants. No assumption about the game's rotation rate or sign.
+GLOBAL FUNCTION previewReframe {
+    PARAMETER vec, fromAxis, toAxis.
+    LOCAL spin IS VCRS(fromAxis,toAxis).
+    RETURN vec+VCRS(spin,vec)+VCRS(spin,VCRS(spin,vec))/(1+VDOT(fromAxis,toAxis)).
+}
+
 GLOBAL FUNCTION nativeVectorNode {
     PARAMETER burnUt, dvVec, trace IS 0.
     LOCAL craftRef IS SHIP.
@@ -135,6 +144,12 @@ GLOBAL FUNCTION nativeVectorNode {
     // Only the first axis has crossed a physics tick. In a trace, sample
     // both signs immediately after edits to cancel a common velocity offset.
     IF trace <> 0 {
+        LOCAL datum IS (POSITIONAT(trace["via"],trace["meetUt"])-trace["center"]:POSITION):NORMALIZED.
+        IF NOT (VDOT(datum,trace["datum"]) > 0.99) {
+            SET trace["reason"] TO "invalid-preview-frame".
+            rendezvousRelease(craftRef,nd,stamp). RETURN 0.
+        }
+        SET dvVec TO previewReframe(dvVec,trace["datum"],datum).
         SET trace["rawRadial"] TO radialAxis:MAG.
         SET nd:RADIALOUT TO -1.
         LOCAL negative IS nd:DELTAV.

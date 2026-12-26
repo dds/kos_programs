@@ -35,6 +35,17 @@ LOCAL FUNCTION _mtExit {
     RETURN via.
 }
 
+// Fixed-UT moon positions provide an inertial reference even if KSP
+// rotates its raw coordinates during a multi-tick trace.
+LOCAL FUNCTION _mtSnapshot {
+    PARAMETER ctx, state.
+    LOCAL datum IS (POSITIONAT(ctx["via"],ctx["meetUt"])-ctx["center"]:POSITION):NORMALIZED.
+    IF NOT (VDOT(datum,ctx["datum"]) > 0.99) { RETURN FALSE. }
+    SET state["p"] TO previewReframe(state["p"],datum,ctx["datum"]).
+    SET state["v"] TO previewReframe(state["v"],datum,ctx["datum"]).
+    RETURN TRUE.
+}
+
 LOCAL FUNCTION _mtMeasure {
     PARAMETER ctx, nd, row.
     LOCAL first IS nd:ORBIT.
@@ -50,7 +61,7 @@ LOCAL FUNCTION _mtMeasure {
     LOCAL dt IS ctx["arrival"]-exitUt.
     IF NOT (dt > 3600 AND exitUt > peUt AND ABS(peUt-ctx["depart"]-ctx["dt"]) < 12000) { RETURN "wrong-encounter-time". }
     LOCAL start IS _mtExit(ctx,fly,exitUt).
-    IF start = 0 { RETURN "invalid-mun-frame". }
+    IF start = 0 OR NOT _mtSnapshot(ctx,start) { RETURN "invalid-mun-frame". }
     LOCAL dest IS ctx["dest"].
     LOCAL post IS fly:NEXTPATCH.
     IF post:HASNEXTPATCH AND post:NEXTPATCH:BODY = dest {
@@ -72,7 +83,7 @@ LOCAL FUNCTION _mtOnward {
     LOCAL dest IS ctx["dest"].
     // Minimize the difference between the free exit velocity and the
     // Lambert velocity needed to reach a polar offset near Minmus.
-    LOCAL finish IS orbitalStateVectors(dest,ctx["arrival"],ctx["center"]).
+    LOCAL finish IS LEXICON("p",ctx["finish"]["p"],"v",ctx["finish"]["v"]).
     LOCAL leg IS solarTransferLeg(start,finish,dt,ctx["center"]:MU).
     IF leg = 0 { RETURN "no-onward-leg". }
     LOCAL a IS leg["arrival"].
@@ -87,9 +98,9 @@ LOCAL FUNCTION _mtOnward {
     RETURN "refine".
 }
 
-// The Lambert endpoint is inside the Mun SOI. Rewind the unperturbed
+// The Lambert endpoint is inside the Mun SOI. Propagate the unperturbed
 // Kerbin ellipse by dt using the eccentric anomaly difference (radians).
-LOCAL FUNCTION _mtRewind {
+LOCAL FUNCTION _mtEllipse {
     PARAMETER mu, r, vel, dt.
     LOCAL invA IS 2/r:MAG-vel:MAG^2/mu.
     IF invA <= 0 { RETURN 0. }
@@ -126,11 +137,12 @@ LOCAL FUNCTION _mtModel {
     FOR j IN RANGE(0,6) {
         IF dt >= 0 OR dt <= -ctx["dt"] { RETURN 0. }
         LOCAL atUt IS ctx["depart"]+ctx["dt"]+dt.
-        LOCAL state IS _mtRewind(center:MU,aim["p"],vel,dt).
+        LOCAL state IS _mtEllipse(center:MU,aim["p"],vel,dt).
         IF state = 0 { RETURN 0. }
-        LOCAL via IS orbitalStateVectors(moon,atUt,center).
-        LOCAL r IS state[0]-via["p"].
-        LOCAL rel IS state[1]-via["v"].
+        LOCAL via IS _mtEllipse(center:MU,ctx["meet"]["p"],ctx["meet"]["v"],dt).
+        IF via = 0 { RETURN 0. }
+        LOCAL r IS state[0]-via[0].
+        LOCAL rel IS state[1]-via[1].
         LOCAL rate IS VDOT(r:NORMALIZED,rel).
         IF rate >= -1 { RETURN 0. }
         LOCAL gap IS r:MAG-moon:SOIRADIUS.
@@ -146,10 +158,11 @@ LOCAL FUNCTION _mtModel {
             LOCAL sh IS SQRT(ch^2-1).
             LOCAL exitUt IS atUt+2*(ev:MAG*sh-LN(ch+sh))*SQRT(a^3/moon:MU).
             IF exitUt >= ctx["arrival"]-3600 { RETURN 0. }
-            LOCAL post IS orbitalStateVectors(moon,exitUt,center).
+            LOCAL outbound IS _mtEllipse(center:MU,ctx["meet"]["p"],ctx["meet"]["v"],exitUt-ctx["meetUt"]).
+            IF outbound = 0 { RETURN 0. }
             LOCAL axis IS ev:NORMALIZED.
-            SET post["p"] TO post["p"]+2*VDOT(r,axis)*axis-r.
-            SET post["v"] TO post["v"]+rel-2*VDOT(rel,axis)*axis.
+            LOCAL post IS LEXICON("p",outbound[0]+2*VDOT(r,axis)*axis-r,
+                "v",outbound[1]+rel-2*VDOT(rel,axis)*axis).
             LOCAL row IS LEXICON("munPe",pe).
             SET row["status"] TO _mtOnward(ctx,post,ctx["arrival"]-exitUt,row).
             IF row["status"] = "refine" { RETURN row. }
@@ -176,6 +189,8 @@ LOCAL FUNCTION _mtProbe {
     // Keep the dates and moon aim fixed, but match the parking orbit KSP
     // will use for THIS node. Even a small phase change corrupts derivatives.
     LOCAL live IS orbitalStateVectors(SHIP,ctx["depart"],ctx["center"]).
+    SET ctx["rawShift"] TO MAX(ctx["rawShift"],(live["p"]-ctx["start"]["p"]):MAG).
+    IF NOT _mtSnapshot(ctx,live) { SET ctx["reason"] TO "invalid-preview-frame". RETURN 0. }
     SET ctx["maxShift"] TO MAX(ctx["maxShift"],(live["p"]-ctx["start"]["p"]):MAG).
     LOCAL leg IS solarTransferLeg(live,aim,ctx["dt"],ctx["center"]:MU).
     IF leg = 0 OR NOT (leg["departure"]:MAG > 0 AND leg["departure"]:MAG <= 1100) {
@@ -322,7 +337,7 @@ LOCAL FUNCTION _mtSolve {
     PARAMETER ctx, report.
     LOCAL mu IS ctx["center"]:MU.
     LOCAL first IS solarTransferLeg(ctx["start"],ctx["meet"],ctx["dt"],mu).
-    LOCAL second IS solarTransferLeg(ctx["meet"],orbitalStateVectors(ctx["dest"],ctx["arrival"],ctx["center"]),
+    LOCAL second IS solarTransferLeg(ctx["meet"],ctx["finish"],
         ctx["arrival"]-ctx["depart"]-ctx["dt"],mu).
     IF first = 0 OR second = 0 { RETURN "invalid-dates". }
     LOCAL incoming IS first["arrival"].
@@ -407,6 +422,8 @@ GLOBAL FUNCTION munTrace {
     SET ctx["count"] TO 0.
     SET ctx["hit"] TO 0.
     SET ctx["maxShift"] TO 0.
+    SET ctx["rawShift"] TO 0.
+    SET ctx["meetUt"] TO meetUt.
     SET ctx["minLag"] TO 1e30.
     SET ctx["maxLag"] TO 0.
     SET ctx["backtracks"] TO 0.
@@ -425,8 +442,11 @@ GLOBAL FUNCTION munTrace {
         diagnosticArchiveLine(report,"Trace stopped before the first probe. Check flight context and link.").
         diagnosticArchiveClose(report,"MUN TRACE"). RETURN.
     }
-    SET ctx["start"] TO orbitalStateVectors(SHIP,depart,ctx["center"]).
+    WAIT 0.
     SET ctx["meet"] TO orbitalStateVectors(ctx["via"],meetUt,ctx["center"]).
+    SET ctx["datum"] TO ctx["meet"]["p"]:NORMALIZED.
+    SET ctx["start"] TO orbitalStateVectors(SHIP,depart,ctx["center"]).
+    SET ctx["finish"] TO orbitalStateVectors(ctx["dest"],arrival,ctx["center"]).
     LOCAL outcome IS _mtSolve(ctx,report).
     IF ctx["minLag"] = 1e30 { SET ctx["minLag"] TO -1. }
     LOCAL nodeFree IS SHIP = ctx["ship"] AND SHIP = KUNIVERSE:ACTIVEVESSEL AND NOT HASNODE.
@@ -434,7 +454,7 @@ GLOBAL FUNCTION munTrace {
     diagnosticArchiveLine(report,"STATS muntrace result="+outcome+" probes="+ctx["count"]+" nodeFree="+nodeFree
         +" noBurn=True impulsiveOnly=True maxInitialWriteError="+ctx["maxInitial"]+" maxFinalWriteError="+ctx["maxFinal"]
         +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" maxSettledError="+ctx["maxSettled"]
-        +" maxDepartureShiftM="+ctx["maxShift"]+" backtracks="+ctx["backtracks"]
+        +" rawShiftM="+ctx["rawShift"]+" maxDepartureShiftM="+ctx["maxShift"]+" backtracks="+ctx["backtracks"]
         +" minLag="+ctx["minLag"]+" maxLag="+ctx["maxLag"]).
     diagnosticArchiveClose(report,"MUN TRACE").
 }

@@ -2651,7 +2651,7 @@ or uncertain flight history, inspect `RUNPATH("0:/cmd/burnreport.ks").` first.
 Keep the vessel active at 1× with a link. This opt-in test adjusts the
 Mun aim point and measures the resulting exit velocity. It first estimates
 where the transfer crosses the Mun's sphere of influence on the way in
-and out, using a fixed snapshot of the parking orbit. Compare the
+and out, using one snapshot of the parking orbit and both moons. Compare the
 `STATS muntrace model` estimate with the first actual `step=0` measurement.
 The model samples both directions on each axis. It tries shorter steps
 (`reduced`) and can keep the best individual axis sample (`singles`) when
@@ -2663,8 +2663,11 @@ If all four lengths fail and budget remains, it measures the response
 over a wider interval once to try a different direction.
 Once close to Minmus, it scores corrections by Pe and inclination and
 repeats the same aim to estimate drift during the measurements.
-`maxDepartureShiftM` reports how far the predicted departure position
-moved during the search. `backtracks` counts rejected steps. A successful
+The trace uses the Mun's predicted direction at the chosen flyby time
+to align measurements across physics ticks. Compare `rawShiftM` with
+`maxDepartureShiftM` to see how much of the departure position change
+remains after accounting for rotation of the coordinate frame.
+`backtracks` counts rejected steps. A successful
 `polar-encounter` requires KSP to show the Mun flyby above 25 km, a return
 to Kerbin's sphere of influence and a Minmus Pe of 14.5–15 km within
 0.5° of polar. It estimates an impulsive capture to 15 km Ap. Check
