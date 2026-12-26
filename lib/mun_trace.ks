@@ -89,8 +89,9 @@ LOCAL FUNCTION _mtProbe {
     IF leg = 0 OR NOT (leg["departure"]:MAG > 0 AND leg["departure"]:MAG <= 1100) {
         SET ctx["reason"] TO "departure-out-of-range". RETURN 0.
     }
-    LOCAL nd IS nativeVectorNode(ctx["depart"],leg["departure"]).
-    IF nd = 0 { SET ctx["reason"] TO "node-unavailable". RETURN 0. }
+    LOCAL nd IS nativeVectorNode(ctx["depart"],leg["departure"],ctx).
+    IF nd = 0 { RETURN 0. }
+    SET ctx["reason"] TO "context-or-deadline".
     LOCAL stamp IS rendezvousStamp(nd).
     LOCAL row IS LEXICON("dv",nd:DELTAV:MAG,"munPe",-1,"pe",-1,"inc",-1,"stamp",stamp).
     LOCAL status IS "context-or-deadline".
@@ -102,6 +103,8 @@ LOCAL FUNCTION _mtProbe {
     }
     IF NOT _mtActive(ctx) { RETURN 0. }
     SET ctx["count"] TO ctx["count"]+1.
+    SET ctx["maxInitial"] TO MAX(ctx["maxInitial"],ctx["firstError"]).
+    SET ctx["maxFinal"] TO MAX(ctx["maxFinal"],ctx["finalError"]).
     SET row["status"] TO status.
     IF status <> "refine" AND status <> "polar-encounter" {
         SET ctx["reason"] TO status+" munPe="+row["munPe"]. RETURN 0.
@@ -189,6 +192,8 @@ GLOBAL FUNCTION munTrace {
     SET ctx["arrival"] TO arrival.
     SET ctx["dt"] TO meetUt-depart.
     SET ctx["count"] TO 0.
+    SET ctx["maxInitial"] TO 0.
+    SET ctx["maxFinal"] TO 0.
     SET ctx["reason"] TO "context-or-deadline".
     SET ctx["wallEnd"] TO KUNIVERSE:REALTIME+120.
     SET ctx["deadline"] TO MIN(TIME:SECONDS+90,depart-300).
@@ -205,6 +210,6 @@ GLOBAL FUNCTION munTrace {
     LOCAL nodeFree IS SHIP = ctx["ship"] AND SHIP = KUNIVERSE:ACTIVEVESSEL AND NOT HASNODE.
     IF NOT nodeFree { PRINT "Inspect the flight plan before resuming. Do not execute a test node.". }
     diagnosticArchiveLine(report,"STATS muntrace result="+outcome+" probes="+ctx["count"]+" nodeFree="+nodeFree
-        +" noBurn=True impulsiveOnly=True").
+        +" noBurn=True impulsiveOnly=True maxInitialError="+ctx["maxInitial"]+" maxFinalError="+ctx["maxFinal"]).
     diagnosticArchiveClose(report,"MUN TRACE").
 }

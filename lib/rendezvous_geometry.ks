@@ -110,27 +110,59 @@ GLOBAL FUNCTION rendezvousNode {
 }
 
 GLOBAL FUNCTION nativeVectorNode {
-    PARAMETER burnUt, dvVec.
+    PARAMETER burnUt, dvVec, trace IS 0.
     LOCAL craftRef IS SHIP.
+    IF trace <> 0 { SET trace["reason"] TO "node-precondition". }
     IF ABORT OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR HASNODE OR WARP <> 0
             OR NOT (dvVec:MAG > 0 AND dvVec:MAG < 1e6)
             OR NOT (burnUt > TIME:SECONDS + 60 AND burnUt < 1e30) { RETURN 0. }
     LOCAL nd IS NODE(burnUt,1,0,0). ADD nd.
     LOCAL stamp IS rendezvousStamp(nd). WAIT 0.02.
-    IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
+    IF NOT rendezvousOwned(craftRef,nd,stamp) {
+        IF trace <> 0 { SET trace["reason"] TO "node-ownership-axis". }
+        RETURN 0.
+    }
     LOCAL radialAxis IS nd:DELTAV.
     SET nd:RADIALOUT TO 0. SET nd:NORMAL TO 1.
     LOCAL normalAxis IS nd:DELTAV.
     SET nd:NORMAL TO 0. SET nd:PROGRADE TO 1.
     LOCAL proAxis IS nd:DELTAV.
-    SET nd:RADIALOUT TO VDOT(dvVec,radialAxis).
-    SET nd:NORMAL TO VDOT(dvVec,normalAxis).
-    SET nd:PROGRADE TO VDOT(dvVec,proAxis).
-    SET stamp TO rendezvousStamp(nd). WAIT 0.02.
-    IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
-    IF ABORT OR WARP <> 0 OR NOT ((nd:DELTAV-dvVec):MAG <= MAX(0.001,dvVec:MAG*0.00001)) {
-        rendezvousRelease(craftRef,nd,stamp). RETURN 0.
+    LOCAL limit IS MAX(0.001,dvVec:MAG*0.00001).
+    LOCAL request IS dvVec.
+    // Only the Mun preview can refine the same temporary node. Flight callers
+    // retain their single projection and all callers verify the original vector.
+    FOR attempt IN RANGE(0,2) {
+        SET nd:RADIALOUT TO VDOT(request,radialAxis).
+        SET nd:NORMAL TO VDOT(request,normalAxis).
+        SET nd:PROGRADE TO VDOT(request,proAxis).
+        SET stamp TO rendezvousStamp(nd). WAIT 0.02.
+        IF NOT rendezvousOwned(craftRef,nd,stamp) {
+            IF trace <> 0 { SET trace["reason"] TO "node-ownership-vector attempt="+attempt. }
+            RETURN 0.
+        }
+        LOCAL measured IS nd:DELTAV.
+        LOCAL residual IS dvVec-measured.
+        IF trace <> 0 {
+            IF attempt = 0 { SET trace["firstError"] TO residual:MAG. }
+            SET trace["finalError"] TO residual:MAG.
+        }
+        IF ABORT OR WARP <> 0 {
+            IF trace <> 0 { SET trace["reason"] TO "node-controls abort="+ABORT+" warp="+WARP. }
+            BREAK.
+        }
+        IF residual:MAG <= limit { RETURN nd. }
+        IF trace = 0 { BREAK. }
+        SET trace["reason"] TO "node-vector-mismatch requested="+dvVec:MAG+" measured="+measured:MAG
+            +" initialError="+trace["firstError"]+" error="+residual:MAG+" limit="+limit
+            +" axes="+radialAxis:MAG+","+normalAxis:MAG+","+proAxis:MAG.
+        IF attempt > 0 OR NOT (residual:MAG <= MIN(1,dvVec:MAG*0.001))
+                OR NOT (KUNIVERSE:TIMEWARP:ISSETTLED AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
+                    AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0)
+                OR NOT HOMECONNECTION:ISCONNECTED OR TIME:SECONDS >= trace["deadline"]
+                OR KUNIVERSE:REALTIME >= trace["wallEnd"] { BREAK. }
+        IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
+        SET request TO dvVec+residual.
     }
-    RETURN nd.
+    rendezvousRelease(craftRef,nd,stamp). RETURN 0.
 }
 

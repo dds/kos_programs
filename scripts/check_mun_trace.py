@@ -90,6 +90,18 @@ def replay(fault='',later=False):
     made=[]
     class Patched(Node):
         @property
+        def DELTAV(self):
+            dv=super().DELTAV
+            if fault in ('skew','retry-edit','large','drift'):
+                # A slightly non-orthogonal radial axis biases a dot-product
+                # projection. A changing readback cannot be corrected reliably.
+                if fault=='drift' and dv.MAG>1:
+                    return dv+V((.15 if self.writes==2 else -.15,0,0))
+                scale=.01 if fault=='large' else .0002
+                return dv+V((scale*self.RADIALOUT,0,0))
+            return dv
+
+        @property
         def ORBIT(self):
             assert self.alive
             orb=super().ORBIT
@@ -108,9 +120,13 @@ def replay(fault='',later=False):
             return orb
     def node(*args):
         nd=Patched(env,*args)
+        nd.writes=0
         made.append(nd)
         return nd
     def tick(_):
+        if env['HASNODE']:
+            env['NEXTNODE'].writes+=1
+            if fault=='retry-edit' and env['NEXTNODE'].writes==3:env['NEXTNODE'].NORMAL+=1
         if fault=='edited':env['NEXTNODE'].NORMAL+=1
         if fault=='link':env['HOMECONNECTION'].ISCONNECTED=False
         if fault=='timeout':env['KUNIVERSE'].REALTIME+=125
@@ -133,6 +149,22 @@ def check_replay(later=False):
     print('PASS: 4A1 Lander2 replay reaches a polar Minmus encounter via the Mun and removes all temporary nodes')
 
 
+def check_vector_guard():
+    env,rows,made=replay('skew',later=True)
+    metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
+    assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
+    assert float(metrics['maxInitialError'])>.009 and float(metrics['maxFinalError'])<.001
+    assert all(nd.writes==3 and not nd.alive for nd in made)
+    for fault,writes in (('large',2),('drift',3),('retry-edit',3)):
+        env,rows,made=replay(fault,later=True)
+        assert len(made)==1 and made[0].writes==writes and 'probes=0' in rows[-1],rows
+        if fault=='retry-edit':
+            assert 'node-ownership-vector' in rows[-1] and made[0].alive and env['HASNODE']
+        else:
+            assert 'node-vector-mismatch' in rows[-1] and 'limit=' in rows[-1] and not env['HASNODE'],rows
+    print('PASS: a small projection bias corrects once, large or persistent errors stop, edits retain the node')
+
+
 def check_stops():
     for fault in ('pending','started','foreign','pilot','abort','existing'):
         env,rows,made=replay(fault,later=True)
@@ -151,4 +183,5 @@ def check_stops():
 if __name__=='__main__':
     check_replay()
     check_replay(later=True)
+    check_vector_guard()
     check_stops()
