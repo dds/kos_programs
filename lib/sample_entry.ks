@@ -51,14 +51,14 @@ LOCAL FUNCTION _sampleEntryReady {
 }
 
 // A short turn across the flight path gives the spent stack lateral velocity.
-// Limit the turn to 15 degrees and leave no steering offset after the event.
+// Aim for 30 degrees and leave no steering offset after the event.
 LOCAL _sampleTurning IS FALSE.
 LOCAL FUNCTION _sampleSideAim {
     LOCAL aft IS SHIP:SRFRETROGRADE:FOREVECTOR.
     IF ABORT OR phaseShouldYield { RETURN aft. }
     LOCAL side IS VCRS(SHIP:UP:VECTOR,aft).
     IF side:MAG < 0.1 { RETURN aft. }
-    RETURN aft*COS(15)+side:NORMALIZED*SIN(15).
+    RETURN aft*COS(30)+side:NORMALIZED*SIN(30).
 }
 
 LOCAL FUNCTION _sampleEndTurn {
@@ -83,7 +83,7 @@ LOCAL FUNCTION _sampleReleaseAttitude {
     LOCAL arc IS _sampleSideAim()-aft.
     IF arc:MAG < 0.001 { RETURN VANG(noseVec,aft) <= 5. }
     LOCAL fraction IS MAX(0,MIN(1,VDOT(noseVec-aft,arc)/VDOT(arc,arc))).
-    RETURN VANG(noseVec,aft+arc*fraction) <= 5 AND VANG(noseVec,aft) <= 18.
+    RETURN VANG(noseVec,aft+arc*fraction) <= 5 AND VANG(noseVec,aft) <= 33.
 }
 
 LOCAL FUNCTION _sampleVacuumReleaseSafe {
@@ -150,7 +150,8 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
         IF _sampleGate > 0 { SET gate TO _sampleGate. }
         ELSE IF SHIP:AIRSPEED > 2700 { SET gate TO decisionAlt. }
         IF decisionAlt = 53000 AND SHIP:ALTITUDE > gate {
-            LOCAL lead IS MIN(2000,-6*SHIP:VERTICALSPEED).
+            // Allow 10 s at 3 deg/s plus a second to settle.
+            LOCAL lead IS MIN(3500,-11*SHIP:VERTICALSPEED).
             IF SHIP:ALTITUDE > gate+lead OR NOT _sampleIdentity(plan) OR phaseShouldYield
                     OR NOT sampleIdle() OR NOT _sampleReleaseAttitude(_sampleTurning) {
                 _sampleEndTurn().
@@ -159,7 +160,7 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
                 IF sep <> 0 AND sep:UID = plan["capsule"] AND sampleCapsuleOk() AND thrustCutoffOk() {
                     SET _sampleTurning TO TRUE.
                     LOCK STEERING TO _sampleSideAim().
-                    KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" turn=15 ut="+TIME:SECONDS
+                    KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" turn=30 ut="+TIME:SECONDS
                         +" altitude="+SHIP:ALTITUDE+" gate="+gate+" vs="+SHIP:VERTICALSPEED).
                 }
             }
@@ -398,7 +399,7 @@ GLOBAL FUNCTION phaseSampleEntry {
             LOCAL released IS FALSE.
             UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:VERTICALSPEED >= 0
                     OR ABORT OR phaseShouldYield OR released {
-                IF SHIP:ALTITUDE <= MAX(55000,decisionAlt) {
+                IF SHIP:ALTITUDE <= decisionAlt+3500 {
                     SET released TO _sampleReleaseOnDescent().
                     IF SHIP:ALTITUDE <= decisionAlt AND (_sampleGate = 0 OR SHIP:ALTITUDE <= _sampleGate) { BREAK. }
                 }

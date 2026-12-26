@@ -78,7 +78,7 @@ original investigations, completed changes and superseded plans. Use the
   after 416 m/s of braking, 43.87 km Pe and release at 57.94 km at
   2,705 m/s. C1.15 landed after 437.9 m/s of braking and release at
   49.48 km, but legs and the Science Jr. exploded before separation.
-  Test 53/50.5 km release with the 15° turn on Espoir and uncrewed 4A1.
+  Test 53/50.5 km release with the 30° turn on Espoir and uncrewed 4A1.
   Check F3, offsetDeg, core temperature and spent stack clearance.
 - [ ] **C1 capsule targeting** — Capture complete pre-assist, release and
   touchdown records on Mun and Minmus returns. Run `scripts/deck-diagnostics entries`

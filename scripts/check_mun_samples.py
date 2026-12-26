@@ -100,7 +100,7 @@ def check_release(preentry, first=False, gate=45000):
     elif preentry:
         faults += ('too-early','low-pe','high-pe','skip','active','post-save-pe','entered','trim')
     if early:faults+=('powered-crossing','changed-while-stowing')
-    if adaptive:faults+=('side-slow','side-fast','off-axis','overshoot','abort-turn','thrust-turn','pressure-turn')
+    if adaptive:faults+=('side-slow','side-fast','partial-turn','off-axis','overshoot','abort-turn','thrust-turn','pressure-turn')
     for fault in faults:
         env, saved, _ = solar_fixture()
         # source_call keeps scalar assignments local. Apply this helper's
@@ -198,32 +198,33 @@ def check_release(preentry, first=False, gate=45000):
             assert events==([] if fault=='restart' else expected), (fault,events)
             assert not env['AEROBRAKE_AP_BURN']
             assert 'sample_capsule_attempt' not in saved
-            if fault in ('side-slow','side-fast','off-axis','overshoot','abort-turn','thrust-turn','pressure-turn'):
+            if fault in ('side-slow','side-fast','partial-turn','off-axis','overshoot','abort-turn','thrust-turn','pressure-turn'):
                 locks=[]
                 env['fixture_lock']=locks.append
                 slow=fault=='side-slow'
                 ship.AIRSPEED=2700 if slow else 2701
                 target=50500 if slow else 53000
-                ship.ALTITUDE=53601
+                ship.ALTITUDE=54101
                 assert not callback() and not locks
                 if slow:
                     ship.ALTITUDE=53000
                     assert not callback() and not locks
                     ship.AIRSPEED=2701 # the slower gate is already latched
-                ship.ALTITUDE=target+550
+                ship.ALTITUDE=target+1100
                 assert not callback() and env['_sampleTurning']
                 assert locks==['LOCK STEERING TO _sampleSideAim()']
                 aim=env['_sampleSideAim']()
-                assert abs(env['VANG'](ship.SRFRETROGRADE.FOREVECTOR,aim)-15)<1e-6
+                assert abs(env['VANG'](ship.SRFRETROGRADE.FOREVECTOR,aim)-30)<1e-6
                 assert abs(env['VDOT'](aim,ship.UP.VECTOR))<1e-6
                 ship.FACING.FOREVECTOR=aim
+                if fault=='partial-turn':ship.FACING.FOREVECTOR=V((.94,0,-.34))
                 if fault=='off-axis':ship.FACING.FOREVECTOR=V((.97,.23,0))
-                if fault=='overshoot':ship.FACING.FOREVECTOR=V((.94,0,-.34))
+                if fault=='overshoot':ship.FACING.FOREVECTOR=V((.829,0,-.559))
                 if fault=='abort-turn':env['ABORT']=True
                 if fault=='thrust-turn':ship.THRUST=1
                 if fault=='pressure-turn':ship.Q=.3
                 ship.ALTITUDE=target
-                success=fault in ('side-slow','side-fast')
+                success=fault in ('side-slow','side-fast','partial-turn')
                 assert bool(callback())==success and events.count('release')==int(success)
                 assert not env['_sampleTurning'] and locks[-1]=='LOCK STEERING TO SHIP:SRFRETROGRADE'
                 continue

@@ -2041,9 +2041,9 @@ above **2,700 m/s** calls for immediate release. Otherwise the stack
 separates at **50.5 km ASL**. Mun C1.15 lost legs before its 49.48 km
 release. Thermal survival and debris clearance still need flight testing.
 
-After cutoff, the vehicle aims 15° sideways from surface retrograde in
-the final six seconds (at most 2 km) before the expected release. It
-accepts partial turns within 5° of the intended arc and 18° of retrograde.
+After cutoff, the vehicle aims 30° sideways from surface retrograde in
+the final eleven seconds (at most 3.5 km) before the expected release. It
+accepts partial turns within 5° of the intended arc and 33° of retrograde.
 The steering target returns to retrograde immediately after firing.
 Checks include the original separator, descent, idle thrust, retained
 samples, shield, chute and dynamic pressure. Watch the `ENTRY` lines in
@@ -2208,7 +2208,7 @@ minimum of 500 m above the release point. The burn is optional.
 Braking still budgets cutoff for 55 km. At **53 km ASL** on descent the
 computer checks airspeed, even if the assist was skipped. Above 2,700 m/s
 it releases there. Otherwise it releases at **50.5 km ASL**. The vehicle
-aims 15° sideways for clearance and resumes retrograde after separation.
+aims 30° sideways for clearance and resumes retrograde after separation.
 Existing fixed 58 km releases retain their timing. Separation requires
 verified throttle cutoff, alignment along the commanded arc, safe pressure,
 the original separator and stored science. The capsule coasts through any
