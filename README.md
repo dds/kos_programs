@@ -219,6 +219,11 @@ Do not add a second `return_decoupler`.
 1. Fly via 85 km Kerbin orbit to a 15 km polar orbit at the selected moon. At
    `LANDING_REVIEW`, select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").`
    and `REBOOT.` to plan a daylight landing.
+   For rough terrain use `RUNPATH("0:/cmd/landsite.ks",500).` instead
+   to search within 500 m of the waypoint. The 4A1 Mun profile aims to
+   finish lateral refinement within 10 m at 0.35 m/s or less and touch
+   down at 1 m/s. Refinement still times out after 30 seconds. Check
+   the vehicle's lean and leg contact before time warp or EVA.
 2. Allow ten minutes for surface science. The flight computer collects
    and verifies the ScienceBox records with transmission disabled.
    A scientist can reset the experiments on EVA. Reboard before departure.

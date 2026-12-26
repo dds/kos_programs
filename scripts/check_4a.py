@@ -229,9 +229,52 @@ def onion_entry():
     print("PASS: Onion assisted and vacuum release, retained stack, manifest, failed separation and reboot interlocks")
 
 
+def mun_touchdown(profile):
+    # 4A1-Mun-Lander2.2, UT 7834292.4. Replay the final translation and
+    # descent on flat ground with ideal attitude. No contact/leg physics.
+    from check_landing_braking import fixture as landing_fixture, call, Vec
+
+    def replay(settings):
+        gravity, accel, dt = 1.528, 8.04, .16
+        env, ctx = landing_fixture(gravity=gravity, twr=accel/gravity, height=14.28)
+        env.update(settings)
+        env.update(lmGravity=lambda: gravity, _landingFinalTerrainCheck=lambda *_: None,
+                   lmHoverSteering=lambda *args: call("lmHoverSteering",env,*args))
+        env["SHIP"].UP = NS(VECTOR=ctx["UP_VEC"])
+        ctx.update(STATE="HOVER_REFINE", HOVER_HOLD_BOTTOM=14.28, HOVER_REFINED=False,
+                   downrange=55., SOLAR_MODE="hold")
+        velocity = Vec((.096,0,-2.79))
+        for tick in range(400):
+            env["TIME"].SECONDS = tick*dt
+            ctx.update(POSITION=Vec((0,0,ctx["height"])), H_VEL=Vec((velocity[0],0,0)),
+                       H_SPEED=abs(velocity[0]), V_SPEED=velocity[2], DOWN_SPEED=max(0,-velocity[2]))
+            hover = ctx["STATE"] == "HOVER_REFINE"
+            call("_landingHoverRefineTick" if hover else "_landingVerticalTick",env,ctx)
+            if hover and ctx["STATE"] == "VERTICAL_DESCENT":
+                assert tick*dt < env["LANDING_HOVER_REFINE_MAX_TIME"]
+                assert ctx["H_SPEED"] <= env["LANDING_HOVER_REFINE_ACCEPT_HSPEED"]
+            a = ctx["steering"]*(accel*ctx["TARGET_THROTTLE"]) - Vec((0,0,gravity))
+            delta = velocity*dt + a*.5*dt**2
+            velocity = velocity + a*dt
+            ctx["height"] += delta[2]
+            ctx["downrange"] -= delta[0]
+            if ctx["height"] <= 0:
+                assert ctx["STATE"] == "VERTICAL_DESCENT"
+                return abs(ctx["downrange"]), abs(velocity[0]), -velocity[2]
+        raise AssertionError("terminal descent stalled")
+
+    original = replay({})
+    revised = replay(profile)
+    assert 20 < original[0] < 23 and 1.9 < original[2] < 2.1, original
+    assert revised[0] < 10 and revised[1] < .15 and .95 < revised[2] < 1.05, revised
+    print("PASS: 4A1 Mun flat-ground replay, miss %.1f -> %.1f m, descent %.1f -> %.1f m/s"
+          % (original[0], revised[0], original[2], revised[2]))
+
+
 if __name__ == "__main__":
     onion, pea = profiles("4A1"), profiles("4A2")
     moon_return(onion["mun_lander_return"], "Mun", 1100, 10000)
+    mun_touchdown(onion["mun_lander_return"])
     moon_return(onion["minmus_lander"], "Minmus", 700, 15000)
     onion_entry()
     for mission in pea:
