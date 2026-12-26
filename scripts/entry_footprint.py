@@ -83,7 +83,7 @@ def describe(rows):
     radius = number(ref, 'radius')
     touchdown = position(end)
     if not (radius > 0 and number(ref,'hs') > 0 and number(ref,'vs') < 0
-            and number(release,'gate') in (49500,55000,58000) and number(ref,'nominal') in (49500,58000)
+            and number(release,'gate') in (49500,50500,53000,55000,58000) and number(ref,'nominal') in (49500,50500,58000)
             and number(release,'ut') < number(end,'ut') and number(ref,'ut') < number(end,'ut')):
         raise ValueError('invalid track or timestamps')
     along, right, _ = offsets(position(ref), touchdown, number(ref,'course'), radius)

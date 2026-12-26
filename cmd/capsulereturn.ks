@@ -36,7 +36,7 @@ LOCAL FUNCTION _cmdCapsulereturn {
     }
     LOCAL aim IS 46000.
     LOCAL entryPe IS aim.
-    LOCAL releaseAlt IS 49500.
+    LOCAL releaseAlt IS 50500.
     LOCAL reserve IS 50.
     IF mode = "brake" {
         IF patch:APOAPSIS <= 1000000 OR MIN(SHIP:DELTAV:VACUUM,STAGE:DELTAV:VACUUM) < 850 {

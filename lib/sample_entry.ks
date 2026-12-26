@@ -50,11 +50,40 @@ LOCAL FUNCTION _sampleEntryReady {
         AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT AND sampleCapsuleOk().
 }
 
+// A short turn across the flight path gives the spent stack lateral velocity.
+// Limit the turn to 15 degrees and leave no steering offset after the event.
+LOCAL _sampleTurning IS FALSE.
+LOCAL FUNCTION _sampleSideAim {
+    LOCAL aft IS SHIP:SRFRETROGRADE:FOREVECTOR.
+    IF ABORT OR phaseShouldYield { RETURN aft. }
+    LOCAL side IS VCRS(SHIP:UP:VECTOR,aft).
+    IF side:MAG < 0.1 { RETURN aft. }
+    RETURN aft*COS(15)+side:NORMALIZED*SIN(15).
+}
+
+LOCAL FUNCTION _sampleEndTurn {
+    IF _sampleTurning {
+        LOCK STEERING TO SHIP:SRFRETROGRADE.
+        SET _sampleTurning TO FALSE.
+    }
+}
+
 LOCAL FUNCTION _sampleReleaseAttitude {
-    RETURN NOT aerobrakeEntryOnly() AND NOT stateGet("aerobrake_ap_active",FALSE)
-        AND NOT stateGet("aerobrake_capture_active",FALSE)
-        AND SHIP:VERTICALSPEED < 0 AND SHIP:Q >= 0 AND SHIP:Q <= AEROBRAKE_AP_MAX_Q
-        AND VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR) <= 5.
+    PARAMETER turning IS FALSE.
+    IF aerobrakeEntryOnly() OR stateGet("aerobrake_ap_active",FALSE)
+            OR stateGet("aerobrake_capture_active",FALSE)
+            OR NOT (SHIP:VERTICALSPEED < 0 AND SHIP:Q >= 0 AND SHIP:Q <= AEROBRAKE_AP_MAX_Q) {
+        RETURN FALSE.
+    }
+    LOCAL aft IS SHIP:SRFRETROGRADE:FOREVECTOR.
+    LOCAL noseVec IS SHIP:FACING:FOREVECTOR.
+    IF NOT turning { RETURN VANG(noseVec,aft) <= 5. }
+    // Take the achieved angle at the gate, even with weak wheels. Keep
+    // the 5 degree alignment check along the commanded arc only.
+    LOCAL arc IS _sampleSideAim()-aft.
+    IF arc:MAG < 0.001 { RETURN VANG(noseVec,aft) <= 5. }
+    LOCAL fraction IS MAX(0,MIN(1,VDOT(noseVec-aft,arc)/VDOT(arc,arc))).
+    RETURN VANG(noseVec,aft+arc*fraction) <= 5 AND VANG(noseVec,aft) <= 18.
 }
 
 LOCAL FUNCTION _sampleVacuumReleaseSafe {
@@ -70,30 +99,44 @@ LOCAL FUNCTION _sampleDescentReleaseSafe {
     PARAMETER plan, gate.
     RETURN SHIP:ALTITUDE <= gate AND SHIP:ALTITUDE >= 35000
         AND _sampleIdentity(plan) AND NOT phaseShouldYield AND sampleIdle()
-        AND _sampleReleaseAttitude().
+        AND _sampleReleaseAttitude(_sampleTurning).
 }
 
 // Latch the airspeed decision at the first descending crossing. A brief
 // alignment delay or the attempt write must not move the gate mid-release.
 LOCAL FUNCTION _sampleDecisionAltitude {
     PARAMETER nominal.
-    IF nominal = 49500 { RETURN 55000. }
+    IF nominal = 49500 OR nominal = 50500 { RETURN 53000. }
     // Preserve fixed 58 km plans and older passive entries.
     IF nominal = 58000 { RETURN 58000. }
     RETURN 56000.
 }
 
+LOCAL FUNCTION _sampleFire {
+    PARAMETER dc.
+    IF stateGet("vehicle","") = "4A1" {
+        dc:GETMODULE("ModuleAnchoredDecoupler"):DOEVENT("Decouple").
+    } ELSE {
+        dc:GETMODULE("ModuleDecouple"):DOEVENT("Decouple").
+    }
+}
+
 LOCAL _sampleGate IS 0.
 LOCAL FUNCTION _sampleReleaseOnDescent {
     LOCAL plan IS stateGet("sample_plan",LEXICON()).
-    IF NOT plan:HASKEY("releaseAlt") OR stateGet("sample_capsule_attempt",FALSE) { RETURN FALSE. }
+    IF NOT plan:HASKEY("releaseAlt") OR stateGet("sample_capsule_attempt",FALSE) {
+        _sampleEndTurn(). RETURN FALSE.
+    }
     LOCAL gate IS plan["releaseAlt"].
     IF plan:HASKEY("firstPass") AND plan["firstPass"] {
         LOCAL decisionAlt IS _sampleDecisionAltitude(gate).
-        IF SHIP:ALTITUDE > decisionAlt OR SHIP:VERTICALSPEED >= 0 {
-            SET _sampleGate TO 0. RETURN FALSE.
+        IF SHIP:VERTICALSPEED >= 0 {
+            SET _sampleGate TO 0. _sampleEndTurn(). RETURN FALSE.
         }
-        IF _sampleGate = 0 {
+        // Upgrade the old 49.5 km adaptive plan on linked reboot. Do not
+        // change fixed release, vacuum or powered skip plans.
+        IF decisionAlt = 53000 { SET gate TO 50500. }
+        IF _sampleGate = 0 AND SHIP:ALTITUDE <= decisionAlt {
             SET _sampleGate TO gate.
             IF SHIP:AIRSPEED > 2700 { SET _sampleGate TO decisionAlt. }
             IF decisionAlt = 56000 {
@@ -104,28 +147,49 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
                     +" err="+VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR)).
             }
         }
-        SET gate TO _sampleGate.
+        IF _sampleGate > 0 { SET gate TO _sampleGate. }
+        ELSE IF SHIP:AIRSPEED > 2700 { SET gate TO decisionAlt. }
+        IF decisionAlt = 53000 AND SHIP:ALTITUDE > gate {
+            LOCAL lead IS MIN(2000,-6*SHIP:VERTICALSPEED).
+            IF SHIP:ALTITUDE > gate+lead OR NOT _sampleIdentity(plan) OR phaseShouldYield
+                    OR NOT sampleIdle() OR NOT _sampleReleaseAttitude(_sampleTurning) {
+                _sampleEndTurn().
+            } ELSE IF NOT _sampleTurning {
+                LOCAL sep IS sampleSeparator("return_decoupler").
+                IF sep <> 0 AND sep:UID = plan["capsule"] AND sampleCapsuleOk() AND thrustCutoffOk() {
+                    SET _sampleTurning TO TRUE.
+                    LOCK STEERING TO _sampleSideAim().
+                    KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" turn=15 ut="+TIME:SECONDS
+                        +" altitude="+SHIP:ALTITUDE+" gate="+gate+" vs="+SHIP:VERTICALSPEED).
+                }
+            }
+            RETURN FALSE.
+        }
+        IF _sampleGate = 0 { RETURN FALSE. }
     }
-    IF NOT _sampleDescentReleaseSafe(plan,gate) { RETURN FALSE. }
+    IF NOT _sampleDescentReleaseSafe(plan,gate) { _sampleEndTurn(). RETURN FALSE. }
     LOCAL dc IS sampleSeparator("return_decoupler").
     IF dc = 0 OR dc:UID <> plan["capsule"] OR NOT sampleCapsuleOk()
-            OR NOT thrustCutoffOk() { RETURN FALSE. }
-    LOCAL releaseHeight IS SHIP:ALTITUDE.
-    LOCAL releaseSpeed IS SHIP:AIRSPEED.
+            OR NOT thrustCutoffOk() { _sampleEndTurn(). RETURN FALSE. }
     stateSet("sample_capsule_attempt",TRUE).
     IF NOT _sampleDescentReleaseSafe(plan,gate) OR sampleSeparator("return_decoupler") <> dc {
+        _sampleEndTurn().
         mLogError("Capsule release interlock changed. No automatic retry.").
         RETURN FALSE.
     }
-    dc:GETMODULE("ModuleDecouple"):DOEVENT("Decouple").
+    LOCAL releaseHeight IS SHIP:ALTITUDE.
+    LOCAL releaseSpeed IS SHIP:AIRSPEED.
+    LOCAL offset IS VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR).
+    _sampleFire(dc).
+    _sampleEndTurn().
     WAIT 1.
-    IF SHIP:PARTSTAGGED("return_decoupler"):LENGTH <> 0 OR CORE:PART:UID <> plan["core"] {
+    IF NOT _sampleSeparated(plan) {
         mLogError("Capsule separation unconfirmed. Check shield exposure.").
         RETURN FALSE.
     }
     _samplePassiveEntry().
     mLogSummary("STATS sample-entry released altitude="+releaseHeight+" airspeed="+releaseSpeed
-        +" gate="+gate+" stored="+sampleStored()+capsuleTrackLog()).
+        +" gate="+gate+" offsetDeg="+ROUND(offset,2)+" stored="+sampleStored()+capsuleTrackLog()).
     RETURN TRUE.
 }
 
@@ -222,15 +286,16 @@ GLOBAL FUNCTION phaseSampleEntry {
     }
     LOCAL dc IS sampleSeparator("return_decoupler").
     LOCAL firstPass IS plan:HASKEY("firstPass") AND plan["firstPass"].
-    IF stateGet("vehicle","") = "4A1" AND (firstPass OR NOT plan:HASKEY("releaseAlt")
-            OR plan["releaseAlt"] <> 0 OR AEROBRAKE_AP_BURN <> 0) {
-        mLogError("4A1 requires passive entry with pod separation in vacuum.").
+    LOCAL onion IS stateGet("vehicle","") = "4A1".
+    IF onion AND (NOT plan:HASKEY("releaseAlt") OR NOT ((firstPass AND plan["releaseAlt"] = 50500)
+            OR (NOT firstPass AND plan["releaseAlt"] = 0 AND AEROBRAKE_AP_BURN = 0))) {
+        mLogError("Check 4A1 capsule separation plan.").
         yieldToPrompt(). RETURN.
     }
     // Both moon return profiles need a stopped engine by the earliest release.
     // A saved 58 km plan still separates there regardless of airspeed.
     LOCAL assistedGate IS firstPass AND plan:HASKEY("releaseAlt")
-        AND (plan["releaseAlt"] = 58000 OR plan["releaseAlt"] = 49500).
+        AND (plan["releaseAlt"] = 58000 OR plan["releaseAlt"] = 49500 OR plan["releaseAlt"] = 50500).
     IF firstPass AND (NOT plan:HASKEY("releaseAlt") OR NOT (AEROBRAKE_CORRECTION_PE_MIN > 35000
             AND AEROBRAKE_CORRECTION_PE_MIN <= REENTRY_PE AND REENTRY_PE <= AEROBRAKE_CORRECTION_PE_MAX
             AND AEROBRAKE_CORRECTION_PE_MAX < plan["releaseAlt"] AND (plan["releaseAlt"] <= 56000 OR assistedGate))
@@ -319,19 +384,27 @@ GLOBAL FUNCTION phaseSampleEntry {
     IF firstPass {
         // The ordinary assist centers on Pe, far below the release gate.
         IF assistedGate AND AEROBRAKE_AP_BURN > 0 AND NOT aerobrakeEntryOnly()
-                AND STAGE:NUMBER = 1 AND dc:STAGE = 0 AND AEROBRAKE_AP_STAGE_TAGS:LENGTH = 0 {
+                AND ((NOT onion AND STAGE:NUMBER = 1 AND dc:STAGE = 0)
+                    OR (onion AND STAGE:NUMBER = 2 AND dc:STAGE = 1 AND BURN_STAGE_LIMIT = 2))
+                AND AEROBRAKE_AP_STAGE_TAGS:LENGTH = 0 {
             LOCAL priorDeferral IS LOG_ARCHIVE_DEFERRED.
             SET LOG_ARCHIVE_DEFERRED TO 1.
             LOCAL decisionAlt IS _sampleDecisionAltitude(plan["releaseAlt"]).
-            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,decisionAlt).
+            // Preserve the 55 km engine clearance budget for the lateral turn.
+            LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,MAX(55000,decisionAlt)).
             IF NOT thrustCutoffOk() { RETURN. }
-            // A late cutoff can leave seconds before separation. Keep the
-            // retrograde lock and check the gate before archive or alarm I/O.
-            UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:ALTITUDE <= decisionAlt
-                    OR SHIP:VERTICALSPEED >= 0 OR ABORT OR phaseShouldYield {
+            // Poll both crossings directly after an atmospheric cutoff.
+            // Above the atmosphere the normal pass loop owns the wait.
+            LOCAL released IS FALSE.
+            UNTIL SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT OR SHIP:VERTICALSPEED >= 0
+                    OR ABORT OR phaseShouldYield OR released {
+                IF SHIP:ALTITUDE <= MAX(55000,decisionAlt) {
+                    SET released TO _sampleReleaseOnDescent().
+                    IF SHIP:ALTITUDE <= decisionAlt AND (_sampleGate = 0 OR SHIP:ALTITUDE <= _sampleGate) { BREAK. }
+                }
                 WAIT 0.1.
             }
-            LOCAL released IS _sampleReleaseOnDescent().
+            _sampleEndTurn().
             SET LOG_ARCHIVE_DEFERRED TO priorDeferral.
             IF ABORT OR phaseShouldYield { RETURN. }
             IF released { phaseAerobrake(). RETURN. }
@@ -347,11 +420,7 @@ GLOBAL FUNCTION phaseSampleEntry {
         mLogError("Pre-entry release interlock changed. No automatic retry.").
         yieldToPrompt(). RETURN.
     }
-    IF stateGet("vehicle","") = "4A1" {
-        dc:GETMODULE("ModuleAnchoredDecoupler"):DOEVENT("Decouple").
-    } ELSE {
-        dc:GETMODULE("ModuleDecouple"):DOEVENT("Decouple").
-    }
+    _sampleFire(dc).
     WAIT 1.
     IF NOT _sampleSeparated(plan) {
         mLogError("Sample capsule separation unconfirmed. Check shield exposure.").

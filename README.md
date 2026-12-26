@@ -216,8 +216,9 @@ Do not add a second `return_decoupler`.
    **1** to return, or **3** for the prompt. Each hop protects 1,100 m/s
    for return and starts a new science session on landing.
 4. Return via 10 km Mun orbit. The profile prefers KSC, targets 46 km
-   Kerbin Pe and releases the propulsion and science rack in vacuum
-   before passive entry. Test separation, heating and parachutes uncrewed first.
+   Kerbin Pe and uses the Pug for optional entry braking. The Onion releases
+   its lower stack at 53 km if airspeed exceeds 2,700 m/s there, otherwise
+   at 50.5 km. Test separation, heating and parachutes uncrewed first.
 
 ### Programmed surface hops
 
@@ -2035,19 +2036,23 @@ Auto-warp is off.
 Shielded Mun and Minmus returns use the same assisted braking policy.
 `SAMPLE_ENTRY` wakes five minutes before atmospheric entry to verify the
 ScienceBox and plan an optional retrograde burn. It protects 10 m/s of
-reserve and the periapsis corridor. At **55 km ASL** on descent, airspeed
+reserve and the periapsis corridor. At **53 km ASL** on descent, airspeed
 above **2,700 m/s** calls for immediate release. Otherwise the stack
-separates at **49.5 km ASL**. C1.11 lost its OKTO to overheating
-after a 58 km release. The new 55 km release keeps the shield covered
-longer. Thermal survival and debris clearance still need flight testing.
+separates at **50.5 km ASL**. Mun C1.15 lost legs before its 49.48 km
+release. Thermal survival and debris clearance still need flight testing.
 
-Only the verified `return_decoupler` may fire. Checks include descending
-flight, idle thrust, retained samples, shield and chute, dynamic pressure
-and alignment within 5°. Watch the `ENTRY` lines in KSP.log for the gate and
-`STATS sample-entry released`. If release stays unconfirmed, inspect
-the separator and shield immediately. A reboot after confirmed separation
-continues passive entry. Generated returns keep their saved Pe. The 49.5 km adaptive policy
-uses the updated fast threshold on the next linked boot. Fixed 58 km,
+After cutoff, the vehicle aims 15° sideways from surface retrograde in
+the final six seconds (at most 2 km) before the expected release. It
+accepts partial turns within 5° of the intended arc and 18° of retrograde.
+The steering target returns to retrograde immediately after firing.
+Checks include the original separator, descent, idle thrust, retained
+samples, shield, chute and dynamic pressure. Watch the `ENTRY` lines in
+KSP.log for the gate and `STATS sample-entry released` for `offsetDeg`.
+Check the separator and shield immediately if separation is unconfirmed.
+
+A reboot after confirmed separation continues passive entry. Generated
+returns keep their saved Pe. Older adaptive 49.5 km plans use the new
+heights on the next linked boot. Fixed 58 km,
 passive Mun (45/56 km), vacuum (0) and powered skip (42 km) plans keep
 their release rules.
 
@@ -2119,7 +2124,7 @@ change to the flight path. Changing longitude alone leaves the displayed
 latitude error. This preview creates no nodes and never steers or burns.
 Record independent prediction errors before using them to size the search
 radius. Group flights by Pe and release altitude when calibrating. Keep old
-58 km releases separate from 55 km and 49.5 km releases.
+release heights separate when comparing flights.
 
 #### Espoir Minmus landers
 
@@ -2200,13 +2205,12 @@ fuel and trajectory allow. Keep this craft active at 1× through entry.
 Cutoff depends on descent speed and the angle left to turn. The controller
 budgets 3°/s for steering and six seconds for cutoff and handoff, with a
 minimum of 500 m above the release point. The burn is optional.
-The stack tracks surface retrograde. At **55 km ASL** on descent it
-checks airspeed, even if the assist was skipped. At or below 2,700 m/s
-it keeps the propulsion section until **49.5 km ASL**. Faster entries
-release at 55 km to expose the shield early. The burn still budgets
-cutoff for the earlier crossing. Existing plans saved with a fixed 58 km
-release retain it. Separation
-requires verified throttle cutoff, alignment within 5°, safe pressure,
+Braking still budgets cutoff for 55 km. At **53 km ASL** on descent the
+computer checks airspeed, even if the assist was skipped. Above 2,700 m/s
+it releases there. Otherwise it releases at **50.5 km ASL**. The vehicle
+aims 15° sideways for clearance and resumes retrograde after separation.
+Existing fixed 58 km releases retain their timing. Separation requires
+verified throttle cutoff, alignment along the commanded arc, safe pressure,
 the original separator and stored science. The capsule coasts through any
 skips without engine assistance. Check the `ENTRY` lines in KSP.log for
 the cutoff, gate crossing and release. Older hardware missing the required
@@ -2219,7 +2223,7 @@ interrupted burn, Abort clear and 1×. Run during the Minmus escape coast
 or inbound at Kerbin outside the atmosphere with at least 900 s to Pe.
 Use **one** command, then `REBOOT.` after the armed message.
 
-- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 46 km entry with braking assistance and the 49.5 km release policy above.
+- `RUNPATH("0:/cmd/capsulereturn.ks").` selects direct 46 km entry with braking assistance and the adaptive release policy above.
 - `RUNPATH("0:/cmd/capsulereturn.ks","brake").` selects experimental vacuum
   braking. MCC first raises Pe to 100 km. A retrograde burn there targets
   550 km Ap. A second burn at Ap lowers Pe to 46 km, with separation

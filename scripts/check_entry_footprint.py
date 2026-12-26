@@ -49,7 +49,8 @@ def check_reference():
     assert 'mLogSummary("STATS sample-entry touchdown ' in DESCENT
     assert 'mLogSummary("STATS sample-entry interface ' in aero.AERO
     release = function_body(ENTRY,'_sampleReleaseOnDescent')
-    assert release.index('DOEVENT("Decouple")') < release.index('WAIT 1') < release.index('capsuleTrackLog()')
+    assert function_body(ENTRY,'_sampleFire').count('DOEVENT("Decouple")') == 2
+    assert release.index('_sampleFire(dc)') < release.index('_sampleEndTurn().',release.index('_sampleFire(dc)')) < release.index('WAIT 1') < release.index('capsuleTrackLog()')
     assert not any(token in mask(CMD).upper() for token in
                    ('ADD ', 'REMOVE ', 'NODE(', 'LOCK ', 'STATESET(', 'REBOOT.', 'STAGE.'))
     print('PASS: pre-assist reference corrects body spin and dateline, declines invalid paths and leaves controls alone')
@@ -134,8 +135,9 @@ def check_logs():
     burn = 'I885.0 STATS aerobrake-assist result reason=cutoff appliedDv=436.25 flight=10 core=abc'
     result, = measurements(lines+[burn])
     assert 'appliedDv=436.2' in result
-    for gate in (55000,58000):
-        result, = measurements([lines[0],lines[1].replace('gate=49500',f'gate={gate}'),lines[2]])
+    for gate in (50500,53000,55000,58000):
+        refrow = lines[0].replace('49500','50500') if gate in (50500,53000) else lines[0]
+        result, = measurements([refrow,lines[1].replace('gate=49500',f'gate={gate}'),lines[2]])
         assert f'gate={gate}m' in result
     bad = [lines[:-1],lines+[lines[-1].replace('32','39')],lines[:2]+[lines[-1].replace('abc','def')],
            lines[:2]+[lines[-1].replace('lat=32','lat=nan')],lines+[prefix+'interface flight=10 core=abc pass=2']]

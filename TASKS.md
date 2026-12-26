@@ -76,8 +76,10 @@ original investigations, completed changes and superseded plans. Use the
   Compare actual splashdown with the last valid prediction.
 - [ ] **C1 thermal survival** — Mun C1.11 lost its OKTO to overheating
   after 416 m/s of braking, 43.87 km Pe and release at 57.94 km at
-  2,705 m/s. Test 46 km Pe and the 55 km fast release. Check F3, core
-  temperatures, shield exposure and clearance of the discarded stack.
+  2,705 m/s. C1.15 landed after 437.9 m/s of braking and release at
+  49.48 km, but legs and the Science Jr. exploded before separation.
+  Test 53/50.5 km release with the 15° turn on Espoir and uncrewed 4A1.
+  Check F3, offsetDeg, core temperature and spent stack clearance.
 - [ ] **C1 capsule targeting** — Capture complete pre-assist, release and
   touchdown records on Mun and Minmus returns. Run `scripts/deck-diagnostics entries`
   and test `cmd/entrycheck.ks` offsets on independent flights. C1.8 splashed

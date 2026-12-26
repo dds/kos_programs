@@ -1,4 +1,5 @@
 """Exercise the Espoir C route, stored surface science and final pass in source fixtures."""
+import math
 import re
 from types import SimpleNamespace as NS
 
@@ -66,7 +67,7 @@ def check_route():
     assert returned['TARGET_LOCK'] == returned['ESCAPE_KSC_TARGET'] == returned['AEROBRAKE_TARGETING'] == 1
     assert (returned['TARGET_LAT'],returned['TARGET_LNG']) == (-.0972,-74.5577)
     assert returned['AEROBRAKE_AP_RESERVE_DV'] == 10 and not returned['COAST_AUTO_WARP']
-    assert ascent['RETURN_DESCENT_RELEASE_ALT'] == returned['DESCENT_RELEASE_ALT'] == 49500
+    assert ascent['RETURN_DESCENT_RELEASE_ALT'] == returned['DESCENT_RELEASE_ALT'] == 50500
     assert returned['DESCENT_DECOUPLER_TAG'] == 'none'
     deps, phases, bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     for phase in cfg['SEQUENCE']+ascent['SEQUENCE']+returned['SEQUENCE']:
@@ -88,9 +89,10 @@ def check_session():
 
 
 def check_release(preentry, first=False, gate=45000):
-    early=gate in (58000,49500)
-    decision={49500:55000,58000:58000}.get(gate,56000)
-    pe=46000 if gate==49500 else 44000
+    adaptive=gate in (50500,49500)
+    early=gate==58000 or adaptive
+    decision=53000 if adaptive else (58000 if gate==58000 else 56000)
+    pe=46000 if adaptive else 44000
     faults = ('valid','abort','identity','storage','engine','node','alignment','pressure','late',
               'wrong-part','cutoff','after-save','unconfirmed')
     if first:
@@ -98,6 +100,7 @@ def check_release(preentry, first=False, gate=45000):
     elif preentry:
         faults += ('too-early','low-pe','high-pe','skip','active','post-save-pe','entered','trim')
     if early:faults+=('powered-crossing','changed-while-stowing')
+    if adaptive:faults+=('side-slow','side-fast','off-axis','overshoot','abort-turn','thrust-turn','pressure-turn')
     for fault in faults:
         env, saved, _ = solar_fixture()
         # source_call keeps scalar assignments local. Apply this helper's
@@ -106,6 +109,9 @@ def check_release(preentry, first=False, gate=45000):
         ship = env['SHIP']
         env['KUNIVERSE'].DEBUGLOG=lambda *_:None
         ship.NAME='Espoir'
+        ship.UP=NS(VECTOR=V((0,1,0)))
+        env.update(_sampleTurning=False,SIN=lambda a:math.sin(math.radians(a)),COS=lambda a:math.cos(math.radians(a)))
+        env['_sampleEndTurn']=lambda:invoke(ENTRY,'_sampleEndTurn',env)
         ship.BODY.NAME = 'Kerbin'
         ship.ORBIT.ECCENTRICITY = .3
         ship.ALTITUDE,ship.VERTICALSPEED,ship.Q,ship.AIRSPEED = 52500,-100,.02,3000
@@ -155,7 +161,7 @@ def check_release(preentry, first=False, gate=45000):
                 events.append('stow')
                 if fault=='changed-while-stowing':env['HASNODE']=True
             def assist(*args):
-                assert args==(70000,pe-500,pe+500,pe,decision)
+                assert args==(70000,pe-500,pe+500,pe,max(55000,decision))
                 if fault=='powered-crossing':ship.ALTITUDE=61000
                 events.append('assist')
                 return Record(OK=fault!='slow',REASON='forecast')
@@ -168,7 +174,7 @@ def check_release(preentry, first=False, gate=45000):
             ship.ALTITUDE,ship.PERIAPSIS=404167,pe+501 if fault=='out-of-band' else pe
             if fault=='restart':
                 ship.ALTITUDE,ship.PERIAPSIS=53000,38000
-                if gate==49500:ship.AIRSPEED=2272
+                if adaptive:ship.AIRSPEED=2272
             if fault=='cutoff':env['thrustCutoffOk']=lambda:True
             if fault=='powered-crossing':
                 def coast(dt):
@@ -192,17 +198,46 @@ def check_release(preentry, first=False, gate=45000):
             assert events==([] if fault=='restart' else expected), (fault,events)
             assert not env['AEROBRAKE_AP_BURN']
             assert 'sample_capsule_attempt' not in saved
+            if fault in ('side-slow','side-fast','off-axis','overshoot','abort-turn','thrust-turn','pressure-turn'):
+                locks=[]
+                env['fixture_lock']=locks.append
+                slow=fault=='side-slow'
+                ship.AIRSPEED=2700 if slow else 2701
+                target=50500 if slow else 53000
+                ship.ALTITUDE=53601
+                assert not callback() and not locks
+                if slow:
+                    ship.ALTITUDE=53000
+                    assert not callback() and not locks
+                    ship.AIRSPEED=2701 # the slower gate is already latched
+                ship.ALTITUDE=target+550
+                assert not callback() and env['_sampleTurning']
+                assert locks==['LOCK STEERING TO _sampleSideAim()']
+                aim=env['_sampleSideAim']()
+                assert abs(env['VANG'](ship.SRFRETROGRADE.FOREVECTOR,aim)-15)<1e-6
+                assert abs(env['VDOT'](aim,ship.UP.VECTOR))<1e-6
+                ship.FACING.FOREVECTOR=aim
+                if fault=='off-axis':ship.FACING.FOREVECTOR=V((.97,.23,0))
+                if fault=='overshoot':ship.FACING.FOREVECTOR=V((.94,0,-.34))
+                if fault=='abort-turn':env['ABORT']=True
+                if fault=='thrust-turn':ship.THRUST=1
+                if fault=='pressure-turn':ship.Q=.3
+                ship.ALTITUDE=target
+                success=fault in ('side-slow','side-fast')
+                assert bool(callback())==success and events.count('release')==int(success)
+                assert not env['_sampleTurning'] and locks[-1]=='LOCK STEERING TO SHIP:SRFRETROGRADE'
+                continue
             if fault!='restart':
                 if fault=='slow':ship.AIRSPEED=2400
                 ship.ALTITUDE=decision+1
                 assert not callback()
                 ship.ALTITUDE-=1
-            if gate==49500 and fault in ('slow','valid','restart'):
+            if adaptive and fault in ('slow','valid','restart'):
                 ship.AIRSPEED=2700 if fault=='valid' else 2272
                 assert not callback()
-                ship.ALTITUDE,ship.AIRSPEED=49501,2701
+                ship.ALTITUDE,ship.AIRSPEED=50501,2701
                 assert not callback()
-                ship.ALTITUDE=49500
+                ship.ALTITUDE=50500
             if not early and fault in ('slow','valid'):
                 ship.AIRSPEED=2700 if fault=='valid' else 2400
                 assert not callback()
@@ -354,7 +389,7 @@ def check_retrofit():
             assert changes['CAPTURE_PE']==(46000 if case=='direct' else 100000)
             assert changes['REENTRY_PE']==46000
             assert saved['sample_plan']['firstPass']==(case=='direct')
-            assert saved['sample_plan']['releaseAlt']==(49500 if case=='direct' else 0)
+            assert saved['sample_plan']['releaseAlt']==(50500 if case=='direct' else 0)
             assert changes['SEQUENCE'][3:]==['SAMPLE_ENTRY','SAMPLE_DESCENT','DONE']
             assert changes['BURN_STAGE_LIMIT']==1 and changes['AEROBRAKE_AP_BURN']==int(case=='direct')
             assert saved['sample_plan']['vacuumBrake']==(case!='direct')
@@ -437,5 +472,6 @@ if __name__=='__main__':
     check_release(True,True)
     check_release(True,True,58000)
     check_release(True,True,49500)
+    check_release(True,True,50500)
     check_release(True)
     check_release(False)

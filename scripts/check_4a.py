@@ -122,7 +122,8 @@ def mun_return(cfg):
     assert ascent["LAUNCH_STAGE_LIMIT"] == ascent["BURN_STAGE_LIMIT"] == 2
     returned = read_settings(home.emit_profile("phaseReturnSetup",dict(ascent,targetPe=ascent["RETURN_PE"])),{})
     assert returned["SEQUENCE"] == ["ESCAPE","COAST","MCC","SAMPLE_ENTRY","SAMPLE_DESCENT","DONE"]
-    assert returned["REENTRY_PE"] == 46000 and returned["DESCENT_RELEASE_ALT"] == 0
+    assert returned["REENTRY_PE"] == 46000 and returned["DESCENT_RELEASE_ALT"] == 50500
+    assert cfg["AEROBRAKE_AP_BURN"] == 1 and cfg["AEROBRAKE_AP_RESERVE_DV"] == 10
     assert returned["BURN_STAGE_LIMIT"] == 2 and returned["AEROBRAKE_ARM_CHUTES"] == 1
     env, _, _, state = fixture()
     state.update(vehicle="4A1",lander_launch_crew=1)
@@ -143,9 +144,10 @@ def mun_return(cfg):
 
 
 def onion_entry():
-    from check_sample_return import Record, V, solar_fixture
+    from check_sample_return import ENTRY, Record, V, solar_fixture
+    from check_relay_constellation import invoke
 
-    for fault in ("ok", "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "lost-science"):
+    for fault in ("ok", "assisted", "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "lost-science"):
         env, saved, home = solar_fixture()
         ship = env["SHIP"]
         events = []
@@ -195,16 +197,34 @@ def onion_entry():
                    aerobrakeApEntryEta=lambda _:300,thrustCutoffOk=lambda:True,
                    aerobrakeEntryOnly=lambda:False,phaseAerobrake=lambda:events.append("entry"),
                    mLogError=lambda *_:None,yieldToPrompt=lambda:events.append("hold"))
-        assert bool(env["sampleOnionReady"]()) == (fault in ("ok","unconfirmed","lost-science")),fault
+        assert bool(env["sampleOnionReady"]()) == (fault in ("ok","assisted","unconfirmed","lost-science")),fault
+        if fault=="assisted":
+            saved["sample_plan"].update(releaseAlt=50500,firstPass=True)
+            ship.NAME="4A1"
+            ship.AIRSPEED=2780
+            def assist(*args):
+                assert args==(70000,45500,46500,46000,55000)
+                events.append("assist")
+                ship.ALTITUDE=53000
+                return Record(OK=True,REASON="forecast")
+            env["KUNIVERSE"].DEBUGLOG=lambda *_:None
+            env.update(STAGE=NS(NUMBER=2), BURN_STAGE_LIMIT=2, LOG_ARCHIVE_DEFERRED=0,
+                       AEROBRAKE_AP_BURN=1,AEROBRAKE_AP_STAGE_TAGS=Items(),
+                       aerobrakeApRecover=lambda:True,aerobrakeStow=lambda:None,
+                       aerobrakeApAssist=assist,_sampleGate=0,_sampleTurning=False,
+                       _sampleReleaseOnDescent=lambda:invoke(ENTRY,"_sampleReleaseOnDescent",env))
         env["phaseSampleEntry"]()
-        if fault=="ok":
+        if fault in ("ok","assisted"):
+            if fault=="assisted":
+                assert events.pop(2)=="assist" and saved["sample_manifest"]=={"Mun Goo":1}
+
             assert events==["wait","aim","release","entry"],events
             env["phaseSampleEntry"]()
             assert events==["wait","aim","release","entry","entry"]
         else:
             if fault=="unconfirmed":env["phaseSampleEntry"]()
             assert "entry" not in events and events[-1]=="hold" and events.count("release")==int(fault=="unconfirmed"),(fault,events)
-    print("PASS: Onion vacuum release, retained stack, manifest, failed separation and reboot interlocks")
+    print("PASS: Onion assisted and vacuum release, retained stack, manifest, failed separation and reboot interlocks")
 
 
 if __name__ == "__main__":
