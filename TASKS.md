@@ -22,13 +22,13 @@ original investigations, completed changes and superseded plans. Use the
 
 - [ ] **4A1-Minmus-Lander2** — Run the [native Mun trace](README.md#verify-a-mun-flyby-in-the-map)
   before direct XING. The UT 7772739 preview estimated 115.7 m/s savings.
-  UT 7778911 stopped at 26.85 m/s exit error after 28 probes with a
-  consistent 0.08 s lag and 849 m departure shift. Compare the new
-  finite-SOI model with the first KSP probe and verify the final drift
-  correction. Offline replay of the saved orbit reached 14.923 km Pe,
-  89.96° in five probes. KSP has yet to confirm a Minmus encounter.
-  Test finite burn errors, correction cost
-  and landing reserves before implementing assisted flight.
+  At UT 7779369 the model stopped after three steps at 19.52 m/s
+  exit error. KSP measured 19.40 m/s and no Minmus encounter. Check
+  the two-sided model samples, `errors`, `reduced` and `singles` on the
+  next trace. The saved orbit converged offline even before the change.
+  Forced oversized and reversed fourth steps now recover in replay.
+  Confirm the encounter in KSP, then test finite burn errors, correction
+  cost and landing reserves before implementing assisted flight.
 - [ ] **Relay coverage** — Confirm `requireKerbin=0` at a far-side Mun or
   Minmus site in AUTO. Check actual signal at the LAND_ASSIST reboot.
 

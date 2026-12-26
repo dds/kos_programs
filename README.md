@@ -2653,10 +2653,11 @@ Mun aim point and measures the resulting exit velocity. It first estimates
 where the transfer crosses the Mun's sphere of influence on the way in
 and out, using a fixed snapshot of the parking orbit. Compare the
 `STATS muntrace model` estimate with the first actual `step=0` measurement.
-If the model cannot improve the starting aim, the native search can
-still try it. The trace tries up to 37 temporary nodes and removes each
-one it still owns. Each probe uses
-the latest parking orbit at the same departure time. If a correction
+The model samples both directions on each axis. It tries shorter steps
+(`reduced`) and can keep the best individual axis sample (`singles`) when
+the combined correction fails. The trace tries up to 37 temporary nodes
+and removes each one it still owns. Each probe uses the latest parking
+orbit at the same departure time. If a correction
 worsens the predicted exit velocity, the solver tries a shorter step.
 If all four lengths fail and budget remains, it measures the response
 over a wider interval once to try a different direction.

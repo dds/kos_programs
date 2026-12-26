@@ -62,7 +62,13 @@ def replay(fault='',later=False,phase_drift=0):
     dest.SOIRADIUS=2247428
     mun.ORBIT=saved_orbit(k,12e6,0,1.7,0,0,0,0)
     dest.ORBIT=saved_orbit(k,47e6,0,.9,0,6,78,38)
-    if fault=='latest':
+    if fault.startswith('seed-'):
+        # Save 13 s after the model stalled on its fourth move at UT 7779369.
+        s.ORBIT=saved_orbit(k,684929.6378801039,.00019002144963598,1.5646335756376055,7779382.4856782285,
+                            6.000290934975049,79.30168473459253,318.0784918026081)
+        s.ORBIT.INCLINATION=6.000290934975049
+        now=7779382.
+    elif fault=='latest':
         # Last saved orbit before the UT 7778911 no-improving-step trace.
         s.ORBIT=saved_orbit(k,684942.76291007618,.00016553028972712128,3.3406380233383297,7777993.1961728996,
                             6.0002204179136855,79.301816484754681,312.43111707675695)
@@ -188,6 +194,19 @@ def replay(fault='',later=False,phase_drift=0):
     env.update(NODE=node,fixture_wait=tick)
     for name in ('arrival_policy','assist_route','mun_trace'):
         bind(env,(ROOT/f'lib/{name}.ks').read_text())
+    if fault.startswith('seed-'):
+        step=env['_mtStep']
+        steps=0
+        def stalled(ctx,*args):
+            nonlocal steps
+            change=step(ctx,*args)
+            if ctx['model']:
+                steps+=1
+                if steps==4:
+                    if fault=='seed-reverse':return -change
+                    if fault=='seed-long':return 4*change
+            return change
+        env['_mtStep']=stalled
     if fault in ('overshoot','bad-direction','persistent'):
         # Exercise the original native search when the analytic seed is unavailable.
         env['_mtRewind']=lambda *args:0
@@ -229,6 +248,17 @@ def check_latest():
         else:
             assert float(rows[-1].split('maxDepartureShiftM=')[1].split()[0])>1000
     print('PASS: UT 7778911 orbit and simulated drift converge in at most 12 native probes')
+
+
+def check_seed_recovery():
+    for fault,field in [('seed-orbit','singles=0'),('seed-long','reduced=1'),('seed-reverse','singles=1')]:
+        env,rows,made=replay(fault)
+        assert field in rows[1] and 'result=polar-encounter' in rows[-1],rows
+        errors=list(map(float,rows[1].split('errors=')[1].split()))
+        errors.append(float(rows[1].split('exitError=')[1].split()[0]))
+        assert errors[-1]<.02 and all(a>b for a,b in zip(errors,errors[1:])),rows
+        assert len(made)<=12 and not env['HASNODE'] and all(not n.alive for n in made)
+    print('PASS: saved orbit after UT 7779369 and injected oversized or reversed fourth model steps')
 
 
 def check_moving_departure():
@@ -314,6 +344,7 @@ if __name__=='__main__':
     check_replay()
     check_replay(later=True)
     check_latest()
+    check_seed_recovery()
     check_moving_departure()
     check_vector_guard()
     check_stops()

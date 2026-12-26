@@ -210,6 +210,8 @@ LOCAL FUNCTION _mtProbe {
 LOCAL FUNCTION _mtStep {
     PARAMETER ctx, offset, row, axes, polish, h.
     LOCAL cols IS LIST().
+    LOCAL bestError IS row["err"]:MAG.
+    SET ctx["single"] TO 0.
     FOR axis IN axes {
         LOCAL test IS _mtProbe(ctx,offset+h*axis).
         IF test = 0 { RETURN V(0,0,0). }
@@ -220,6 +222,21 @@ LOCAL FUNCTION _mtStep {
             IF test["inc"] < 0 { SET ctx["reason"] TO "lost-minmus". RETURN V(0,0,0). }
             cols:ADD(V(test["pe"]-row["pe"],test["inc"]-row["inc"],0)).
             IF cols:LENGTH = 2 { BREAK. }
+        } ELSE IF ctx["model"] {
+            LOCAL minus IS _mtProbe(ctx,offset-h*axis).
+            IF minus = 0 { RETURN V(0,0,0). }
+            cols:ADD((test["err"]-minus["err"])/2).
+            // Save the best measured single-axis move if the combined
+            // direction fails at every scale. No additional KSP nodes.
+            FOR sign_ IN LIST(1,-1) {
+                LOCAL sample IS test.
+                IF sign_ < 0 { SET sample TO minus. }
+                IF sample["err"]:MAG < bestError {
+                    SET bestError TO sample["err"]:MAG.
+                    SET ctx["single"] TO sample.
+                    SET sample["offset"] TO offset+sign_*h*axis.
+                }
+            }
         } ELSE { cols:ADD(test["err"]-row["err"]). }
     }
     LOCAL rhs IS -row["err"].
@@ -238,9 +255,18 @@ LOCAL FUNCTION _mtStep {
         cols:ADD(V(0,0,1)).
     }
     LOCAL a IS cols[0]. LOCAL b IS cols[1]. LOCAL c IS cols[2].
-    LOCAL det IS VDOT(a,VCRS(b,c)).
-    IF NOT (ABS(det) > 1e-9*a:MAG*b:MAG*c:MAG) { SET ctx["reason"] TO "singular-response". RETURN V(0,0,0). }
-    LOCAL stepVec IS h/det*(VDOT(rhs,VCRS(b,c))*axes[0]+VDOT(rhs,VCRS(c,a))*axes[1]+VDOT(rhs,VCRS(a,b))*axes[2]).
+    // Eliminate the best resolved (transverse) directions first.
+    // The along-track response can be much smaller than either one.
+    IF NOT (ABS(VDOT(a,VCRS(b,c))) > 1e-9*a:MAG*b:MAG*c:MAG) { SET ctx["reason"] TO "singular-response". RETURN V(0,0,0). }
+    IF a:MAG < 1e-10 { SET ctx["reason"] TO "singular-response". RETURN V(0,0,0). }
+    LOCAL bPerp IS VXCL(a,b).
+    IF bPerp:MAG <= MAX(1e-10,1e-9*b:MAG) { SET ctx["reason"] TO "singular-response". RETURN V(0,0,0). }
+    LOCAL cPerp IS VXCL(bPerp,VXCL(a,c)).
+    IF cPerp:MAG <= MAX(1e-10,1e-9*c:MAG) { SET ctx["reason"] TO "singular-response". RETURN V(0,0,0). }
+    LOCAL dz IS VDOT(cPerp,rhs)/cPerp:MAG^2.
+    LOCAL dy IS VDOT(bPerp,rhs-dz*c)/bPerp:MAG^2.
+    LOCAL dx IS VDOT(a,rhs-dz*c-dy*b)/a:MAG^2.
+    LOCAL stepVec IS h*(dx*axes[0]+dy*axes[1]+dz*axes[2]).
     IF NOT (stepVec:MAG > 0.00001 AND stepVec:MAG < 1e8) { SET ctx["reason"] TO "stalled". RETURN V(0,0,0). }
     RETURN MIN(200000,stepVec:MAG)*stepVec:NORMALIZED.
 }
@@ -259,16 +285,36 @@ LOCAL FUNCTION _mtSeed {
     LOCAL row IS _mtProbe(ctx,offset).
     IF row = 0 { RETURN offset. }
     LOCAL steps IS 0.
+    LOCAL history IS "".
+    LOCAL reduced IS 0.
+    LOCAL singles IS 0.
     UNTIL steps >= 7 OR row["err"]:MAG < 0.02 {
-        LOCAL change IS _mtStep(ctx,offset,row,axes,FALSE,MIN(2500,MAX(50,50*row["err"]:MAG))).
+        LOCAL h IS MIN(15000,MAX(1000,500*row["err"]:MAG)).
+        LOCAL change IS _mtStep(ctx,offset,row,axes,FALSE,h).
         IF change:MAG = 0 { BREAK. }
-        LOCAL trial IS _mtProbe(ctx,offset+change).
-        IF trial = 0 OR trial["err"]:MAG >= row["err"]:MAG { BREAK. }
-        SET offset TO offset+change.
-        SET row TO trial.
+        LOCAL improved IS FALSE.
+        SET history TO history+" "+ROUND(row["err"]:MAG,3).
+        FOR fraction IN LIST(1,0.5,0.25,0.125) {
+            LOCAL trial IS _mtProbe(ctx,offset+fraction*change).
+            IF trial <> 0 AND trial["err"]:MAG < row["err"]:MAG {
+                SET offset TO offset+fraction*change.
+                SET row TO trial.
+                IF fraction < 1 { SET reduced TO reduced+1. }
+                SET improved TO TRUE.
+                BREAK.
+            }
+        }
+        IF NOT improved {
+            IF ctx["single"] = 0 { BREAK. }
+            SET row TO ctx["single"].
+            SET offset TO row["offset"].
+            SET singles TO singles+1.
+        }
         SET steps TO steps+1.
     }
-    diagnosticArchiveLine(report,"STATS muntrace model steps="+steps+" munPe="+row["munPe"]+" exitError="+row["err"]:MAG).
+    diagnosticArchiveLine(report,"STATS muntrace model steps="+steps+" munPe="+row["munPe"]+" exitError="+row["err"]:MAG
+        +" sideM="+ROUND(VDOT(offset,axes[0]))+" crossM="+ROUND(VDOT(offset,axes[1]))
+        +" alongM="+ROUND(VDOT(offset,axes[2]))+" reduced="+reduced+" singles="+singles+" errors="+history).
     RETURN offset.
 }
 
