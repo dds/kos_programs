@@ -20,15 +20,14 @@ original investigations, completed changes and superseded plans. Use the
   `REBOOT.`, then **2** with a local waypoint. Confirm a fresh science
   timer after the hop and choose **1** to start return setup.
 
-- [ ] **4A1-Minmus-Lander2** — Run the [native Mun trace](README.md#verify-a-mun-flyby-in-the-map)
-  before direct XING. The UT 7772739 preview estimated 115.7 m/s savings.
-  UT 7780065 and 7780083 reached Minmus in KSP at 640 km Pe and
-  161.7° and stopped after 15 probes. The rotating-frame replay previously
-  stalled at 653 km and 161.8°. With the fixed-UT Mun reference it reached
-  14.84 km and 90.03° in five probes offline. Check `rawShiftM` against
-  `maxDepartureShiftM` and confirm the polar encounter in KSP.
-  Test finite burn errors, correction cost and landing reserves before
-  implementing assisted flight.
+- [x] **4A1-Minmus-Lander2** — The [native Mun trace](README.md#verify-a-mun-flyby-in-the-map)
+  at UT 7780589 confirmed a 288.609 km Mun flyby and a 14.868 km Minmus
+  Pe at 90.019°. The fixed-UT reference reduced apparent departure motion
+  from 576.6 m to 14.4 m. Five temporary nodes, all removed, no burn.
+- [ ] **Mun assist flight assessment** — Compare the 967.2 m/s impulsive
+  estimate with a fresh direct route. The earlier UT 7772739 direct estimate
+  was 1,079.8 m/s. Quantify finite burn errors, correction cost and landing
+  and return reserves before implementing assisted flight.
 - [ ] **Relay coverage** — Confirm `requireKerbin=0` at a far-side Mun or
   Minmus site in AUTO. Check actual signal at the LAND_ASSIST reboot.
 
