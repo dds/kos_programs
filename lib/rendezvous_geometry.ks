@@ -162,49 +162,42 @@ GLOBAL FUNCTION nativeVectorNode {
             RETURN 0.
         }
         LOCAL measured IS nd:DELTAV.
-        // GetBurnVector compares the future patch against the live parking
-        // orbit. A tick later those can have different reference states.
-        // Rebuild the same owned preview once, with no component change.
-        // Both fresh reads must agree with the request at the original limit.
-        LOCAL drift IS 0.
-        LOCAL writeError IS 0.
-        IF trace <> 0 {
-            SET drift TO (measured-written):MAG.
-            SET trace["maxDrift"] TO MAX(trace["maxDrift"],drift).
-            SET writeError TO (dvVec-written):MAG.
-            IF writeError <= limit AND (dvVec-measured):MAG > limit
-                    AND drift <= 2*limit AND _nativePreviewIdle(trace) {
-                IF NOT rendezvousOwned(craftRef,nd,stamp) { SET trace["reason"] TO "node-ownership-refresh". RETURN 0. }
-                SET nd:PROGRADE TO stamp[3].
-                SET measured TO nd:DELTAV.
-                SET trace["refreshes"] TO trace["refreshes"]+1.
-                IF NOT rendezvousOwned(craftRef,nd,stamp) { SET trace["reason"] TO "node-ownership-refresh". RETURN 0. }
-            }
-        }
-        LOCAL residual IS dvVec-measured.
-        IF trace <> 0 {
-            IF attempt = 0 {
-                SET trace["firstError"] TO residual:MAG.
-                SET trace["maxInitial"] TO MAX(trace["maxInitial"],residual:MAG).
-            }
-            SET trace["maxAttempts"] TO MAX(trace["maxAttempts"],attempt+1).
-        }
+        LOCAL settledError IS (dvVec-measured):MAG.
         IF ABORT OR WARP <> 0 {
             IF trace <> 0 { SET trace["reason"] TO "node-controls abort="+ABORT+" warp="+WARP. }
             BREAK.
         }
+        IF trace = 0 {
+            IF settledError <= limit { RETURN nd. }
+            BREAK.
+        }
+        // A trace tests an impulse, never an executable node. Verify its
+        // projection at write time. A changing live orbit can move the
+        // readback by ~10.5 mm/s per physics tick on a distant LKO node.
+        // Never feed that motion back into the requested impulse.
+        LOCAL residual IS dvVec-written.
+        LOCAL drift IS (measured-written):MAG.
+        LOCAL driftLimit IS MIN(0.02,2*limit).
+        SET trace["maxDrift"] TO MAX(trace["maxDrift"],drift).
+        SET trace["maxAttempts"] TO MAX(trace["maxAttempts"],attempt+1).
+        IF attempt = 0 { SET trace["maxInitial"] TO MAX(trace["maxInitial"],residual:MAG). }
+        IF NOT _nativePreviewIdle(trace) { SET trace["reason"] TO "context-or-deadline". BREAK. }
+        IF NOT (drift <= driftLimit AND settledError >= 0 AND settledError < 1e6)
+                OR (residual:MAG <= limit AND settledError > driftLimit) {
+            SET trace["reason"] TO "node-readback-drift writeError="+residual:MAG
+                +" tickDrift="+drift+" settledError="+settledError+" driftLimit="+driftLimit.
+            BREAK.
+        }
         IF residual:MAG <= limit {
-            IF trace <> 0 { SET trace["maxFinal"] TO MAX(trace["maxFinal"],residual:MAG). }
+            SET trace["maxFinal"] TO MAX(trace["maxFinal"],residual:MAG).
+            SET trace["maxSettled"] TO MAX(trace["maxSettled"],settledError).
             RETURN nd.
         }
-        IF trace = 0 { BREAK. }
         SET trace["reason"] TO "node-vector-mismatch requested="+dvVec:MAG+" measured="+measured:MAG
-            +" initialError="+trace["firstError"]+" error="+residual:MAG+" limit="+limit
-            +" writeError="+writeError+" tickDrift="+drift
+            +" writeError="+residual:MAG+" limit="+limit+" tickDrift="+drift+" settledError="+settledError
             +" rawRadial="+trace["rawRadial"]+" axes="+radialAxis:MAG+","+normalAxis:MAG+","+proAxis:MAG.
-        IF attempt >= 2 OR (writeError <= limit AND drift > 2*limit)
-                OR NOT (residual:MAG <= MIN(1,dvVec:MAG*0.001) AND residual:MAG < previousError)
-                OR NOT _nativePreviewIdle(trace) { BREAK. }
+        IF attempt >= 2 OR NOT (residual:MAG <= MIN(1,dvVec:MAG*0.001)
+                AND residual:MAG < previousError) { BREAK. }
         IF NOT rendezvousOwned(craftRef,nd,stamp) { RETURN 0. }
         SET previousError TO residual:MAG.
         SET request TO request+residual.

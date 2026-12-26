@@ -22,10 +22,10 @@ original investigations, completed changes and superseded plans. Use the
 
 - [ ] **4A1-Minmus-Lander2** — Run the [native Mun trace](README.md#verify-a-mun-flyby-in-the-map)
   before direct XING. The UT 7772739 preview estimated 115.7 m/s savings.
-  At UT 7777187 and 7777219 paired radial measurements restored unit length,
-  but the vector error stalled at 9.58 mm/s against an 8.57 mm/s limit.
-  Check `maxTickDrift` and `refreshes` on the next trace. Only the simulation
-  has verified the same-component refresh with injected readback drift.
+  UT 7777481 confirmed 0.00000022 m/s write error and 0.01052 m/s change
+  after waiting. Three refreshes produced zero samples. The preview now
+  checks the write and drift separately. Verify `probes`, `maxFinalWriteError`,
+  `maxTickDrift` and `maxSettledError` during the next in-game test.
   Compare the native patches with the offline replay (289.2 km Mun Pe,
   14.835 km Minmus Pe, 89.97°). Test finite burn errors, correction cost
   and landing reserves before implementing assisted flight.

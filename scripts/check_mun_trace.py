@@ -101,13 +101,16 @@ def replay(fault='',later=False):
         @property
         def DELTAV(self):
             dv=super().DELTAV
-            if fault in ('tick','tick-edit','tick-large','tick-persistent') and dv.MAG>1:
-                # Each component write rebuilds the native patch. Simulate
-                # a changing live reference after the wait, keeping the
-                # same node components and almost identical dV magnitude.
-                if self.epoch!=self.writes or (fault=='tick-persistent' and self.writes>=2):
-                    error=.1 if fault=='tick-large' else .010519984257767
-                    return dv+error*cross(dv,V((0,1,0))).NORMALIZED
+            if fault.startswith('tick') and dv.MAG>1:
+                # UT 7777481. Model the relative readback independently
+                # of the patch, with a perpendicular offset at the logged norm.
+                side=cross(dv,V((0,1,0))).NORMALIZED
+                if fault=='tick-bad-write':
+                    return dv+side*.01052
+                if self.epoch!=self.writes:
+                    error=.1 if fault=='tick-large' else .0105227298586765
+                    return dv+error*side
+                return dv+2.18013405086177e-7*side
             if fault=='radial' and self.writes==1 and self.RADIALOUT==1 and not getattr(self,'sampled',False):
                 self.sampled=True
                 return dv*1.00069600875195
@@ -115,14 +118,14 @@ def replay(fault='',later=False):
                 # The logged error norms do not identify the directions.
                 # Replay them on one axis with a stable bias after tick two.
                 bias=.0732627007742043
-                if self.writes>=3:bias+=.00952179892188711
+                if self.epoch>=2:bias+=.00952179892188711
                 return dv+V((bias,0,0))
             if fault in ('skew','retry-edit','large','drift'):
                 # A slightly non-orthogonal radial axis biases a dot-product
                 # projection. A changing readback cannot be corrected reliably.
                 if fault=='drift':
                     if dv.MAG<=1:return dv
-                    return dv+V((.15 if self.writes==2 else -.15,0,0))
+                    return dv+V((.15 if self.epoch==1 else -.15,0,0))
                 scale=.01 if fault=='large' else .0002
                 return dv+V((scale*self.RADIALOUT,0,0))
             return dv
@@ -130,12 +133,16 @@ def replay(fault='',later=False):
         @property
         def ORBIT(self):
             assert self.alive
-            orb=super().ORBIT
+            if fault.startswith('tick'):
+                # The stored impulse is the component vector at write time.
+                orb=Node(env,self.TIME,self.RADIALOUT,self.NORMAL,self.PROGRADE).ORBIT
+            else:
+                orb=super().ORBIT
             outgoing=encounter(orb,mun,self.TIME,env['munUt'],now)
             if not outgoing or fault=='truncated':return orb
             hit=orb.NEXTPATCH
             if fault=='frame':hit.POSITION*=2
-            if fault=='impact':hit.PERIAPSIS=-1
+            if fault in ('impact','tick-impact'):hit.PERIAPSIS=-1
             t,p,v=outgoing
             hit.HASNEXTPATCH=True
             if v.MAG**2>=2*k.MU/p.MAG:
@@ -180,28 +187,35 @@ def check_vector_guard():
     env,rows,made=replay('tick',later=True)
     metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
     assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
-    assert int(metrics['refreshes'])==len(made) and int(metrics['maxAttempts'])==1
-    assert abs(float(metrics['maxTickDrift'])-.010519984257767)<1e-8
-    assert all(nd.writes==2 and not nd.alive for nd in made)
+    assert int(metrics['maxAttempts'])==1
+    assert abs(float(metrics['maxTickDrift'])-.01052273)<1e-6
+    assert float(metrics['maxFinalWriteError'])<1e-6 and float(metrics['maxSettledError'])>.01
+    assert all(nd.writes==2 and nd.epoch==1 and not nd.alive for nd in made)
     env,rows,made=replay('tick-edit',later=True)
     assert 'node-ownership-vector' in rows[-1] and env['HASNODE'] and made[0].alive
-    assert made[0].epoch==1 and 'refreshes=0' in rows[-1]
+    assert made[0].epoch==1
     env,rows,made=replay('tick-large',later=True)
-    assert 'refreshes=0' in rows[-1] and 'node-vector-mismatch' in rows[-1] and not env['HASNODE']
-    env,rows,made=replay('tick-persistent',later=True)
-    assert f'refreshes={len(made)}' in rows[-1] and not env['HASNODE']
+    assert 'node-readback-drift' in rows[-1] and not env['HASNODE'] and made[0].writes==2
+    env,rows,made=replay('tick-impact',later=True)
+    assert 'unsafe-or-missing-mun-exit' in rows[-1] and 'probes=1' in rows[-1] and not env['HASNODE']
+    # Same adapter, same drift, no trace context: flight must still reject.
+    assert env['nativeVectorNode'](env['departUt'],V((0,0,856.89)))==0
+    assert not env['HASNODE'] and not made[-1].alive
+    env,rows,made=replay('tick-bad-write',later=True)
     assert 'maxAttempts=2' in rows[-1] and 'result=polar-encounter' in rows[-1]
+    assert 'nodeFree=True' in rows[-1] and not env['HASNODE']
+    print('PASS: UT 7777481 drift clears the preview in one attempt, large drift and edits stop, genuine write errors require correction')
     for fault,attempts in (('radial',1),('shrinking',3)):
         env,rows,made=replay(fault,later=True)
         metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
         assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
-        assert int(metrics['maxAttempts'])==attempts and float(metrics['maxFinalError'])<.001
+        assert int(metrics['maxAttempts'])==attempts and float(metrics['maxFinalWriteError'])<.001
         assert all(nd.writes==attempts+1 and not nd.alive for nd in made)
-        if fault=='shrinking':assert abs(float(metrics['maxInitialError'])-.0732627)<1e-6
+        if fault=='shrinking':assert abs(float(metrics['maxInitialWriteError'])-.0732627)<1e-6
     env,rows,made=replay('skew',later=True)
     metrics=dict(word.split('=',1) for word in rows[-1].split() if '=' in word)
     assert metrics['result']=='polar-encounter' and not env['HASNODE'],rows
-    assert float(metrics['maxInitialError'])>.009 and float(metrics['maxFinalError'])<.001
+    assert float(metrics['maxInitialWriteError'])>.009 and float(metrics['maxFinalWriteError'])<.001
     assert all(nd.writes==3 and not nd.alive for nd in made)
     for fault,writes in (('large',2),('drift',3),('retry-edit',3)):
         env,rows,made=replay(fault,later=True)

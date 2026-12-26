@@ -194,7 +194,7 @@ GLOBAL FUNCTION munTrace {
     SET ctx["maxFinal"] TO -1.
     SET ctx["maxAttempts"] TO 0.
     SET ctx["maxDrift"] TO 0.
-    SET ctx["refreshes"] TO 0.
+    SET ctx["maxSettled"] TO -1.
     SET ctx["reason"] TO "context-or-deadline".
     SET ctx["wallEnd"] TO KUNIVERSE:REALTIME+120.
     SET ctx["deadline"] TO MIN(TIME:SECONDS+90,depart-300).
@@ -211,7 +211,7 @@ GLOBAL FUNCTION munTrace {
     LOCAL nodeFree IS SHIP = ctx["ship"] AND SHIP = KUNIVERSE:ACTIVEVESSEL AND NOT HASNODE.
     IF NOT nodeFree { PRINT "Inspect the flight plan before resuming. Do not execute a test node.". }
     diagnosticArchiveLine(report,"STATS muntrace result="+outcome+" probes="+ctx["count"]+" nodeFree="+nodeFree
-        +" noBurn=True impulsiveOnly=True maxInitialError="+ctx["maxInitial"]+" maxFinalError="+ctx["maxFinal"]
-        +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" refreshes="+ctx["refreshes"]).
+        +" noBurn=True impulsiveOnly=True maxInitialWriteError="+ctx["maxInitial"]+" maxFinalWriteError="+ctx["maxFinal"]
+        +" maxAttempts="+ctx["maxAttempts"]+" maxTickDrift="+ctx["maxDrift"]+" maxSettledError="+ctx["maxSettled"]).
     diagnosticArchiveClose(report,"MUN TRACE").
 }

@@ -2657,6 +2657,12 @@ to Kerbin's sphere of influence and a Minmus Pe of 14.5–15 km within
 `nodeFree=True` and the `muntrace_*.log` archive. If the command stops
 with a node, inspect it or reload the quicksave. Never execute a probe node.
 
+The preview checks the requested vector immediately after writing the node.
+It then checks that the node is unchanged and limits both the change in
+readback and the settled error to twice the write tolerance, capped at
+0.02 m/s. Only the actual KSP patches can qualify the flyby. Executable
+nodes still require the tighter tolerance after the wait.
+
 The trace does not arm a burn or set an alarm. It does not validate finite
 burn losses, correction authority or landing and return reserves. A normal
 `REBOOT.` with no node resumes the direct transfer.
