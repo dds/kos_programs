@@ -2087,6 +2087,13 @@ apoapsis, switch back on the outbound leg and `REBOOT.` The original
 sample return lowers Pe to its entry target and schedules the next pass.
 A high Minmus return orbit can take about 18 Kerbin days for the round trip.
 
+If you switch away after `SAMPLE_ENTRY` schedules the apoapsis repair, keep
+the node intact. At 1× with idle controls and Abort off, `REBOOT.` several
+minutes before the burn. Look for `STATS reentry-pe status=resuming`.
+The program checks the saved burn, node and predicted orbit again. It
+holds for review if ignition already started, the node changed, or there
+are 60 seconds or less to the node.
+
 #### Measuring a C1 return to KSC or open water
 
 Espoir returns from both moons favor a Kerbin periapsis near KSC. The

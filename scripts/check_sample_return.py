@@ -259,7 +259,8 @@ def check_entry():
         saved.update(mission_id='moho_flyby',launch_time=500,
                      sample_plan=Record(core='cpu',mission='moho_flyby',capsule='cap',launch=500))
         if mode=='pending':saved['sample_capsule_attempt']=True
-        def trim(pe,lo,hi):
+        def trim(pe,lo,hi,retained):
+            assert retained == 0
             assert (pe,lo,hi)==(52000,51000,53000)
             events.append('trim')
             ship.PERIAPSIS = 48000 if mode=='low' else 52000

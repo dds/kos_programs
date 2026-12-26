@@ -24,8 +24,8 @@ def source(name, text=REPAIR):
     return re.sub(r'WAIT UNTIL [^.]+\.', 'settle().', function_body(text,name))
 
 
-def fixture():
-    env,nodes=recovery_fixture();events=[]
+def fixture(**orbit):
+    env,nodes=recovery_fixture(**orbit);events=[]
     ship=env['SHIP'];ship.BODY=ship.ORBIT.BODY
     ship.BODY.NAME='Kerbin';ship.BODY.ATM=NS(EXISTS=True,HEIGHT=70000)
     ship.BODY.POSITION=Vec((0,0,0));ship.POSITION=Vec((750000,0,0))
@@ -39,7 +39,7 @@ def fixture():
                stateSet=lambda key,value:saved.__setitem__(key,value),
                stateRemove=lambda key:saved.pop(key,None),saved=saved)
     env['STAGE'].DELTAV.VACUUM=10
-    env.update(targetPe=53000,peLow=52000,peHigh=54000,atmHeight=70000,
+    env.update(retained=0,targetPe=53000,peLow=52000,peHigh=54000,atmHeight=70000,
                _fs=lambda value,places:str(round(value,places)),
                HASNODE=False,ABORT=False,WARP=0,phaseShouldYield=False,
                BURN_TRIM_ABS_COMPLETE_DV=.05,BURN_TRIM_COMPLETE_MAX_DV=.05,
@@ -49,6 +49,10 @@ def fixture():
                thrustCutoffOk=lambda:events.append('cutoff') or True,
                reentryPeNodeOk=lambda nd,pe,lo,hi:execute(function_body(REPAIR,'reentryPeNodeOk'),
                     dict(env,nd=nd,desiredPe=pe,peLow=lo,peHigh=hi)))
+    env['_entryIntentMatches']=lambda intent,pe,lo,hi:execute(source('_entryIntentMatches'),
+        dict(env,intent=intent,targetPe=pe,peLow=lo,peHigh=hi))
+    env['_entryRepairPending']=lambda nd,pe,lo,hi:execute(source('_entryRepairPending'),
+        dict(env,nd=nd,targetPe=pe,peLow=lo,peHigh=hi))
     env['reentryPeTrimLimit']=lambda pe:execute(function_body(REPAIR,'reentryPeTrimLimit'),dict(env,desiredPe=pe))
     env['reentryPeRecover']=lambda pe,lo,hi,legacy=False:execute(function_body(REPAIR,'reentryPeRecover'),
         dict(env,targetPe=pe,peLow=lo,peHigh=hi,allowLegacy=legacy))
@@ -80,6 +84,85 @@ def run(env):
     body=source('restoreEntryPe').replace('REMOVE nd.','remove(nd).')
     env.setdefault('remove',lambda nd:env.__setitem__('HASNODE',False))
     return execute(body,env)
+
+
+def check_pending_sample_repair():
+    from check_sample_return import bind, ENTRY, STORAGE
+    from check_espoir_fleet import Text as FixtureText
+    from check_rendezvous import Record
+    for fault in ('none','started','unknown','foreign','launch','time','change','normal','cost',
+                  'patch','early','late','duplicate','no-intent','wrong-target','empty','throttle',
+                  'abort','no-science','new-node','missing-node','release','vacuum','ordinary'):
+        env,nodes,events=fixture(inclination=58.397423,rp=700089.85756,ra=35003856.19)
+        ship=env['SHIP'];saved=env['saved']
+        env['TIME'].SECONDS=7766175.19
+        env['ETA'].APOAPSIS=7770857.24191-env['TIME'].SECONDS
+        ship.ORBIT.ECCENTRICITY=.9607836
+        saved.update(phase='SAMPLE_ENTRY',mission_id='kerbin_return',launch_time=7556045,
+                     sample_plan=Record(core='cpu',mission='kerbin_return',capsule='cap',launch=7556045,
+                                     firstPass=True,releaseAlt=49500))
+        env.update(targetPe=46000,peLow=45500,peHigh=46500,executeManeuver=lambda:False)
+        assert not run(env)['OK'] and len(nodes)==1
+        nd=nodes[0];events.clear()
+        assert abs(nd.DELTAV.MAG-2.432949)<.00001
+        nd.ORBIT.BODY=ship.BODY;nd.ORBIT.HASNEXTPATCH=False
+        saved.update(burn_pending='true',burn_started='false',burn_phase='SAMPLE_ENTRY',
+                     burn_mission_id='kerbin_return',burn_launch_time=7556045,burn_body='Kerbin',
+                     burn_node_time=nd.TIME,burn_dv=nd.DELTAV.MAG)
+        bind(env,STORAGE);bind(env,ENTRY)
+        def trim(pe,lo,hi,retained):
+            assert (pe,lo,hi)==(46000,45500,46500) and retained is nd
+            env['retained']=retained
+            return Record(run(env))
+        def fly():
+            assert env['BURN_TRIM_COMPLETE_MAX_DV']<.005
+            events.append('burn')
+            ship.PERIAPSIS=nd.ORBIT.PERIAPSIS
+            env['remove'](nd)
+            saved.update(burn_pending='false',burn_started='false')
+            return True
+        env.update(__fixture_Returned=ks.Returned,MIN=min,MAX=max,fixture_text=FixtureText,KUNIVERSE=NS(ACTIVEVESSEL=ship,TIMEWARP=NS(ISSETTLED=True)),ALLNODES=NS(LENGTH=1),
+                   CORE=NS(PART=NS(UID='cpu')),sampleSeparator=lambda _:NS(UID='cap'),
+                   sampleCapsuleOk=lambda:fault!='no-science',aerobrakeApRecover=lambda:True,
+                   REENTRY_PE=46000,AEROBRAKE_CORRECTION_PE_MIN=45500,AEROBRAKE_CORRECTION_PE_MAX=46500,
+                   AEROBRAKE_AP_BURN=1,AEROBRAKE_REENTRY_DIR='RETROGRADE',restoreEntryPe=trim,
+                   executeManeuver=fly,mLogError=lambda *_:None,yieldToPrompt=lambda:events.append('hold'),
+                   aerobrakeApEntryEta=lambda _:300)
+        class Wait(Exception):pass
+        def wait(_):raise Wait
+        env['_aerobrakeSolarWait']=wait
+        if fault=='started':saved['burn_started']='true'
+        if fault=='unknown':saved.pop('burn_started')
+        if fault=='foreign':saved['burn_mission_id']='other'
+        if fault=='launch':saved['burn_launch_time']+=1
+        if fault=='time':nd.TIME+=1
+        if fault=='change':nd.ORBIT.PERIAPSIS+=251
+        if fault=='normal':nd.NORMAL=.1
+        if fault=='cost':nd.DELTAV.MAG+=.01
+        if fault=='patch':nd.ORBIT.HASNEXTPATCH=True
+        if fault=='early':env['ETA'].APOAPSIS+=10
+        if fault=='late':env['TIME'].SECONDS=nd.TIME-55;env['ETA'].APOAPSIS=55
+        if fault=='duplicate':env['ALLNODES'].LENGTH=2
+        if fault=='no-intent':saved.pop('reentry_pe_intent')
+        if fault=='wrong-target':saved['reentry_pe_intent']['targetPe']=44000
+        if fault=='empty':env['STAGE'].DELTAV.VACUUM=2
+        if fault=='throttle':ship.CONTROL.PILOTMAINTHROTTLE=.1
+        if fault=='abort':env['ABORT']=True
+        if fault=='new-node':env['thrustCutoffOk']=lambda:env.update(NEXTNODE=NS()) or True
+        if fault=='missing-node':env['remove'](nd)
+        if fault=='release':saved['sample_capsule_attempt']=True;env['_sampleSeparated']=lambda _:False
+        if fault=='vacuum':saved['sample_plan']['vacuumBrake']=True
+        if fault=='ordinary':
+            assert not run(env)['OK'] and nodes==[nd] and not events
+            continue
+        try:env['phaseSampleEntry']()
+        except Wait:
+            assert fault=='none' and not nodes and 'reentry_pe_intent' not in saved
+            assert events==['cutoff','burn','cutoff'] and abs(ship.PERIAPSIS-46000)<.01
+        else:
+            assert fault!='none' and events[-1]=='hold' and 'burn' not in events,(fault,events)
+            assert nodes==([] if fault=='missing-node' else [nd]) and saved['burn_pending']=='true'
+    print('PASS: C1.14 reboot resumes only the saved 2.433 m/s Pe repair, reaches the entry wait and retains mismatched nodes')
 
 
 def check_shared_repair():
@@ -327,6 +410,7 @@ def check_drifted_pe_stage_audit():
 
 
 if __name__=='__main__':
+    check_pending_sample_repair()
     check_precision_budget()
     check_reconciliation()
     check_shared_repair()

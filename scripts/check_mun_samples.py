@@ -272,7 +272,8 @@ def check_release(preentry, first=False, gate=45000):
             assert not ready()
             ship.BODY.ATM=NS(HEIGHT=70000)
             ship.ALTITUDE,ship.PERIAPSIS=400000,100000 if fault=='trim' else 52301
-            def trim(pe,lo,hi):
+            def trim(pe,lo,hi,retained):
+                assert retained == 0
                 assert (pe,lo,hi)==(52500,52000,53000)
                 ship.PERIAPSIS=pe
                 return Record(OK=True)

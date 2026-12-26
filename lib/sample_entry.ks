@@ -321,10 +321,22 @@ GLOBAL FUNCTION phaseSampleEntry {
             +" vs="+SHIP:VERTICALSPEED+" ecc="+SHIP:ORBIT:ECCENTRICITY).
         yieldToPrompt(). RETURN.
     }
-    IF dc = 0 OR dc:UID <> plan["capsule"] OR NOT sampleCapsuleOk() OR NOT sampleIdle()
+    IF dc = 0 OR dc:UID <> plan["capsule"] OR NOT sampleCapsuleOk()
             OR stateGet("sample_capsule_attempt",FALSE) {
-        mLogError("Sample entry held. Verify capture, capsule hardware and stored science.").
+        mLogError("Sample entry held. Verify the separator, capsule hardware and stored science.").
         yieldToPrompt(). RETURN.
+    }
+    // Only the outbound first-pass repair may own a node across a reboot.
+    // restoreEntryPe verifies the saved intent and the live trajectory.
+    LOCAL retained IS 0.
+    IF NOT sampleIdle() {
+        IF NOT firstPass OR NOT HASNODE OR NOT sampleControlsIdle() OR phaseShouldYield
+                OR SHIP:ALTITUDE <= SHIP:BODY:ATM:HEIGHT OR SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT
+                OR (plan:HASKEY("vacuumBrake") AND plan["vacuumBrake"]) {
+            mLogError("Sample entry held. Check idle controls, pending node and saved burn.").
+            yieldToPrompt(). RETURN.
+        }
+        SET retained TO NEXTNODE.
     }
     // A reload during entry must not require the original vacuum Pe or
     // wait for another crossing. Drag may already have moved the apsides.
@@ -349,7 +361,7 @@ GLOBAL FUNCTION phaseSampleEntry {
             yieldToPrompt(). RETURN.
         }
     } ELSE IF SHIP:PERIAPSIS >= SHIP:BODY:ATM:HEIGHT {
-        LOCAL trim IS restoreEntryPe(REENTRY_PE,peLow,peHigh).
+        LOCAL trim IS restoreEntryPe(REENTRY_PE,peLow,peHigh,retained).
         IF NOT trim["OK"] {
             mLogError("STATS sample-entry trim held reason="+trim["REASON"]).
             yieldToPrompt(). RETURN.

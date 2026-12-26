@@ -19,6 +19,26 @@ GLOBAL FUNCTION reentryPeTrimLimit {
         MIN(0.05,MAX(0.001,62.5/sensitivity))).
 }
 
+LOCAL FUNCTION _entryIntentMatches {
+    PARAMETER intent,targetPe,peLow,peHigh.
+    FOR field IN LIST("mission","launch","phase","body","nodeUt",
+            "targetPe","peLow","peHigh","startAp","startInc") {
+        IF NOT intent:HASKEY(field) { RETURN FALSE. }
+    }
+    IF intent["mission"] <> stateGet("mission_id","")
+            OR intent["launch"] <> stateGetNum("launch_time",-1)
+            OR intent["phase"] <> stateGet("phase","")
+            OR intent["body"] <> SHIP:BODY:NAME
+            OR ABS(intent["nodeUt"]-stateGetNum("burn_node_time",-1)) >= 0.5
+            OR intent["targetPe"] <> targetPe
+            OR intent["peLow"] <> peLow OR intent["peHigh"] <> peHigh
+            OR NOT (ABS(SHIP:APOAPSIS-intent["startAp"]) <= 100
+                AND ABS(SHIP:ORBIT:INCLINATION-intent["startInc"]) <= 0.1) {
+        RETURN FALSE.
+    }
+    RETURN TRUE.
+}
+
 // Reconcile ONLY a physically stopped, tiny-residual Pe repair whose live
 // orbit already meets its goal. A durable intent binds automatic recovery
 // to this burn across reboots. Legacy acceptance is an explicit operator
@@ -63,21 +83,7 @@ GLOBAL FUNCTION reentryPeRecover {
     }
     LOCAL intent IS stateGet("reentry_pe_intent",LEXICON()).
     IF intent:LENGTH > 0 {
-        FOR field IN LIST("mission","launch","phase","body","nodeUt",
-                "targetPe","peLow","peHigh","startAp","startInc") {
-            IF NOT intent:HASKEY(field) { RETURN FALSE. }
-        }
-        IF intent["mission"] <> stateGet("mission_id","")
-                OR intent["launch"] <> stateGetNum("launch_time",-1)
-                OR intent["phase"] <> stateGet("phase","")
-                OR intent["body"] <> SHIP:BODY:NAME
-                OR ABS(intent["nodeUt"]-stateGetNum("burn_node_time",-1)) >= 0.5
-                OR intent["targetPe"] <> targetPe
-                OR intent["peLow"] <> peLow OR intent["peHigh"] <> peHigh
-                OR NOT (ABS(SHIP:APOAPSIS-intent["startAp"]) <= 100
-                    AND ABS(SHIP:ORBIT:INCLINATION-intent["startInc"]) <= 0.1) {
-            RETURN FALSE.
-        }
+        IF NOT _entryIntentMatches(intent,targetPe,peLow,peHigh) { RETURN FALSE. }
     } ELSE {
         IF NOT allowLegacy OR SHIP:BODY:NAME <> "Kerbin" { RETURN FALSE. }
     }
@@ -109,14 +115,38 @@ GLOBAL FUNCTION reentryPeNodeOk {
         AND ABS(nd:RADIALOUT) < 0.000001 AND ABS(nd:NORMAL) < 0.000001.
 }
 
+// SAMPLE_ENTRY is the only caller allowed to offer a retained node.
+// A pending wait has a durable burn record but no ignition yet.
+LOCAL FUNCTION _entryRepairPending {
+    PARAMETER nd,targetPe,peLow,peHigh.
+    RETURN HASNODE AND ALLNODES:LENGTH = 1 AND NEXTNODE = nd
+        AND stateGet("phase","") = "SAMPLE_ENTRY" AND SHIP:BODY:NAME = "Kerbin"
+        AND stateGet("mission_id","") = "kerbin_return"
+        AND stateGet("burn_pending","") = "true" AND stateGet("burn_started","") = "false"
+        AND stateGet("burn_body","") = SHIP:BODY:NAME
+        AND stateGet("burn_phase","") = stateGet("phase","")
+        AND stateGet("burn_mission_id","") = stateGet("mission_id","")
+        AND stateGetNum("burn_launch_time",-1) = stateGetNum("launch_time",0)
+        AND _entryIntentMatches(stateGet("reentry_pe_intent",LEXICON()),targetPe,peLow,peHigh)
+        AND SHIP:PERIAPSIS >= SHIP:BODY:ATM:HEIGHT AND nd:PROGRADE < 0
+        AND nd:TIME > TIME:SECONDS+60 AND ABS(nd:TIME-TIME:SECONDS-ETA:APOAPSIS) < 2
+        AND ABS(nd:TIME-stateGetNum("burn_node_time",-1)) < 0.5
+        AND ABS(nd:DELTAV:MAG-stateGetNum("burn_dv",-1)) < 0.005
+        AND nd:ORBIT:BODY = SHIP:BODY AND NOT nd:ORBIT:HASNEXTPATCH.
+}
+
 GLOBAL FUNCTION restoreEntryPe {
     PARAMETER targetPe.
     PARAMETER peLow.
     PARAMETER peHigh.
+    PARAMETER retained IS 0.
     SET WARP TO 0.
     WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED OR ABORT.
     LOCAL result IS LEXICON("OK",FALSE,"BURNED",FALSE,"REASON","invalid-context").
-    IF ABORT OR HASNODE OR maneuverBurnInterrupted()
+    IF retained <> 0 AND NOT _entryRepairPending(retained,targetPe,peLow,peHigh) {
+        SET result["REASON"] TO "pending-repair-mismatch". RETURN result.
+    }
+    IF ABORT OR (HASNODE AND retained = 0) OR maneuverBurnInterrupted()
             OR SHIP:ORBIT:HASNEXTPATCH
             OR NOT SHIP:BODY:ATM:EXISTS
             OR NOT (SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT
@@ -136,7 +166,15 @@ GLOBAL FUNCTION restoreEntryPe {
     IF NOT thrustCutoffOk() { SET result["REASON"] TO "cutoff-failed". RETURN result. }
     LOCAL startInc IS SHIP:ORBIT:INCLINATION.
     LOCAL startAp IS SHIP:APOAPSIS.
-    LOCAL nd IS planLowerPe(targetPe).
+    LOCAL nd IS retained.
+    IF retained <> 0 {
+        IF ABORT OR NOT _entryRepairPending(nd,targetPe,peLow,peHigh) {
+            SET result["REASON"] TO "pending-repair-changed". RETURN result.
+        }
+    } ELSE {
+        IF ABORT OR HASNODE { RETURN result. }
+        SET nd TO planLowerPe(targetPe).
+    }
     IF NOT reentryPeNodeOk(nd,targetPe,peLow,peHigh) {
         SET result["REASON"] TO "native-node-rejected".
         IF nd:DELTAV:MAG+0.5 > available { SET result["REASON"] TO "insufficient-fuel". }
@@ -146,9 +184,12 @@ GLOBAL FUNCTION restoreEntryPe {
         mLogWarn("STATS reentry-pe status=rejected reason=" + result["REASON"]
             + " nativePe=" + nd:ORBIT:PERIAPSIS + " nativeAp=" + nd:ORBIT:APOAPSIS
             + " dv=" + nd:DELTAV:MAG).
-        REMOVE nd. RETURN result.
+        IF retained = 0 { REMOVE nd. }
+        RETURN result.
     }
-    mLog("STATS reentry-pe status=planned startPe=" + SHIP:PERIAPSIS
+    LOCAL repairStatus IS "planned".
+    IF retained <> 0 { SET repairStatus TO "resuming". }
+    mLog("STATS reentry-pe status="+repairStatus+" startPe=" + SHIP:PERIAPSIS
         + " startAp=" + SHIP:APOAPSIS + " targetPe=" + targetPe
         + " dv=" + nd:DELTAV:MAG + " nodeUt=" + nd:TIME).
     LOCAL oldAbs IS BURN_TRIM_ABS_COMPLETE_DV.

@@ -220,11 +220,15 @@ GLOBAL FUNCTION sampleCapsuleOk {
     RETURN sampleCapsuleEquipped() AND sampleStored().
 }
 
-GLOBAL FUNCTION sampleIdle {
+GLOBAL FUNCTION sampleControlsIdle {
     RETURN NOT ABORT AND SHIP = KUNIVERSE:ACTIVEVESSEL AND WARP = 0
-        AND KUNIVERSE:TIMEWARP:ISSETTLED AND NOT HASNODE
-        AND stateGet("burn_pending","false") <> "true"
-        AND stateGet("burn_started","false") <> "true"
+        AND KUNIVERSE:TIMEWARP:ISSETTLED
         AND SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
         AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0.
+}
+
+GLOBAL FUNCTION sampleIdle {
+    RETURN sampleControlsIdle() AND NOT HASNODE
+        AND stateGet("burn_pending","false") <> "true"
+        AND stateGet("burn_started","false") <> "true".
 }

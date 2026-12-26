@@ -105,7 +105,15 @@ def _mission_state(text):
             if not isinstance(key, dict) or not isinstance(key.get('value'), str) or not isinstance(value, dict):
                 raise ValueError('invalid kOS state entry')
             field = key['value']
-            if field in ('sample_manifest', 'science_flight_pending') and 'entries' in value:
+            if field in ('reentry_pe_intent', 'sample_plan') and 'entries' in value:
+                pairs = value['entries']
+                if isinstance(pairs, list) and len(pairs) % 2 == 0:
+                    for k, v in zip(pairs[:64:2], pairs[1:64:2]):
+                        if isinstance(k, dict) and isinstance(v, dict) and k.get('value') in (
+                                'mission', 'launch', 'phase', 'body', 'nodeUt', 'targetPe', 'peLow', 'peHigh',
+                                'startAp', 'startInc', 'core', 'capsule', 'firstPass', 'releaseAlt', 'vacuumBrake'):
+                            state[field + '_' + k['value']] = v.get('value')
+            elif field in ('sample_manifest', 'science_flight_pending') and 'entries' in value:
                 pairs = value['entries']
                 if isinstance(pairs, list) and len(pairs) % 2 == 0:
                     state[field + '_count'] = len(pairs)//2
@@ -118,7 +126,7 @@ def _mission_state(text):
             and (key in ('vehicle', 'vessel_name', 'mission_id', 'mission_name', 'phase', 'target', 'lib_band', 'launch_time',
                          'last_burn_report', 'last_burn_handoff', 'sample_capsule_attempt',
                          'sample_manifest_count', 'sample_titles', 'science_flight_pending_count', 'lander_launch_crew')
-                 or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_')))}
+                 or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_', 'reentry_pe_intent_', 'sample_plan_')))}
 
 
 def _vessel_summary(node):
