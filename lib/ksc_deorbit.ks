@@ -61,7 +61,7 @@ GLOBAL FUNCTION phaseKscDeorbit {
     }
     IF SHIP:PERIAPSIS >= SHIP:BODY:ATM:HEIGHT {
         IF launchSeq:CONTAINS("ALTITUDE_CHECK") AND NOT checkoutReturnReady() {
-            mLogError("KSC return held. Check altitude record, crew, capsule and parking orbit.").
+            mLogError("KSC return held. Check altitude record, crew, capsule and checkout ellipse.").
             yieldToPrompt(). RETURN.
         }
         LOCAL inc IS SHIP:ORBIT:INCLINATION.

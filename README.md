@@ -179,16 +179,26 @@ transmission off.
 For the **4A1 checkout**, board the Kerbal named by the contract, if any.
 Keep the AR202, ablator and stage 0 parachute on the Onion, with the Science Jr.
 below its stage 1 separator. A ScienceBox is optional for this ride.
-Use Trajectories 2.2+ and aim for at least 1,200 m/s on the active stage
-after parking. The two burns near periapsis cost about 526 m/s each.
-`ALTITUDE_CHECK` waits with a KAC alarm and verifies the same Kerbal aboard
-at or above 1,500 km before the return burn. If you miss the check, reboot
-in that phase to observe the next pass.
+Use Trajectories 2.2+ and aim for 650 m/s or more on the active stage after
+parking. Raising apoapsis costs about 526 m/s. The planner reserves 80 m/s
+for the direct return, including a 20 m/s margin. `ALTITUDE_CHECK` sets a
+KAC alarm and verifies the same Kerbal aboard at or above 1,500 km. Keep
+the craft active at the alarm. If you miss it, reboot in that phase to
+observe the next pass.
 
-Back near 85 km, `KSC_DEORBIT` requires a predicted impact within 15 km
-of the KSC pad and targets a 30 km periapsis. The Onion separates in space
-after the deorbit burn, turns shield-first and arms its parachute. Separation
-and parachute drag can shift touchdown outside the predicted area.
+`KSC_DEORBIT` targets entry directly from the 85 × 1,550 km ellipse.
+It ranks up to 64 apoapsis opportunities using Kerbin’s rotation, then
+refines the retrograde and normal components with Trajectories. A typical
+burn costs 23 m/s. It requires a predicted impact within 15 km of the KSC
+pad and a periapsis between 37 and 43 km. If no pass qualifies, the craft
+stays in orbit. Warp is manual and the wait may span several Kerbin days.
+
+The separation alarm is set for five minutes before the 70 km crossing.
+The Onion separates in vacuum, points shield-first and arms its chute.
+Expect about 2.83 km/s orbital and 2.64 km/s surface-relative at entry.
+Compare `STATS checkout entry` and touchdown coordinates with the forecast.
+Trajectories models the attached stack, so separation and chute drag can
+shift the landing outside the predicted area.
 
 For a 4A1 that already reached `DONE` on Minmus, see [return from the surface](#4a1-moon-science-and-return).
 

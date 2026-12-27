@@ -51,7 +51,7 @@ def profiles(vehicle):
     orbit = settings["minmus_orbit"]["SEQUENCE"]
     land = settings["minmus_lander"]
     start = ["PRELAUNCH","LAUNCH","FAIR","ANTS","PARK"]
-    checkout = ["DEPARTURE_SHAPE","ALTITUDE_CHECK","SHAPE","KSC_DEORBIT","DESCENT"]
+    checkout = ["DEPARTURE_SHAPE","ALTITUDE_CHECK","KSC_DEORBIT","DESCENT"]
     assert local == start + (checkout if vehicle == "4A1" else []) + ["DONE"]
     assert orbit == start + ["XING", "BPLANE", "COAST_1HALF", "REFINE_BPLANE",
                                  "COAST_2HALF", "CAPTURE", "SHAPE", "DONE"]
@@ -117,7 +117,6 @@ def checkout(cfg):
     from check_shape_floor_handoff import fixture as shape_fixture, execute
     from check_sample_return import solar_fixture, bind, Record, V
     from check_relay_constellation import invoke
-    from check_ksc_deorbit import fixture as ksc_fixture
 
     source = (ROOT / "lib/onion_checkout.ks").read_text()
     env, saved, kerbin = solar_fixture()
@@ -144,54 +143,55 @@ def checkout(cfg):
     assert "one Kerbal" in invoke(gate,"crewLanderCheck",env,"PRELAUNCH")
     crew.append(NS(NAME="Val"))
     assert invoke(gate,"crewLanderCheck",env,"PRELAUNCH") == ""
-    env["STAGE"].DELTAV.VACUUM = 1100
-    assert not env["checkoutShapeReady"](True)
-    env["STAGE"].DELTAV.VACUUM = 1300
-    assert env["checkoutShapeReady"](True) and not env["checkoutShapeReady"](False)
+    env["STAGE"].DELTAV.VACUUM = 600
+    assert not env["checkoutShapeReady"]()
+    env["STAGE"].DELTAV.VACUUM = 620
+    assert env["checkoutShapeReady"]()
     env["ADDONS"].TR.AVAILABLE = False
-    assert not env["checkoutShapeReady"](True)
+    assert not env["checkoutShapeReady"]()
     env["ADDONS"].TR.AVAILABLE = True
     # Replay each flight leg with real tangent nodes and two-body propagation.
     sim, goals, steps, burns, call = shape_fixture(kerbin,85000,85000)
     sim.update(cfg,LEXICON=env["LEXICON"],SHAPE_INC=-1,SHAPE_LAN=-1,SHAPE_AOP=-1,SHAPE_BURN_TOLERANCE=-1)
     sim["SHIP"].DELTAV.VACUUM=1700
-    for direction, phase in (("DEPART_","DEPARTURE_SHAPE"),("SHAPE_","SHAPE")):
-        goals.clear()
-        goals.update(call("shapeTargetsWithPrefix",prefix=direction))
-        sim.update(phaseLabel=phase,prefix=direction)
-        execute("_runShapePhase",sim)
-        assert steps[-1]=="advance" and abs(sim["SHIP"].PERIAPSIS-85000)<2000
-        ship.APOAPSIS = sim["SHIP"].APOAPSIS
-        if direction=="DEPART_":
-            assert ship.APOAPSIS > 1500000 and len(burns)==1
-            ship.ORBIT.SEMIMAJORAXIS = 600000+(ship.APOAPSIS+ship.PERIAPSIS)/2
-            def wait(body, wake, poll, alarm, flow, health, stay):
-                assert body==kerbin and stay and health and alarm=="ap"
-                events.append("wait")
-            env["waitUntilOrSOI"]=wait
-            env["phaseAltitudeCheck"]()
-            assert events==["alarm","solar","wait","ap","hold"] and "checkout_crossing" not in saved
-            ship.ALTITUDE=1500000
-            env["phaseAltitudeCheck"]()
-            assert events[-1]=="advance" and env["checkoutShapeReady"](False)
-            assert not env["checkoutReturnReady"]()
-    assert len(burns)==2 and all(525 < dv < 527 for dv in burns)
-    assert env["checkoutReturnReady"]()
-    phase, entry, _, state, log, _, _=ksc_fixture("4A1/kerbin_checkout")
-    entry["checkoutReturnReady"]=env["checkoutReturnReady"]
+    goals.update(call("shapeTargetsWithPrefix",prefix="DEPART_"))
+    sim.update(phaseLabel="DEPARTURE_SHAPE",prefix="DEPART_")
+    execute("_runShapePhase",sim)
+    assert steps[-1]=="advance" and abs(sim["SHIP"].PERIAPSIS-85000)<2000
+    ship.APOAPSIS = sim["SHIP"].APOAPSIS
+    assert ship.APOAPSIS > 1500000 and len(burns)==1 and 525 < burns[0] < 527
+    ship.ORBIT.SEMIMAJORAXIS = 600000+(ship.APOAPSIS+ship.PERIAPSIS)/2
+    def wait(body, wake, poll, alarm, flow, health, stay):
+        assert body==kerbin and stay and health and alarm=="ap"
+        events.append("wait")
+    env["waitUntilOrSOI"]=wait
+    env["phaseAltitudeCheck"]()
+    assert events==["alarm","solar","wait","ap","hold"] and "checkout_crossing" not in saved
+    assert not env["checkoutReturnReady"]()
+    ship.ALTITUDE=1500000
+    env["phaseAltitudeCheck"]()
+    assert events[-1]=="advance" and env["checkoutReturnReady"]()
+    ship.APOAPSIS=85000
+    assert not env["checkoutReturnReady"]()
+    ship.APOAPSIS=sim["SHIP"].APOAPSIS
     saved["launch_time"]=501
-    phase()
-    assert "burn" not in log
+    assert not env["checkoutReturnReady"]()
     saved["launch_time"]=500
     crew[0].NAME="Bill"
     assert not env["checkoutReturnReady"]()
     crew[0].NAME="Val"
-    phase()
-    assert state["phase"]=="DESCENT" and log.count("burn")==1,log
     saved.update(phase="DESCENT", atmo_deorbit_plan=Record(phase="KSC_DEORBIT",mission="kerbin_checkout",launch=500))
     ship.ALTITUDE=85000
     assert not env["checkoutRelease"]()  # still in orbit
-    ship.PERIAPSIS=30000
+    ship.PERIAPSIS=cfg["REENTRY_PE"]
+    env.update(aerobrakeApEntryEta=lambda height:2500,
+               scienceEntryWait=lambda wake,label:events.append(wake))
+    env["checkoutEntryCoast"]()
+    assert events[-1]==env['TIME'].SECONDS+2200
+    before=list(events)
+    env["aerobrakeApEntryEta"]=lambda height:90
+    env["checkoutEntryCoast"]()
+    assert events==before
     ship.SRFRETROGRADE, ship.UP=NS(FOREVECTOR=V((1,0,0))),NS(VECTOR=V((0,1,0)))
     env.update(fixture_unlock=lambda *_:None,COS=lambda x: math.cos(math.radians(x)), SIN=lambda x: math.sin(math.radians(x)))
     ship.FACING=NS(FOREVECTOR=env["_sampleSideAim"]())
@@ -203,7 +203,7 @@ def checkout(cfg):
     assert env["checkoutRelease"]() and env["checkoutRelease"]() and events.count("fire")==1
     pod.ISDECOUPLED=False
     assert not env["checkoutRelease"]() and events.count("fire")==1
-    print("PASS: 4A1 crew, active fuel, both checkout burns, measured altitude, KSC and one-shot Onion release")
+    print("PASS: 4A1 crew, active fuel, checkout boost, measured altitude, direct entry coast and one-shot Onion release")
 
 
 def moon_return(cfg, body, reserve, parking):

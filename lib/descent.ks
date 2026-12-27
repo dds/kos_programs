@@ -145,7 +145,7 @@ LOCAL FUNCTION _descentAdvance {
 
 GLOBAL FUNCTION phaseDescent {
     mLogPhase("DESCENT").
-
+    IF launchSeq:CONTAINS("ALTITUDE_CHECK") { checkoutEntryCoast(). }
 
     // DESCENT is entered already on a descent trajectory with hardware
     // stowed (AEROBRAKE handles capture + the braking burn + retract for
@@ -171,6 +171,9 @@ GLOBAL FUNCTION phaseDescent {
     _descentArmChutes().
     // Stock chute events can disappear when armed, well before inflation.
     IF launchSeq:CONTAINS("ALTITUDE_CHECK") {
+        WAIT UNTIL SHIP:ALTITUDE <= SHIP:BODY:ATM:HEIGHT OR ABORT.
+        mLogSummary("STATS checkout entry altitude="+ROUND(SHIP:ALTITUDE)
+            +" orbital="+ROUND(SHIP:VELOCITY:ORBIT:MAG,1)+" surface="+ROUND(SHIP:VELOCITY:SURFACE:MAG,1)).
         WAIT UNTIL (SHIP:ALTITUDE < SHIP:BODY:ATM:HEIGHT AND SHIP:AIRSPEED < 300)
             OR SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED" OR ABORT.
         UNLOCK STEERING.

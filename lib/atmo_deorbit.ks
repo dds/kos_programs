@@ -1,5 +1,5 @@
 // Native drag-inclusive impact targeting from a stable atmospheric-body orbit.
-// Fixed retrograde entry depth; solve burn epoch + normal together. No vacuum
+// Fit epoch + normal from parking, or prograde + normal at high Ap. No vacuum
 // braking lead, atmospheric extrapolation or in-air target search is used.
 @LAZYGLOBAL OFF.
 GLOBAL ATMO_DEORBIT_PE IS 5000.
@@ -80,27 +80,71 @@ LOCAL FUNCTION _atmoPut {
 }
 
 GLOBAL FUNCTION atmoLandingStep {
-    PARAMETER current, timeProbe, normalProbe.
-    LOCAL out IS LEXICON("OK",FALSE,"TIME",0,"NORMAL",0).
-    IF NOT current["VALID"] OR NOT timeProbe["VALID"] OR NOT normalProbe["VALID"] { RETURN out. }
-    LOCAL dt IS timeProbe["UT"]-current["UT"].
+    PARAMETER current, axisProbe, normalProbe, atApo IS FALSE.
+    LOCAL out IS LEXICON("OK",FALSE,"SHIFT",0,"NORMAL",0).
+    IF NOT current["VALID"] OR NOT axisProbe["VALID"] OR NOT normalProbe["VALID"] { RETURN out. }
+    LOCAL dt IS axisProbe["UT"]-current["UT"].
+    IF atApo { SET dt TO axisProbe["PROGRADE"]-current["PROGRADE"]. }
     LOCAL dn IS normalProbe["NORMAL"]-current["NORMAL"].
     IF ABS(dt) < 0.001 OR ABS(dn) < 0.001 { RETURN out. }
-    LOCAL xt IS (timeProbe["X"]-current["X"])/dt.
-    LOCAL yt IS (timeProbe["Y"]-current["Y"])/dt.
+    LOCAL xt IS (axisProbe["X"]-current["X"])/dt.
+    LOCAL yt IS (axisProbe["Y"]-current["Y"])/dt.
     LOCAL xn IS (normalProbe["X"]-current["X"])/dn.
     LOCAL yn IS (normalProbe["Y"]-current["Y"])/dn.
     LOCAL determinant IS xt*yn-xn*yt.
     IF NOT (ABS(determinant) > 0.000001 AND ABS(determinant) < 1e30) { RETURN out. }
-    SET out["TIME"] TO (-current["X"]*yn+current["Y"]*xn)/determinant.
+    SET out["SHIFT"] TO (-current["X"]*yn+current["Y"]*xn)/determinant.
     SET out["NORMAL"] TO (-current["Y"]*xt+current["X"]*yt)/determinant.
-    SET out["OK"] TO ABS(out["TIME"]) < 1e30 AND ABS(out["NORMAL"]) < 1e30.
+    SET out["OK"] TO ABS(out["SHIFT"]) < 1e30 AND ABS(out["NORMAL"]) < 1e30.
     RETURN out.
+}
+
+// Repeating the same impulse one revolution later rotates its footprint
+// west by one orbital period of body rotation. Rank only. Every accepted
+// pass still needs its own live Trajectories prediction and preburn checks.
+LOCAL FUNCTION _atmoRankApsides {
+    PARAMETER ctx, reference.
+    LOCAL period IS SHIP:ORBIT:PERIOD.
+    LOCAL spin IS SHIP:BODY:ROTATIONPERIOD.
+    LOCAL index IS 1.
+    UNTIL index >= TARGET_DEORBIT_SCAN_ORBITS {
+        LOCAL delta IS reference["LNG"]-ctx["LNG"]-360*period*index/spin.
+        LOCAL angle IS ARCCOS(MAX(-1,MIN(1,COS(delta)))).
+        LOCAL miss IS angle*CONSTANT:PI/180*SHIP:BODY:RADIUS.
+        // Try nearby passes in time order before waiting days for a closer seed.
+        LOCAL rank IS MAX(0,miss-4*ATMO_DEORBIT_TOLERANCE)+index.
+        ctx["APSIDES"]:ADD(LEXICON("UT",reference["UT"]+period*index,"DIST",rank)).
+        SET index TO index+1.
+    }
+}
+
+// At apoapsis the transverse speed fixes the opposite apsis. Subtract
+// the normal component in quadrature to keep the same osculating Pe.
+LOCAL FUNCTION _atmoApoImpulse {
+    PARAMETER peAlt, normal.
+    LOCAL ra IS SHIP:BODY:RADIUS+SHIP:APOAPSIS.
+    LOCAL rp IS SHIP:BODY:RADIUS+SHIP:PERIAPSIS.
+    LOCAL entryRadius IS SHIP:BODY:RADIUS+peAlt.
+    LOCAL factor IS 2*SHIP:BODY:MU/ra.
+    RETURN SQRT(factor*entryRadius/(ra+entryRadius)-normal^2)-SQRT(factor*rp/(ra+rp)).
 }
 
 LOCAL FUNCTION _atmoFit {
     PARAMETER ctx, epoch, retro.
     LOCAL best IS _atmoPut(ctx,epoch,0,-retro).
+    LOCAL atApo IS ctx:HASKEY("APSIDES").
+    IF atApo {
+        IF ctx["TRIALS"] = 1 {
+            // Allow a late first TR frame. Never rank from a missing forecast.
+            IF NOT best["VALID"] AND NOT ctx["CANCELLED"] { SET best TO _atmoPut(ctx,epoch,0,-retro). }
+            IF best["VALID"] {
+                _atmoRankApsides(ctx,best).
+                mLogSummary("STATS checkout direct referenceUt="+epoch+" miss="+ROUND(best["DIST"])
+                    +" futurePasses="+ctx["APSIDES"]:LENGTH+" Pe="+ROUND(best["PE"])).
+            }
+        }
+        IF best["DIST"] > 200000 { RETURN best. }
+    }
     LOCAL iteration IS 0.
     UNTIL NOT best["VALID"] OR best["DIST"] <= ATMO_DEORBIT_TOLERANCE
             OR ctx["TRIALS"] >= ATMO_DEORBIT_TRIALS-6 OR ctx["CANCELLED"] OR iteration >= 8 {
@@ -108,18 +152,29 @@ LOCAL FUNCTION _atmoFit {
         IF best["UT"]+dt > ctx["HIGH"] { SET dt TO -dt. }
         LOCAL dn IS 1.
         IF best["NORMAL"]+dn > ATMO_DEORBIT_NORMAL_CAP { SET dn TO -dn. }
-        LOCAL tProbe IS _atmoPut(ctx,best["UT"]+dt,best["NORMAL"],best["PROGRADE"]).
+        LOCAL dp IS 0.
+        IF atApo {
+            SET dt TO 0.
+            SET dp TO 0.4.
+            IF best["PE"] > ATMO_DEORBIT_PE { SET dp TO -dp. }
+        }
+        LOCAL tProbe IS _atmoPut(ctx,best["UT"]+dt,best["NORMAL"],best["PROGRADE"]+dp).
         LOCAL nProbe IS _atmoPut(ctx,best["UT"],best["NORMAL"]+dn,best["PROGRADE"]).
-        LOCAL step IS atmoLandingStep(best,tProbe,nProbe).
+        LOCAL step IS atmoLandingStep(best,tProbe,nProbe,atApo).
         IF NOT step["OK"] { BREAK. }
-        LOCAL shiftT IS MAX(-SHIP:ORBIT:PERIOD/12,MIN(SHIP:ORBIT:PERIOD/12,step["TIME"])).
+        LOCAL shiftT IS MAX(-SHIP:ORBIT:PERIOD/12,MIN(SHIP:ORBIT:PERIOD/12,step["SHIFT"])).
         LOCAL shiftN IS MAX(-5,MIN(5,step["NORMAL"])).
         LOCAL improved IS FALSE.
         FOR fraction IN LIST(1,0.5,0.25) {
-            LOCAL candidate IS _atmoPut(ctx,
-                MAX(ctx["LOW"],MIN(ctx["HIGH"],best["UT"]+fraction*shiftT)),
-                MAX(-ATMO_DEORBIT_NORMAL_CAP,MIN(ATMO_DEORBIT_NORMAL_CAP,best["NORMAL"]+fraction*shiftN)),
-                best["PROGRADE"]).
+            LOCAL trialUt IS MAX(ctx["LOW"],MIN(ctx["HIGH"],best["UT"]+fraction*shiftT)).
+            LOCAL trialN IS MAX(-ATMO_DEORBIT_NORMAL_CAP,MIN(ATMO_DEORBIT_NORMAL_CAP,best["NORMAL"]+fraction*shiftN)).
+            LOCAL trialP IS best["PROGRADE"].
+            IF atApo {
+                LOCAL margin IS 0.95*ATMO_DEORBIT_PE_TOLERANCE.
+                SET trialP TO MAX(_atmoApoImpulse(ATMO_DEORBIT_PE-margin,trialN),
+                    MIN(_atmoApoImpulse(ATMO_DEORBIT_PE+margin,trialN),trialP+fraction*step["SHIFT"])).
+            }
+            LOCAL candidate IS _atmoPut(ctx,trialUt,trialN,trialP).
             IF candidate["VALID"] {
                 IF candidate["DIST"] < best["DIST"] { SET best TO candidate. SET improved TO TRUE. BREAK. }
             }
@@ -294,12 +349,23 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
         LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",stateGet("mission_id",""),"PHASE",phase,
             "LAUNCH",stateGetNum("launch_time",0),"LAT",TARGET_LAT,"LNG",TARGET_LNG,
             "TRIALS",0,"GEOMETRY",0,"CANCELLED",FALSE,"NODE",0).
-        LOCAL passes IS _atmoPasses(ctx).
+        LOCAL direct IS phase = "KSC_DEORBIT" AND launchSeq:CONTAINS("ALTITUDE_CHECK").
+        LOCAL passes IS LIST().
+        IF direct {
+            LOCAL first IS TIME:SECONDS+ETA:APOAPSIS.
+            LOCAL lead IS MAX(600,TARGET_DEORBIT_MIN_LEAD).
+            IF first < TIME:SECONDS+lead {
+                SET first TO first+SHIP:ORBIT:PERIOD*(1+FLOOR((TIME:SECONDS+lead-first)/SHIP:ORBIT:PERIOD)).
+            }
+            SET ctx["APSIDES"] TO passes.
+            passes:ADD(LEXICON("UT",first,"DIST",0)).
+        } ELSE { SET passes TO _atmoPasses(ctx). }
         mLogSummary("STATS atmo-deorbit passes=" + passes:LENGTH + " geometrySamples=" + ctx["GEOMETRY"]
             + " targetLat=" + TARGET_LAT + " targetLng=" + TARGET_LNG).
         LOCAL apo IS SHIP:BODY:RADIUS+SHIP:APOAPSIS.
         LOCAL pe IS SHIP:BODY:RADIUS+ATMO_DEORBIT_PE.
         LOCAL retro IS MAX(2,SQRT(SHIP:BODY:MU/apo)-SQRT(2*SHIP:BODY:MU*pe/(apo*(apo+pe)))).
+        IF direct { SET retro TO -_atmoApoImpulse(ATMO_DEORBIT_PE,0). }
         LOCAL accepted IS FALSE.
         UNTIL passes:LENGTH = 0 OR accepted OR ctx["TRIALS"] >= ATMO_DEORBIT_TRIALS-4 OR NOT _atmoFrame(ctx) {
             LOCAL best IS 0. LOCAL index IS 1.
@@ -308,10 +374,15 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
                 SET index TO index+1.
             }
             LOCAL passUt IS passes[best]["UT"]. passes:REMOVE(best).
-            SET ctx["LOW"] TO MAX(TIME:SECONDS+600,passUt-SHIP:ORBIT:PERIOD/2).
-            IF phase = "KSC_DEORBIT" { SET ctx["LOW"] TO MAX(ctx["LOW"],TIME:SECONDS+TARGET_DEORBIT_MIN_LEAD). }
-            SET ctx["HIGH"] TO passUt-30.
-            LOCAL epoch IS MAX(ctx["LOW"],passUt-SHIP:ORBIT:PERIOD/4).
+            LOCAL epoch IS passUt.
+            IF direct {
+                SET ctx["LOW"] TO epoch. SET ctx["HIGH"] TO epoch.
+            } ELSE {
+                SET ctx["LOW"] TO MAX(TIME:SECONDS+600,passUt-SHIP:ORBIT:PERIOD/2).
+                IF phase = "KSC_DEORBIT" { SET ctx["LOW"] TO MAX(ctx["LOW"],TIME:SECONDS+TARGET_DEORBIT_MIN_LEAD). }
+                SET ctx["HIGH"] TO passUt-30.
+                SET epoch TO MAX(ctx["LOW"],passUt-SHIP:ORBIT:PERIOD/4).
+            }
             IF HASNODE { _atmoHold("foreign-node"). RETURN. }
             SET nd TO NODE(epoch,0,0,-retro). ADD nd.
             SET ctx["NODE"] TO nd. SET ctx["EXPECTED"] TO LIST(epoch,0,-retro).

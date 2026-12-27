@@ -1492,9 +1492,6 @@ LOCAL FUNCTION _runShapePhase {
 // requested element is in tolerance or the burn budget runs out.
 // ============================================================
 GLOBAL FUNCTION phaseShape {
-    IF xferSeq:CONTAINS("ALTITUDE_CHECK") AND NOT checkoutShapeReady(FALSE) {
-        yieldToPrompt(). RETURN.
-    }
     LOCAL priorAlt IS SHAPE_ALT_TOL.
     IF SHAPE_OPERATIONAL_TOLERANCE > 0 {
         SET SHAPE_ALT_TOL TO shapeOperationalAltitudeTolerance(shapeTargets(),priorAlt,SHAPE_MIN_BURN_DV).
@@ -1509,7 +1506,7 @@ GLOBAL FUNCTION phaseShape {
 // DEPART_* targets so departure-plane corrections cannot pollute
 // final arrival-orbit shaping.
 GLOBAL FUNCTION phaseDepartureShape {
-    IF xferSeq:CONTAINS("ALTITUDE_CHECK") AND NOT checkoutShapeReady(TRUE) {
+    IF xferSeq:CONTAINS("ALTITUDE_CHECK") AND NOT checkoutShapeReady() {
         yieldToPrompt(). RETURN.
     }
     _runShapePhase("DEPARTURE_SHAPE", "DEPART_").

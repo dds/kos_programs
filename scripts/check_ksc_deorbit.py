@@ -127,6 +127,67 @@ def check_kerbin():
     print('PASS: 73.5 km point return, retained entry without reburn, wrong phase, foreign nodes, control, Pe, chutes, fuel and cutoff guards')
 
 
+def check_high_return():
+    import math
+    for fault in ('ok','altitude','no-hit','outside','changed','fuel','retry'):
+        phase,env,ship,state,events,nodes,world=fixture('4A1/kerbin_checkout')
+        ship.APOAPSIS=env['DEPART_AP']
+        body=ship.BODY
+        body.ROTATIONPERIOD=21549.425
+        ra=body.RADIUS+ship.APOAPSIS
+        rp=body.RADIUS+ship.PERIAPSIS
+        period=2*math.pi*math.sqrt(((ra+rp)/2)**3/body.MU)
+        ship.ORBIT.PERIOD=period
+        ship.ORBIT.ECCENTRICITY=(ra-rp)/(ra+rp)
+        first=env['TIME'].SECONDS+period+10
+        env.update(ETA=NS(APOAPSIS=10), checkoutReturnReady=lambda:fault!='altitude')
+        env['_atmoPasses']=lambda ctx:(_ for _ in ()).throw(AssertionError("low orbit search"))
+        # Derive the post-burn ellipse from energy, independently of the planner.
+        v=math.sqrt(body.MU*(2/ra-2/(ra+rp)))
+        samples=[]
+        class Drag:
+            AVAILABLE=ISVERTWOTWO=True
+            HASIMPACT=property(lambda _:fault!='no-hit')
+            TIMETILLIMPACT=property(lambda _:nodes[0].TIME+2950-env['TIME'].SECONDS)
+            def SETTARGET(self,geo):pass
+            @property
+            def IMPACTPOS(self):
+                nd=nodes[0]
+                assert abs((nd.TIME-first)/period-round((nd.TIME-first)/period))<1e-8
+                assert nd.TIME>=first-.01 and nd.RADIALOUT==0
+                speed=math.hypot(v+nd.PROGRADE,nd.NORMAL)
+                a=1/(2/ra-speed**2/body.MU)
+                nd.ORBIT.PERIAPSIS=2*a-ra-body.RADIUS
+                samples.append((nd.TIME,nd.ORBIT.PERIAPSIS))
+                # The fourth Ap needs a slightly shallower Pe and a plane trim.
+                east=360*(first+3*period-nd.TIME)/body.ROTATIONPERIOD+(nd.ORBIT.PERIAPSIS-41800)/500
+                north=(nd.NORMAL-4)*.4 if fault!='outside' else 15
+                return NS(LAT=env['TARGET_LAT']+north,LNG=env['TARGET_LNG']+east)
+        env['ADDONS'].TR=Drag()
+        if fault=='fuel':env['STAGE'].DELTAV.VACUUM=33
+        world.update(actual=41800,failed=fault in ('changed','retry'))
+        phase()
+        if fault in ('changed','retry'):
+            assert len(nodes)==1 and events.count('burn')==1
+            if fault=='changed':nodes[0].PROGRADE+=.3
+            world['failed']=False
+            phase()
+            if fault=='changed':
+                assert events.count('burn')==1 and len(nodes)==1 and state['phase']=='KSC_DEORBIT'
+                continue
+        if fault in ('ok','retry'):
+            assert state['phase']=='DESCENT' and not nodes and events.count('burn')==1+int(fault=='retry'),events
+            plan=state['atmo_deorbit_plan']
+            assert abs(samples[0][1]-40000)<.1 and abs(samples[-1][1]-41800)<500
+            assert abs(plan['ut']-first-3*period)<.01 and abs(plan['normal']-4)<.5,(plan,first,period,samples[:10])
+            assert 21<math.hypot(plan['normal'],plan['prograde'])<24
+            speed=math.sqrt(body.MU*(2/(body.RADIUS+70000)-2/(ra+body.RADIUS+samples[-1][1])))
+            assert 2820<speed<2840
+        else:
+            assert state['phase']=='KSC_DEORBIT' and 'burn' not in events and not nodes,events
+    print('PASS: direct 4A1 high-velocity entry, rotated KSC pass, Pe/plane refinement, missed footprint and retained-node guards')
+
+
 def check_stays():
     profiles=[p for p in (ROOT/'missions').glob('*/*.ks') if '"KSC_DEORBIT"' in p.read_text()]
     assert len(profiles)>=8
@@ -145,4 +206,5 @@ def check_stays():
 if __name__=='__main__':
     check_binding()
     check_kerbin()
+    check_high_return()
     check_stays()

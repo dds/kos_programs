@@ -100,9 +100,11 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
         IF ASSIST_MIDCOURSE_PREVIEW > 0 OR pending { roots:ADD("assist_midcourse"). }
     }
     IF bandKey = "ASSIST_COAST" AND MISSION_ASSIST_SCIENCE > 0 { roots:ADD("science_entry"). }
-    IF (bandKey = "SHAPE" OR bandKey = "KSC_DEORBIT" OR bandKey = "DESCENT")
+    IF (bandKey = "KSC_DEORBIT" OR bandKey = "DESCENT")
             AND SEQUENCE:CONTAINS("ALTITUDE_CHECK") {
         roots:ADD("onion_checkout").
+        roots:ADD("entry_wait").
+        roots:ADD("aerobrake_ap_math").
     }
     IF bandKey = "SCIENCE_ENTRY" AND ENTRY_POWERED_LANDING > 0 { roots:ADD("entry_landing"). }
     IF bandKey = "LAND_DEORBIT" {

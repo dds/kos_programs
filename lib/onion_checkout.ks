@@ -13,10 +13,8 @@ LOCAL FUNCTION _checkoutReached {
     RETURN _checkoutCrew() AND stateGetNum("checkout_crossing",-1) = stateGetNum("launch_time",0).
 }
 
-// Budget both low-periapsis impulses before committing. On restart only
-// charge for the remaining velocity change. The Pug is below the stage floor.
+// Only the outbound boost and the reserved high-ellipse deorbit use stage 3.
 GLOBAL FUNCTION checkoutShapeReady {
-    PARAMETER outbound.
     IF NOT _checkoutCrew() OR NOT sampleOnionReady(FALSE) OR NOT sampleControlsIdle()
             OR NOT ADDONS:TR:AVAILABLE OR NOT ADDONS:TR:ISVERTWOTWO
             OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
@@ -25,23 +23,14 @@ GLOBAL FUNCTION checkoutShapeReady {
         mLogError("Checkout held. Check Trajectories 2.2+, crew, pod, orbit, maneuver and engine.").
         RETURN FALSE.
     }
-    IF NOT outbound AND NOT _checkoutReached() {
-        mLogError("Checkout altitude unverified for this flight. Resume ALTITUDE_CHECK.").
-        RETURN FALSE.
-    }
+    IF DEPART_AP-SHAPE_ALT_TOL < CHECKOUT_MIN_ALT { RETURN FALSE. }
     LOCAL rp IS SHIP:BODY:RADIUS+SHIP:PERIAPSIS.
     LOCAL mu IS SHIP:BODY:MU.
     LOCAL vNow IS SQRT(mu*(2/rp-1/SHIP:ORBIT:SEMIMAJORAXIS)).
-    LOCAL vLow IS SQRT(mu/rp).
-    LOCAL need IS ABS(vNow-vLow).
-    IF outbound {
-        IF DEPART_AP-SHAPE_ALT_TOL < CHECKOUT_MIN_ALT { RETURN FALSE. }
-        LOCAL vHigh IS SQRT(mu*(2/rp-2/(rp+SHIP:BODY:RADIUS+DEPART_AP))).
-        SET need TO ABS(vHigh-vNow)+ABS(vHigh-vLow).
-    }
-    SET need TO need+SHAPE_RESERVE_DV.
+    LOCAL vHigh IS SQRT(mu*(2/rp-2/(rp+SHIP:BODY:RADIUS+DEPART_AP))).
+    LOCAL need IS ABS(vHigh-vNow)+SHAPE_RESERVE_DV.
     LOCAL available IS STAGE:DELTAV:VACUUM.
-    mLogSummary("STATS checkout outbound="+outbound+" activeDv="+ROUND(available,1)+" required="+ROUND(need,1)).
+    mLogSummary("STATS checkout outbound activeDv="+ROUND(available,1)+" required="+ROUND(need,1)).
     IF NOT (available >= need AND available < 1e30) {
         mLogError("Checkout held. Insufficient active-stage fuel for orbit changes and KSC reserve.").
         RETURN FALSE.
@@ -62,7 +51,7 @@ GLOBAL FUNCTION phaseAltitudeCheck {
     }
     IF SHIP:ALTITUDE < CHECKOUT_MIN_ALT {
         LOCAL wake IS TIME:SECONDS+ETA:APOAPSIS.
-        LOCAL alarm IS kacEnsureAlarm("Crewed checkout apoapsis",wake,"Verify altitude before returning to low orbit").
+        LOCAL alarm IS kacEnsureAlarm("Crewed checkout apoapsis",wake,"Verify altitude before direct KSC return").
         LOCAL flow IS enterSolarCoast("Crewed altitude checkout",TRUE,TRUE,wake).
         waitUntilOrSOI(SHIP:BODY,wake,5,alarm,flow,TRUE,TRUE).
         IF alarm <> "" { DELETEALARM(alarm). }
@@ -79,7 +68,8 @@ GLOBAL FUNCTION phaseAltitudeCheck {
 
 GLOBAL FUNCTION checkoutReturnReady {
     RETURN _checkoutReached() AND sampleOnionReady(FALSE)
-        AND ABS(SHIP:APOAPSIS-SHAPE_AP) <= SHAPE_ALT_TOL AND ABS(SHIP:PERIAPSIS-SHAPE_PE) <= SHAPE_ALT_TOL.
+        AND SHIP:APOAPSIS >= CHECKOUT_MIN_ALT
+        AND ABS(SHIP:APOAPSIS-DEPART_AP) <= SHAPE_ALT_TOL AND ABS(SHIP:PERIAPSIS-DEPART_PE) <= SHAPE_ALT_TOL.
 }
 
 LOCAL FUNCTION _checkoutCanRelease {
@@ -90,6 +80,16 @@ LOCAL FUNCTION _checkoutCanRelease {
         AND plan:HASKEY("launch") AND plan["launch"] = stateGetNum("launch_time",0)
         AND SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT
         AND SHIP:ORBIT:ECCENTRICITY < 1 AND NOT SHIP:ORBIT:HASNEXTPATCH.
+}
+
+// Keep the power and communications hardware until five minutes before
+// atmospheric interface. A late reboot must not wait through entry.
+GLOBAL FUNCTION checkoutEntryCoast {
+    IF NOT _checkoutCanRelease() { RETURN. }
+    LOCAL remaining IS aerobrakeApEntryEta(SHIP:BODY:ATM:HEIGHT).
+    IF remaining > 330 {
+        scienceEntryWait(TIME:SECONDS+remaining-300,"Checkout separation").
+    }
 }
 
 GLOBAL FUNCTION checkoutRelease {
