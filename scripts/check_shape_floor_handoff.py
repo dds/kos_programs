@@ -21,7 +21,7 @@ class Number(float):
         return other+str(float(self)) if isinstance(other,str) else other+float(self)
 
 
-def fixture():
+def fixture(body=None, pe=9520, ap=10031):
     env,_,removed,events=phase_fixture()
     env.update(SQRT=math.sqrt,MAX=max,SHAPE_MIN_PE=10000,SHAPE_MIN_BURN_DV=.002,
         SHAPE_ALT_TOL=100,SHAPE_BURN_TOLERANCE=.001,BURN_TRIM_ABS_COMPLETE_DV=.05,
@@ -29,25 +29,25 @@ def fixture():
         SHAPE_DV_CAP=150,SHAPE_TOTAL_DV_CAP=250,SHAPE_RESERVE_DV=300,
         LEXICON=lambda *xs:Lex(zip(xs[::2],xs[1::2])))
     ship=env['SHIP'];ship.STATUS='ORBITING'
-    ship.BODY=NS(NAME='Minmus',MU=1765800026.31247,RADIUS=60000,ATM=NS(EXISTS=False))
-    ship.PERIAPSIS=9520;ship.APOAPSIS=10031
+    ship.BODY=body or NS(NAME='Minmus',MU=1765800026.31247,RADIUS=60000,ATM=NS(EXISTS=False))
+    ship.PERIAPSIS=pe;ship.APOAPSIS=ap
     ship.DELTAV=NS(VACUUM=986)
     ship.ORBIT.ARGUMENTOFPERIAPSIS=110.3
     targets=Lex(AP=659734,PE=554472)
     budget={};burns=[]
     def refresh():
-        rp=60000+ship.PERIAPSIS;ra=60000+ship.APOAPSIS
+        rp=ship.BODY.RADIUS+ship.PERIAPSIS;ra=ship.BODY.RADIUS+ship.APOAPSIS
         ship.ORBIT.SEMIMAJORAXIS=(rp+ra)/2
         ship.ORBIT.ECCENTRICITY=(ra-rp)/(ra+rp)
     refresh()
-    def radius(ta):return 60000+(ship.PERIAPSIS if ta==0 else ship.APOAPSIS)
+    def radius(ta):return ship.BODY.RADIUS+(ship.PERIAPSIS if ta==0 else ship.APOAPSIS)
     def speed(ta):return math.sqrt(ship.BODY.MU*(2/radius(ta)-1/ship.ORBIT.SEMIMAJORAXIS))
     def orbit(rb,velocity):
         # Energy and angular momentum determine the second radial turning
         # point. Sort it: a burn above circular speed swaps which apsis stays.
         sma=1/(2/rb-velocity**2/ship.BODY.MU)
         far=2*sma-rb
-        return NS(PERIAPSIS=min(rb,far)-60000,APOAPSIS=max(rb,far)-60000,
+        return NS(PERIAPSIS=min(rb,far)-ship.BODY.RADIUS,APOAPSIS=max(rb,far)-ship.BODY.RADIUS,
             ECCENTRICITY=abs(rb-far)/(rb+far),INCLINATION=3.029,LAN=90,
             ARGUMENTOFPERIAPSIS=110.3)
     def node(ut,radial,normal,prograde):

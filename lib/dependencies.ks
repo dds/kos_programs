@@ -7,6 +7,7 @@ GLOBAL FUNCTION dependencyLibs {
         "core", LIST("state", "logs", "files", "phases", "dependencies", "config", "mission_type"),
         "capture_config", LIST(),
         "crew_lander", LIST(),
+        "onion_checkout", LIST("sample_storage"),
         "capture", LIST("capture_config", "maneuver", "maneuver_plan", "orbit", "coast_wait", "midcourse", "orbit_burn_recovery"),
         "orbit_burn_recovery", LIST("maneuver"),
         "sample_storage", LIST(),
@@ -203,6 +204,7 @@ GLOBAL FUNCTION dependencyPhases {
         "DUNA_ENTRY_SETUP", LIST("duna_entry"),
         "DUNA_ENTRY_LOWER_PE", LIST("duna_entry"),
         "KSC_DEORBIT", LIST("ksc_deorbit"),
+        "ALTITUDE_CHECK", LIST("onion_checkout", "coast_wait"),
         "COAST", LIST("capture"),
         "COAST_1HALF", LIST("capture"),
         "COAST_2HALF", LIST("capture"),
@@ -265,7 +267,7 @@ GLOBAL FUNCTION dependencyBands {
         "HOP_ROUTE", LIST("HOP_ROUTE_SETUP", "HOP_AUTO_REVIEW"),
         "ABORT", LIST("ABORT"),
         "ESCAPE", LIST("ESCAPE"),
-        "XFER_DEPARTURE_SHAPE", LIST("DEPARTURE_SHAPE"),
+        "XFER_DEPARTURE_SHAPE", LIST("DEPARTURE_SHAPE", "ALTITUDE_CHECK"),
         "XFER_PLAN", LIST("XING"),
         "ASSIST_PLAN", LIST("ASSIST"),
         "ASSIST_COAST", LIST("ASSIST_COAST"),
@@ -397,6 +399,7 @@ GLOBAL FUNCTION dependencyBindPhase {
     ELSE IF phaseKey = "DONE" { phaseMapSet(phaseMap, phaseKey, phaseDone@). }
     ELSE IF phaseKey = "SHAPE" { phaseMapSet(phaseMap, phaseKey, phaseShape@). }
     ELSE IF phaseKey = "DEPARTURE_SHAPE" { phaseMapSet(phaseMap, phaseKey, phaseDepartureShape@). }
+    ELSE IF phaseKey = "ALTITUDE_CHECK" { phaseMapSet(phaseMap, phaseKey, phaseAltitudeCheck@). }
     ELSE IF phaseKey = "BPLANE" { phaseMapSet(phaseMap, phaseKey, phaseBplane@). }
     ELSE IF phaseKey = "ASSIST" { phaseMapSet(phaseMap, phaseKey, phaseAssist@). }
     ELSE IF phaseKey = "ASSIST_COAST" { phaseMapSet(phaseMap, phaseKey, phaseAssistCoast@). }

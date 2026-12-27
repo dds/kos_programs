@@ -4,6 +4,9 @@
 GLOBAL FUNCTION crewLanderCheck {
     PARAMETER flightPhase.
     LOCAL aboard IS SHIP:CREW():LENGTH.
+    IF SEQUENCE:CONTAINS("ALTITUDE_CHECK") AND aboard <> 1 {
+        RETURN "Board exactly one Kerbal for the altitude checkout.".
+    }
     IF aboard = 0 {
         LOCAL commands IS 0.
         FOR p IN SHIP:PARTS {
@@ -40,7 +43,13 @@ GLOBAL FUNCTION crewLanderCheck {
             }
             IF NOT retained { RETURN "No retained throttleable lander engine in stage " + slot + ".". }
         }
-        IF SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP") {
+        IF SEQUENCE:CONTAINS("ALTITUDE_CHECK") {
+            IF NOT BOOT_LIB_RAN:CONTAINS("sample_storage") OR NOT sampleOnionReady(FALSE) {
+                RETURN "Check Onion release, retained CPU, ablator and stage 0 chute.".
+            }
+            stateSet("checkout_crew",SHIP:CREW()[0]:NAME).
+            stateSet("checkout_pod",SHIP:ROOTPART:UID).
+        } ELSE IF SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP") {
             IF NOT BOOT_LIB_RAN:CONTAINS("sample_storage") OR NOT sampleOnionReady() {
                 RETURN "Check Onion stage 1, Science Jr below pod, retained CPU, ScienceBox, ablator and stage 0 chute.".
             }

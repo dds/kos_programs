@@ -213,6 +213,9 @@ GLOBAL FUNCTION atmoLandingNodeReady {
     IF plan["body"] <> SHIP:BODY:NAME OR plan["lat"] <> lat OR plan["lng"] <> lng { RETURN FALSE. }
     LOCAL phase IS "ATMO_DEORBIT".
     IF plan:HASKEY("phase") { SET phase TO plan["phase"]. }
+    IF phase = "KSC_DEORBIT" AND launchSeq:CONTAINS("ALTITUDE_CHECK") AND NOT checkoutReturnReady() {
+        RETURN FALSE.
+    }
     LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",plan["mission"],"LAUNCH",plan["launch"],"PHASE",phase,
         "NODE",nd,"LAT",lat,"LNG",lng,"EXPECTED",LIST(plan["ut"],plan["normal"],plan["prograde"])).
     IF NOT _atmoOwns(ctx) OR NOT _atmoOrbitSafe(phase) OR nd:TIME <= TIME:SECONDS+30 { RETURN FALSE. }

@@ -1,0 +1,120 @@
+// Crewed checkout only. No science manifest or lunar return plan is required.
+@LAZYGLOBAL OFF.
+GLOBAL CHECKOUT_MIN_ALT IS 1500000.
+
+LOCAL FUNCTION _checkoutCrew {
+    RETURN stateGet("vehicle","") = "4A1" AND stateGet("mission_id","") = "kerbin_checkout"
+        AND SHIP:BODY:NAME = "Kerbin" AND stateGetNum("launch_time",0) > 0
+        AND SHIP:ROOTPART:UID = stateGet("checkout_pod","")
+        AND SHIP:CREW():LENGTH = 1 AND SHIP:CREW()[0]:NAME = stateGet("checkout_crew","").
+}
+
+LOCAL FUNCTION _checkoutReached {
+    RETURN _checkoutCrew() AND stateGetNum("checkout_crossing",-1) = stateGetNum("launch_time",0).
+}
+
+// Budget both low-periapsis impulses before committing. On restart only
+// charge for the remaining velocity change. The Pug is below the stage floor.
+GLOBAL FUNCTION checkoutShapeReady {
+    PARAMETER outbound.
+    IF NOT _checkoutCrew() OR NOT sampleOnionReady(FALSE) OR NOT sampleControlsIdle()
+            OR NOT ADDONS:TR:AVAILABLE OR NOT ADDONS:TR:ISVERTWOTWO
+            OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
+            OR SHIP:PERIAPSIS <= SHIP:BODY:ATM:HEIGHT OR SHIP:AVAILABLETHRUST <= 0
+            OR (HASNODE AND NOT maneuverBurnInterrupted()) {
+        mLogError("Checkout held. Check Trajectories 2.2+, crew, pod, orbit, maneuver and engine.").
+        RETURN FALSE.
+    }
+    IF NOT outbound AND NOT _checkoutReached() {
+        mLogError("Checkout altitude unverified for this flight. Resume ALTITUDE_CHECK.").
+        RETURN FALSE.
+    }
+    LOCAL rp IS SHIP:BODY:RADIUS+SHIP:PERIAPSIS.
+    LOCAL mu IS SHIP:BODY:MU.
+    LOCAL vNow IS SQRT(mu*(2/rp-1/SHIP:ORBIT:SEMIMAJORAXIS)).
+    LOCAL vLow IS SQRT(mu/rp).
+    LOCAL need IS ABS(vNow-vLow).
+    IF outbound {
+        IF DEPART_AP-SHAPE_ALT_TOL < CHECKOUT_MIN_ALT { RETURN FALSE. }
+        LOCAL vHigh IS SQRT(mu*(2/rp-2/(rp+SHIP:BODY:RADIUS+DEPART_AP))).
+        SET need TO ABS(vHigh-vNow)+ABS(vHigh-vLow).
+    }
+    SET need TO need+SHAPE_RESERVE_DV.
+    LOCAL available IS STAGE:DELTAV:VACUUM.
+    mLogSummary("STATS checkout outbound="+outbound+" activeDv="+ROUND(available,1)+" required="+ROUND(need,1)).
+    IF NOT (available >= need AND available < 1e30) {
+        mLogError("Checkout held. Insufficient active-stage fuel for orbit changes and KSC reserve.").
+        RETURN FALSE.
+    }
+    RETURN TRUE.
+}
+
+LOCAL FUNCTION _checkoutCoastSafe {
+    RETURN _checkoutCrew() AND sampleIdle() AND NOT phaseShouldYield
+        AND SHIP:STATUS = "ORBITING" AND NOT SHIP:ORBIT:HASNEXTPATCH
+        AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT AND SHIP:APOAPSIS >= CHECKOUT_MIN_ALT.
+}
+
+GLOBAL FUNCTION phaseAltitudeCheck {
+    IF NOT _checkoutCoastSafe() {
+        mLogError("Altitude check needs the crew in a safe Kerbin orbit reaching "+CHECKOUT_MIN_ALT+" m.").
+        yieldToPrompt(). RETURN.
+    }
+    IF SHIP:ALTITUDE < CHECKOUT_MIN_ALT {
+        LOCAL wake IS TIME:SECONDS+ETA:APOAPSIS.
+        LOCAL alarm IS kacEnsureAlarm("Crewed checkout apoapsis",wake,"Verify altitude before returning to low orbit").
+        LOCAL flow IS enterSolarCoast("Crewed altitude checkout",TRUE,TRUE,wake).
+        waitUntilOrSOI(SHIP:BODY,wake,5,alarm,flow,TRUE,TRUE).
+        IF alarm <> "" { DELETEALARM(alarm). }
+    }
+    // A predicted apoapsis or an elapsed alarm is never proof of altitude.
+    IF NOT _checkoutCoastSafe() OR NOT (SHIP:ALTITUDE >= CHECKOUT_MIN_ALT) {
+        mLogError("Crewed altitude unconfirmed. Remain in orbit and reboot to retry.").
+        yieldToPrompt(). RETURN.
+    }
+    stateSet("checkout_crossing",stateGetNum("launch_time",0)).
+    mLogSummary("STATS checkout reached altitude="+ROUND(SHIP:ALTITUDE)+" crew="+stateGet("checkout_crew","")).
+    nextPhase(xferSeq).
+}
+
+GLOBAL FUNCTION checkoutReturnReady {
+    RETURN _checkoutReached() AND sampleOnionReady(FALSE)
+        AND ABS(SHIP:APOAPSIS-SHAPE_AP) <= SHAPE_ALT_TOL AND ABS(SHIP:PERIAPSIS-SHAPE_PE) <= SHAPE_ALT_TOL.
+}
+
+LOCAL FUNCTION _checkoutCanRelease {
+    LOCAL plan IS stateGet("atmo_deorbit_plan",LEXICON()).
+    RETURN _checkoutReached() AND sampleIdle() AND NOT phaseShouldYield AND sampleOnionReady(FALSE)
+        AND stateGet("phase","") = "DESCENT" AND plan:HASKEY("phase") AND plan["phase"] = "KSC_DEORBIT"
+        AND plan:HASKEY("mission") AND plan["mission"] = "kerbin_checkout"
+        AND plan:HASKEY("launch") AND plan["launch"] = stateGetNum("launch_time",0)
+        AND SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT
+        AND SHIP:ORBIT:ECCENTRICITY < 1 AND NOT SHIP:ORBIT:HASNEXTPATCH.
+}
+
+GLOBAL FUNCTION checkoutRelease {
+    IF NOT _checkoutCrew() OR NOT SHIP:ROOTPART:ISTYPE("Separator") { RETURN FALSE. }
+    IF SHIP:ROOTPART:ISDECOUPLED { RETURN TRUE. }
+    LOCAL flight IS stateGetNum("launch_time",0).
+    IF stateGetNum("checkout_release",-1) = flight OR NOT _checkoutCanRelease() { RETURN FALSE. }
+    SET SAS TO FALSE.
+    LOCAL aim IS _sampleSideAim().
+    LOCK STEERING TO aim.
+    LOCAL timeout IS TIME:SECONDS+30.
+    UNTIL VANG(SHIP:FACING:FOREVECTOR,aim) < 5 OR TIME:SECONDS >= timeout OR ABORT {
+        WAIT 0.1.
+    }
+    UNLOCK STEERING.
+    IF NOT _checkoutCanRelease() OR VANG(SHIP:FACING:FOREVECTOR,aim) >= 5 {
+        SET SAS TO TRUE.
+        RETURN FALSE.
+    }
+    stateSet("checkout_release",flight).
+    IF NOT _checkoutCanRelease() { RETURN FALSE. }
+    SHIP:ROOTPART:GETMODULE("ModuleAnchoredDecoupler"):DOEVENT("Decouple").
+    SET timeout TO TIME:SECONDS+3.
+    UNTIL SHIP:ROOTPART:ISDECOUPLED OR TIME:SECONDS >= timeout { WAIT 0.1. }
+    LOCAL released IS _checkoutCrew() AND SHIP:ROOTPART:ISDECOUPLED.
+    mLogSummary("STATS checkout separated="+released+" altitude="+ROUND(SHIP:ALTITUDE)).
+    RETURN released.
+}

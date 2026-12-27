@@ -58,6 +58,8 @@ GLOBAL SHAPE_AP IS -1.
 GLOBAL SHAPE_INC IS -1.
 GLOBAL SHAPE_LAN IS -1.
 GLOBAL SHAPE_AOP IS -1.
+GLOBAL DEPART_AP IS -1.
+GLOBAL DEPART_PE IS -1.
 GLOBAL SHAPE_ALT_TOL IS 5000.
 // Opt-in for operational parking orbits. Explicit orbital contracts remain
 // strict by default; LAND_PREP always uses this separate accuracy policy.
@@ -223,6 +225,9 @@ GLOBAL FUNCTION shapeTargetsWithPrefix {
         IF SHAPE_INC >= 0 { t:ADD("INC", SHAPE_INC). }
         IF SHAPE_LAN >= 0 { t:ADD("LAN", SHAPE_LAN). }
         IF SHAPE_AOP >= 0 { t:ADD("AOP", SHAPE_AOP). }
+    } ELSE IF prefix = "DEPART_" {
+        IF DEPART_AP >= 0 { t:ADD("AP", DEPART_AP). }
+        IF DEPART_PE >= 0 { t:ADD("PE", DEPART_PE). }
     }
     // AP below PE is always operator error — fix and warn.
     IF t:HASKEY("AP") AND t:HASKEY("PE") AND t["AP"] < t["PE"] {
@@ -1408,7 +1413,7 @@ LOCAL FUNCTION _runShapePhase {
                 yieldToPrompt(). RETURN.
             }
             IF NOT _shapeNodeTimingReady(NEXTNODE) { yieldToPrompt(). RETURN. }
-            IF phaseLabel = "SHAPE" AND NOT _shapeReserveBurn(NEXTNODE) { RETURN. }
+            IF NOT _shapeReserveBurn(NEXTNODE) { RETURN. }
             mLog("STATS shape execution label=" + planned["label"]
                 + " dv=" + NEXTNODE:DELTAV:MAG + " minimumDv=" + SHAPE_MIN_BURN_DV
                 + " eta=" + ROUND(NEXTNODE:ETA,1) + _errorSummary(shapeErrors(targets))).
@@ -1487,6 +1492,9 @@ LOCAL FUNCTION _runShapePhase {
 // requested element is in tolerance or the burn budget runs out.
 // ============================================================
 GLOBAL FUNCTION phaseShape {
+    IF xferSeq:CONTAINS("ALTITUDE_CHECK") AND NOT checkoutShapeReady(FALSE) {
+        yieldToPrompt(). RETURN.
+    }
     LOCAL priorAlt IS SHAPE_ALT_TOL.
     IF SHAPE_OPERATIONAL_TOLERANCE > 0 {
         SET SHAPE_ALT_TOL TO shapeOperationalAltitudeTolerance(shapeTargets(),priorAlt,SHAPE_MIN_BURN_DV).
@@ -1501,6 +1509,9 @@ GLOBAL FUNCTION phaseShape {
 // DEPART_* targets so departure-plane corrections cannot pollute
 // final arrival-orbit shaping.
 GLOBAL FUNCTION phaseDepartureShape {
+    IF xferSeq:CONTAINS("ALTITUDE_CHECK") AND NOT checkoutShapeReady(TRUE) {
+        yieldToPrompt(). RETURN.
+    }
     _runShapePhase("DEPARTURE_SHAPE", "DEPART_").
 }
 

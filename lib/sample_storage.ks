@@ -140,15 +140,17 @@ LOCAL FUNCTION _onionRetained {
 }
 
 GLOBAL FUNCTION sampleOnionReady {
+    PARAMETER requireBox IS TRUE.
     LOCAL pod IS SHIP:ROOTPART.
     IF NOT pod:HASMODULE("ModuleAnchoredDecoupler") OR NOT pod:HASMODULE("ModuleCommand")
             OR NOT pod:HASMODULE("ModuleAblator") OR NOT pod:ISTYPE("Separator")
             OR pod:ISDECOUPLED OR pod:STAGE <> 1 OR NOT pod:STAGED
             OR NOT pod:GETMODULE("ModuleAnchoredDecoupler"):HASEVENT("Decouple")
             OR SHIP:PARTSTAGGED("return_decoupler"):LENGTH <> 0
-            OR NOT _onionRetained(CORE:PART) OR sampleBox() = 0 { RETURN FALSE. }
-    LOCAL box IS SHIP:PARTSNAMED("ScienceBox")[0].
-    IF NOT _onionRetained(box) { RETURN FALSE. }
+            OR NOT _onionRetained(CORE:PART) { RETURN FALSE. }
+    IF requireBox OR SHIP:PARTSNAMED("ScienceBox"):LENGTH > 0 {
+        IF sampleBox() = 0 OR NOT _onionRetained(SHIP:PARTSNAMED("ScienceBox")[0]) { RETURN FALSE. }
+    }
     LOCAL chute IS FALSE.
     LOCAL charged IS FALSE.
     LOCAL rack IS FALSE.
@@ -231,4 +233,13 @@ GLOBAL FUNCTION sampleIdle {
     RETURN sampleControlsIdle() AND NOT HASNODE
         AND stateGet("burn_pending","false") <> "true"
         AND stateGet("burn_started","false") <> "true".
+}
+
+// Shared 30-degree turn for lateral clearance of the spent stack.
+GLOBAL FUNCTION _sampleSideAim {
+    LOCAL aft IS SHIP:SRFRETROGRADE:FOREVECTOR.
+    IF ABORT OR phaseShouldYield { RETURN aft. }
+    LOCAL side IS VCRS(SHIP:UP:VECTOR,aft).
+    IF side:MAG < 0.1 { RETURN aft. }
+    RETURN aft*COS(30)+side:NORMALIZED*SIN(30).
 }

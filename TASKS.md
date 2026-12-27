@@ -16,7 +16,10 @@ original investigations, completed changes and superseded plans. Use the
   uncrewed. Log direct and assisted costs, predicted and actual Mun Pe,
   each SOI alarm, post-flyby correction cost and Kerbin entry Pe.
 
-- [ ] **4A qualification** — Run [the three flight tests](README.md#4a-lander-qualification)
+- [ ] **4A1 Kerbin checkout** — Fly with one Kerbal. Confirm contract credit
+  above 1,500 km, the low-orbit return, predicted KSC miss, Onion separation
+  in vacuum and actual touchdown coordinates.
+- [ ] **4A qualification** — Run the [moon flight tests](README.md#4a-lander-qualification)
   uncrewed on 4A1. Parking reached 84.894 × 85.106 km at UT 7506531.
   Record stage 3 Torch delta-v, verify tagged stage 2 separation and Pug
   ignition, then fly [moon science and return](README.md#4a1-moon-science-and-return)

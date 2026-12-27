@@ -32,6 +32,8 @@ def profiles(vehicle):
             if not linked:
                 assert all(e[0] == "run" and e[1].startswith("1:/") for e in events)
         extras = ["crew_lander"]
+        if vehicle == "4A1" and name == "kerbin_checkout":
+            extras.append("sample_storage")
         if vehicle == "4A1" and name in ("mun_lander_return","minmus_lander"):
             extras.append("sample_storage")
             state["phase"] = "SURFACE_RETURN_SETUP"
@@ -48,8 +50,10 @@ def profiles(vehicle):
     local = settings["kerbin_checkout"]["SEQUENCE"]
     orbit = settings["minmus_orbit"]["SEQUENCE"]
     land = settings["minmus_lander"]
-    assert local[-2:] == ["PARK", "DONE"] and "XING" not in local
-    assert orbit == local[:-1] + ["XING", "BPLANE", "COAST_1HALF", "REFINE_BPLANE",
+    start = ["PRELAUNCH","LAUNCH","FAIR","ANTS","PARK"]
+    checkout = ["DEPARTURE_SHAPE","ALTITUDE_CHECK","SHAPE","KSC_DEORBIT","DESCENT"]
+    assert local == start + (checkout if vehicle == "4A1" else []) + ["DONE"]
+    assert orbit == start + ["XING", "BPLANE", "COAST_1HALF", "REFINE_BPLANE",
                                  "COAST_2HALF", "CAPTURE", "SHAPE", "DONE"]
     ending = ["SURFACE_SCIENCE","SURFACE_REVIEW","SURFACE_RETURN_SETUP"] if vehicle=="4A1" else ["DONE"]
     assert land["SEQUENCE"] == orbit[:-1] + ["LANDING_REVIEW", "LAND_DEORBIT", "LAND_ASSIST"] + ending
@@ -106,6 +110,100 @@ def departures(profile):
     assert "EVA" in check()
     state.clear()
     assert "unavailable" in check()
+
+
+def checkout(cfg):
+    import math
+    from check_shape_floor_handoff import fixture as shape_fixture, execute
+    from check_sample_return import solar_fixture, bind, Record, V
+    from check_relay_constellation import invoke
+    from check_ksc_deorbit import fixture as ksc_fixture
+
+    source = (ROOT / "lib/onion_checkout.ks").read_text()
+    env, saved, kerbin = solar_fixture()
+    kerbin.NAME, kerbin.ATM.EXISTS = "Kerbin", True
+    ship = env["SHIP"]
+    crew = Items([NS(NAME="Val")])
+    pod = NS(UID="pod", ISDECOUPLED=False, ISTYPE=lambda name:name=="Separator")
+    ship.CREW, ship.ROOTPART = lambda:crew, pod
+    ship.ORBIT = NS(BODY=kerbin,HASNEXTPATCH=False,ECCENTRICITY=0,SEMIMAJORAXIS=685000)
+    ship.STATUS = "ORBITING"
+    ship.PERIAPSIS = ship.APOAPSIS = ship.ALTITUDE = cfg["PARKING_ALT"]
+    saved.update(vehicle="4A1", mission_id="kerbin_checkout", launch_time=500)
+    events = []
+    env.update(cfg, stateGetNum=saved.get, SEQUENCE=Items(cfg["SEQUENCE"]), flightPhase="PRELAUNCH",
+               BOOT_LIB_RAN=Items(["sample_storage"]), sampleOnionReady=lambda require: not require,
+               ADDONS=NS(TR=NS(AVAILABLE=True,ISVERTWOTWO=True)),
+               mLogError=lambda *_:None, mLogSummary=lambda *_:None, yieldToPrompt=lambda:events.append("hold"),
+               xferSeq=Items(cfg["SEQUENCE"]), nextPhase=lambda _:events.append("advance"),
+               ETA=NS(APOAPSIS=2800), kacEnsureAlarm=lambda *args:events.append("alarm") or "ap",
+               enterSolarCoast=lambda *args:events.append("solar") or 1, DELETEALARM=lambda key:events.append(key))
+    bind(env,source,invoke)
+    gate = (ROOT / "lib/crew_lander.ks").read_text()
+    crew.clear()
+    assert "one Kerbal" in invoke(gate,"crewLanderCheck",env,"PRELAUNCH")
+    crew.append(NS(NAME="Val"))
+    assert invoke(gate,"crewLanderCheck",env,"PRELAUNCH") == ""
+    env["STAGE"].DELTAV.VACUUM = 1100
+    assert not env["checkoutShapeReady"](True)
+    env["STAGE"].DELTAV.VACUUM = 1300
+    assert env["checkoutShapeReady"](True) and not env["checkoutShapeReady"](False)
+    env["ADDONS"].TR.AVAILABLE = False
+    assert not env["checkoutShapeReady"](True)
+    env["ADDONS"].TR.AVAILABLE = True
+    # Replay each flight leg with real tangent nodes and two-body propagation.
+    sim, goals, steps, burns, call = shape_fixture(kerbin,85000,85000)
+    sim.update(cfg,LEXICON=env["LEXICON"],SHAPE_INC=-1,SHAPE_LAN=-1,SHAPE_AOP=-1,SHAPE_BURN_TOLERANCE=-1)
+    sim["SHIP"].DELTAV.VACUUM=1700
+    for direction, phase in (("DEPART_","DEPARTURE_SHAPE"),("SHAPE_","SHAPE")):
+        goals.clear()
+        goals.update(call("shapeTargetsWithPrefix",prefix=direction))
+        sim.update(phaseLabel=phase,prefix=direction)
+        execute("_runShapePhase",sim)
+        assert steps[-1]=="advance" and abs(sim["SHIP"].PERIAPSIS-85000)<2000
+        ship.APOAPSIS = sim["SHIP"].APOAPSIS
+        if direction=="DEPART_":
+            assert ship.APOAPSIS > 1500000 and len(burns)==1
+            ship.ORBIT.SEMIMAJORAXIS = 600000+(ship.APOAPSIS+ship.PERIAPSIS)/2
+            def wait(body, wake, poll, alarm, flow, health, stay):
+                assert body==kerbin and stay and health and alarm=="ap"
+                events.append("wait")
+            env["waitUntilOrSOI"]=wait
+            env["phaseAltitudeCheck"]()
+            assert events==["alarm","solar","wait","ap","hold"] and "checkout_crossing" not in saved
+            ship.ALTITUDE=1500000
+            env["phaseAltitudeCheck"]()
+            assert events[-1]=="advance" and env["checkoutShapeReady"](False)
+            assert not env["checkoutReturnReady"]()
+    assert len(burns)==2 and all(525 < dv < 527 for dv in burns)
+    assert env["checkoutReturnReady"]()
+    phase, entry, _, state, log, _, _=ksc_fixture("4A1/kerbin_checkout")
+    entry["checkoutReturnReady"]=env["checkoutReturnReady"]
+    saved["launch_time"]=501
+    phase()
+    assert "burn" not in log
+    saved["launch_time"]=500
+    crew[0].NAME="Bill"
+    assert not env["checkoutReturnReady"]()
+    crew[0].NAME="Val"
+    phase()
+    assert state["phase"]=="DESCENT" and log.count("burn")==1,log
+    saved.update(phase="DESCENT", atmo_deorbit_plan=Record(phase="KSC_DEORBIT",mission="kerbin_checkout",launch=500))
+    ship.ALTITUDE=85000
+    assert not env["checkoutRelease"]()  # still in orbit
+    ship.PERIAPSIS=30000
+    ship.SRFRETROGRADE, ship.UP=NS(FOREVECTOR=V((1,0,0))),NS(VECTOR=V((0,1,0)))
+    env.update(fixture_unlock=lambda *_:None,COS=lambda x: math.cos(math.radians(x)), SIN=lambda x: math.sin(math.radians(x)))
+    ship.FACING=NS(FOREVECTOR=env["_sampleSideAim"]())
+    def fire(event):
+        assert event=="Decouple" and saved["checkout_release"]==500
+        pod.ISDECOUPLED=True
+        events.append("fire")
+    pod.GETMODULE=lambda _:NS(DOEVENT=fire)
+    assert env["checkoutRelease"]() and env["checkoutRelease"]() and events.count("fire")==1
+    pod.ISDECOUPLED=False
+    assert not env["checkoutRelease"]() and events.count("fire")==1
+    print("PASS: 4A1 crew, active fuel, both checkout burns, measured altitude, KSC and one-shot Onion release")
 
 
 def moon_return(cfg, body, reserve, parking):
@@ -200,6 +298,11 @@ def onion_entry():
                    aerobrakeEntryOnly=lambda:False,phaseAerobrake=lambda:events.append("entry"),
                    mLogError=lambda *_:None,yieldToPrompt=lambda:events.append("hold"))
         assert bool(env["sampleOnionReady"]()) == (fault in ("ok","assisted","unconfirmed","lost-science")),fault
+        if fault=="ok":
+            lookup = ship.PARTSNAMED
+            ship.PARTSNAMED = lambda _:Items()
+            assert env["sampleOnionReady"](False) and not env["sampleOnionReady"]()
+            ship.PARTSNAMED = lookup
         if fault=="assisted":
             saved["sample_plan"].update(releaseAlt=50500,firstPass=True)
             ship.NAME="4A1"
@@ -273,13 +376,14 @@ def mun_touchdown(profile):
 
 if __name__ == "__main__":
     onion, pea = profiles("4A1"), profiles("4A2")
+    checkout(onion["kerbin_checkout"])
     moon_return(onion["mun_lander_return"], "Mun", 1100, 10000)
     mun_touchdown(onion["mun_lander_return"])
     moon_return(onion["minmus_lander"], "Minmus", 700, 15000)
     onion_entry()
     for mission in pea:
         common = onion[mission].keys() & pea[mission].keys()
-        if mission=="minmus_lander":
+        if mission in ("minmus_lander","kerbin_checkout"):
             assert pea[mission].keys() <= common
             common -= {"SEQUENCE","LIBS_EXTRA"}
         else:

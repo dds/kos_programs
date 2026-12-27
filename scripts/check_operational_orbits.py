@@ -109,7 +109,7 @@ def check_reachable_apsis_corridors():
 
 
 def check_contract_isolation_and_safety():
-    env,ship,events=accuracy_fixture();env.update(SHAPE_ALT_TOL=500,SHAPE_MIN_BURN_DV=.1)
+    env,ship,events=accuracy_fixture();env.update(SHAPE_ALT_TOL=500,SHAPE_MIN_BURN_DV=.1,xferSeq=fleet.Items(["SHAPE"]))
     goals=ordering.Lex(AP=15000,PE=15000);seen=[]
     env['shapeTargets']=lambda:goals
     env['shapeOperationalAltitudeTolerance']=lambda *args:tolerance(env,*args)

@@ -156,8 +156,25 @@ GLOBAL FUNCTION phaseDescent {
     _descentRetractAntennas().
     _descentCloseExtendBays().
 
+    IF launchSeq:CONTAINS("ALTITUDE_CHECK") {
+        IF NOT checkoutRelease() {
+            mLogError("Check Onion separation and arm the parachute manually NOW.").
+            yieldToPrompt(). RETURN.
+        }
+        IF SHIP:STATUS <> "LANDED" AND SHIP:STATUS <> "SPLASHED" {
+            SET SAS TO FALSE.
+            LOCK STEERING TO SHIP:SRFRETROGRADE.
+        }
+    }
+
     // Arm chutes on entry so they auto-deploy at safe altitude.
     _descentArmChutes().
+    // Stock chute events can disappear when armed, well before inflation.
+    IF launchSeq:CONTAINS("ALTITUDE_CHECK") {
+        WAIT UNTIL (SHIP:ALTITUDE < SHIP:BODY:ATM:HEIGHT AND SHIP:AIRSPEED < 300)
+            OR SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED" OR ABORT.
+        UNLOCK STEERING.
+    }
 
     // Deploy fairing once slow enough for the active profile.
     _descentDeployFairing().

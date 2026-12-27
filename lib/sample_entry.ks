@@ -50,17 +50,7 @@ LOCAL FUNCTION _sampleEntryReady {
         AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT AND sampleCapsuleOk().
 }
 
-// A short turn across the flight path gives the spent stack lateral velocity.
-// Aim for 30 degrees and leave no steering offset after the event.
 LOCAL _sampleTurning IS FALSE.
-LOCAL FUNCTION _sampleSideAim {
-    LOCAL aft IS SHIP:SRFRETROGRADE:FOREVECTOR.
-    IF ABORT OR phaseShouldYield { RETURN aft. }
-    LOCAL side IS VCRS(SHIP:UP:VECTOR,aft).
-    IF side:MAG < 0.1 { RETURN aft. }
-    RETURN aft*COS(30)+side:NORMALIZED*SIN(30).
-}
-
 LOCAL FUNCTION _sampleEndTurn {
     IF _sampleTurning {
         LOCK STEERING TO SHIP:SRFRETROGRADE.

@@ -136,8 +136,8 @@ archive copy directly.
 **Kerbin point return.** At an idle, linked Kerbin prompt with Pe above
 71 km, no node and no unfinished burn, use `cmd/landatksc.ks` for the offshore
 preset or `cmd/landat.ks` for the active waypoint. This **replaces the current
-mission**. Check the printed target before `REBOOT.` The eight existing
-KSC_DEORBIT profiles select this handler automatically after their orbital stay.
+mission**. Check the printed target before `REBOOT.` Profiles containing
+`KSC_DEORBIT` select this handler automatically after their orbital stay.
 
 The planner checks Trajectories, latitude reach, terrain, stock chutes and
 active-stage fuel before burning. The point-return defaults are 30 km entry
@@ -171,9 +171,24 @@ transmission off.
 
 | Profile | Flight | Check at the stop |
 | --- | --- | --- |
-| `kerbin_checkout` | Direct ascent to 85 km equatorial LKO | Check staging, attitude, charging, radio link and remaining Torch fuel after circularization. |
+| `kerbin_checkout` (4A1) | One Kerbal, 85 × 1,550 km, then KSC return | Keep the craft active at the altitude alarm. Check the contract and the KSC forecast. |
+| `kerbin_checkout` (4A2) | Direct ascent to 85 km equatorial LKO | Check staging, attitude, charging, radio link and remaining Torch fuel after circularization. |
 | `minmus_orbit` | Plane-timed launch, transfer and capture into a 15 km polar orbit | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
 | `minmus_lander` | Same orbit, then `LANDING_REVIEW` | Select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").` and `REBOOT.` to plan descent. |
+
+For the **4A1 checkout**, board the Kerbal named by the contract, if any.
+Keep the AR202, ablator and stage 0 parachute on the Onion, with the Science Jr.
+below its stage 1 separator. A ScienceBox is optional for this ride.
+Use Trajectories 2.2+ and aim for at least 1,200 m/s on the active stage
+after parking. The two burns near periapsis cost about 526 m/s each.
+`ALTITUDE_CHECK` waits with a KAC alarm and verifies the same Kerbal aboard
+at or above 1,500 km before the return burn. If you miss the check, reboot
+in that phase to observe the next pass.
+
+Back near 85 km, `KSC_DEORBIT` requires a predicted impact within 15 km
+of the KSC pad and targets a 30 km periapsis. The Onion separates in space
+after the deorbit burn, turns shield-first and arms its parachute. Separation
+and parachute drag can shift touchdown outside the predicted area.
 
 For a 4A1 that already reached `DONE` on Minmus, see [return from the surface](#4a1-moon-science-and-return).
 
