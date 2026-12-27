@@ -5326,6 +5326,20 @@ the timer. Watch for obstructions along the panel swing.
 The relay requests scanning at 60% charge and stops it at 30%. Check the
 relay terminals and SCANsat status before leaving physics range.
 
+### Espoir Kerbin northern Tundra satellite
+
+Accept **Tundra Orbit Satellite** before launching a new uncrewed Espoir.
+Select `kerbin_tundra_north` at boot. The entire probe stays on station.
+It launches into an 85 km parking orbit at 63.4° and uses SHAPE to target
+3,902,334 m Ap and 1,824,334 m Pe. The resulting period is 5h 59m 09s
+with eccentricity 0.30. AoP 270° places apoapsis over the northern
+hemisphere. LAN is free.
+
+From a circular parking orbit in the correct plane, the two ideal burns
+cost about 721 and 286 m/s. Allow at least 1,200 m/s at parking for the
+100 m/s reserve and corrections. Auto-warp is off. Check contract credit
+at the SCIENCE_OPS hold.
+
 ### Espoir Kerbin Molniya relay pair
 
 Use Espoir profile `kerbin_molniya_pair` for one launch carrying a passive

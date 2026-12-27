@@ -16,6 +16,30 @@ def kerbin(ship):
         PERIOD=2*math.pi*math.sqrt(700000**3/ship.BODY.MU))
 
 
+def check_tundra_north():
+    cfg=profile('kerbin_tundra_north')
+    assert cfg['MISSION_ID']=='kerbin_tundra_north' and cfg['TARGET_']=='KERBIN'
+    assert cfg['MISSION_TYPE']=='kerbin_orbit' and cfg['LAUNCH_PLANE_MODE']==''
+    assert cfg['SEQUENCE']==['PRELAUNCH','LAUNCH','FAIR','ANTS','PARK','SHAPE','SCIENCE_OPS','DONE']
+    assert cfg['SCIENCE_OPS_HOLD']==1 and cfg['COAST_AUTO_WARP']==0
+    assert cfg['TARGET_AP']==cfg['SHAPE_AP'] and cfg['TARGET_PE']==cfg['SHAPE_PE']
+    assert cfg['LAUNCH_INCLINATION']==cfg['TARGET_INCLINATION']==cfg['SHAPE_INC']==63.4
+    assert cfg['SHAPE_LAN']==-1 and cfg['SHAPE_AOP']==270
+    assert cfg['PARKING_ALT']>cfg['SHAPE_MIN_PE']>=80000
+    # Period grows with both radii. Eccentricity grows with Ap and falls with Pe.
+    # All four corners must qualify even if SHAPE accepts its maximum errors.
+    tol=cfg['SHAPE_ALT_TOL']
+    for sign in (-1,1):
+        assert 63 < cfg['SHAPE_INC']+sign*cfg['SHAPE_ANG_TOL'] < 64
+        assert 260 < cfg['SHAPE_AOP']+sign*cfg['SHAPE_AOP_TOL'] < 280
+        ra=600000+cfg['SHAPE_AP']+sign*tol
+        for other in (-1,1):
+            rp=600000+cfg['SHAPE_PE']+other*tol
+            period=2*math.pi*math.sqrt(((ra+rp)/2)**3/3.5316e12)
+            assert 21118.437 < period < 21980.413 and .2 < (ra-rp)/(ra+rp) < .4
+    print('PASS: Espoir northern Tundra meets the Kerbin contract throughout the SHAPE tolerance range')
+
+
 def check_profiles_and_local_launch():
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     prelaunch=(ROOT/'lib/prelaunch.ks').read_text()
@@ -132,6 +156,7 @@ def check_site_selection_and_atmo_admission():
 
 
 if __name__=='__main__':
+    check_tundra_north()
     check_profiles_and_local_launch()
     check_chutes_with_optional_power()
     check_mapping_retask()
