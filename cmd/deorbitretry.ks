@@ -7,9 +7,27 @@ LOCAL FUNCTION _cmdDeorbitretry {
     bootPreamble().
     LOCAL FUNCTION ready {
         LOCAL phase IS stateGet("phase","").
+        IF phase = "KSC_DEORBIT" {
+            IF SHIP:BODY:NAME <> "Kerbin" OR SHIP:PERIAPSIS <= SHIP:BODY:ATM:HEIGHT+1000
+                    OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR stateGet("burn_pending","false") = "true"
+                    OR stateGet("burn_started","false") = "true" { RETURN FALSE. }
+            IF HASNODE {
+                LOCAL plan IS stateGet("atmo_deorbit_plan",LEXICON()).
+                IF ALLNODES:LENGTH <> 1 OR NOT plan:HASKEY("phase") OR plan["phase"] <> phase
+                        OR NOT plan:HASKEY("mission") OR plan["mission"] <> stateGet("mission_id","")
+                        OR NOT plan:HASKEY("launch") OR plan["launch"] <> stateGetNum("launch_time",-1)
+                        OR NOT plan:HASKEY("body") OR plan["body"] <> SHIP:BODY:NAME
+                        OR NOT plan:HASKEY("ut") OR NOT plan:HASKEY("normal")
+                        OR NOT plan:HASKEY("prograde") { RETURN FALSE. }
+                LOCAL candidate IS NEXTNODE.
+                IF NOT (ABS(candidate:TIME-plan["ut"]) < 0.00001 AND ABS(candidate:RADIALOUT) < 0.00001
+                        AND ABS(candidate:NORMAL-plan["normal"]) < 0.00001
+                        AND ABS(candidate:PROGRADE-plan["prograde"]) < 0.00001) { RETURN FALSE. }
+            }
+        }
         RETURN ((phase = "LAND_DEORBIT"
                 AND (SHIP:BODY:NAME = "Mun" OR SHIP:BODY:NAME = "Minmus" OR SHIP:BODY:NAME = "Ike"))
-                OR (phase = "ATMO_DEORBIT" AND SHIP:BODY:ATM:EXISTS AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT))
+                OR ((phase = "ATMO_DEORBIT" OR phase = "KSC_DEORBIT") AND SHIP:BODY:ATM:EXISTS AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT))
             AND SHIP:STATUS = "ORBITING" AND SHIP:PERIAPSIS > 0
             AND SHIP:ORBIT:ECCENTRICITY >= 0 AND SHIP:ORBIT:ECCENTRICITY < 1
             AND NOT SHIP:ORBIT:HASNEXTPATCH
@@ -20,7 +38,7 @@ LOCAL FUNCTION _cmdDeorbitretry {
             AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0.
     }
     IF NOT ready() {
-        PRINT "Deorbit retry requires unflown LAND_DEORBIT/ATMO_DEORBIT in stable parking orbit, Abort clear and all thrust/throttle zero. Nothing changed.".
+        PRINT "Retry requires an unflown deorbit, stable orbit and idle controls. KSC requires no node or its single unchanged planned node. Nothing changed.".
         RETURN.
     }
     SET WARP TO 0.
@@ -44,7 +62,7 @@ LOCAL FUNCTION _cmdDeorbitretry {
             }
         }
     }
-    IF stateGet("phase","") = "ATMO_DEORBIT" { stateRemove("atmo_deorbit_plan"). }
+    IF stateGet("phase","") = "ATMO_DEORBIT" OR stateGet("phase","") = "KSC_DEORBIT" { stateRemove("atmo_deorbit_plan"). }
     PRINT "Saved landing target, mission/return sequence and all overrides preserved.".
     IF HASNODE {
         PRINT "Another maneuver remains and was preserved. Review it before rebooting.".

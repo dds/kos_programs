@@ -122,17 +122,28 @@ GLOBAL FUNCTION executeDeorbitNode {
             SET solarRef TO trySolarHoldTick(solarRef,finalCheckTime).
             WAIT MIN(10,MAX(0.5,finalCheckTime-TIME:SECONDS)).
         }
-        IF ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody {
+        // KAC stopped the first coast, but a second Warp To can still be
+        // running at T-90. Cancel its target as well as dropping the rate.
+        IF WARP > 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED {
+            KUNIVERSE:TIMEWARP:CANCELWARP().
+            SET WARP TO 0.
+            WAIT UNTIL (WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED)
+                OR TIME:SECONDS >= startTime-5 OR ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody.
+        }
+        IF ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody
+                OR WARP <> 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED OR TIME:SECONDS >= startTime-5 {
             vesselLandingCleanup().
+            mLogError("Deorbit final check interrupted or too late after warp. No burn started.").
             IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }
             RETURN FALSE.
         }
         LOCAL accepted IS landingLightNodeAllowed(nd,targetLat,targetLng).
         IF accepted { SET accepted TO beforeBurn:CALL(nd,targetLat,targetLng). }
-        IF NOT accepted OR ABORT OR NOT HASNODE {
+        IF NOT accepted OR ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody
+                OR WARP <> 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED {
             vesselLandingCleanup().
             IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }
-            mLogError("Deorbit final forecast changed; node retained, no burn started. Use cmd/deorbitretry then REBOOT to replan the saved target.").
+            mLogError("Deorbit final validation failed; node retained, no burn started. Use cmd/deorbitretry then REBOOT to replan the saved target.").
             RETURN FALSE.
         }
         SET burnDV TO nd:DELTAV:MAG.

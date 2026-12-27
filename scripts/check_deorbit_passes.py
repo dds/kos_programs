@@ -604,7 +604,7 @@ def check_long_coast_admission():
     source=source.split('    SET SAS TO FALSE.',1)[0]
     source=re.sub(r'PRINT "[^"]*"\.', '', source)
     source=re.sub(r'WAIT UNTIL (.*?)\.(?=\s*\n)',r'UNTIL \1 { WAIT 0.02. }',source,flags=re.S)
-    for scenario in ('accepted','refined','refine-too-late','final-geometry','final-light','geometry-rejected','light-changed','cache-lost','abort','body-changed','removed','unhealthy','expired','no-owned-alarm'):
+    for scenario in ('accepted','rewarp','late-warp','warp-abort','refined','refine-too-late','final-geometry','final-light','geometry-rejected','light-changed','cache-lost','abort','body-changed','removed','unhealthy','expired','no-owned-alarm'):
         events=[]
         node=NS(TIME=100000,DELTAV=NS(MAG=10))
         ship=NS(BODY='Mun',MASS=1,AVAILABLETHRUST=10,CONTROL=NS(PILOTMAINTHROTTLE=.2))
@@ -637,10 +637,25 @@ def check_long_coast_admission():
         def tick(ref,deadline):
             events.append(('tick',deadline))
             return ref
+        clock=env['KUNIVERSE'].TIMEWARP
+        clock.CANCELWARP=lambda:events.append(('cancel',))
         def wait(dt):
             env['TIME'].SECONDS+=dt
             if scenario=='expired':node.TIME=env['TIME'].SECONDS
+            # 4A1 UT 8003740.5. A second Warp To is running when the
+            # final poll wakes 87 s from ignition, after the KAC stop.
+            if scenario in ('rewarp','late-warp','warp-abort'):
+                if not clock.ISSETTLED and ('cancel',) in events:
+                    assert env['WARP']==0
+                    if scenario=='late-warp':env['TIME'].SECONDS=node.TIME-4
+                    if scenario=='warp-abort':env['ABORT']=True
+                    clock.ISSETTLED=True
+                elif env['TIME'].SECONDS>=99909 and ('cancel',) not in events:
+                    env['TIME'].SECONDS=99912.5
+                    env['WARP']=3
+                    clock.ISSETTLED=False
         def admission(nd,lat,lng):
+            assert env['WARP']==0 and clock.ISSETTLED
             events.append(('geometry',lat,lng))
             if scenario=='refined':node.DELTAV.MAG=22
             if scenario=='refine-too-late':env['TIME'].SECONDS=node.TIME-4
@@ -648,14 +663,16 @@ def check_long_coast_admission():
         env.update(landingLightNodeAllowed=light,enterSolarCoast=solar,coastAutoWarp=warp,
                    trySolarHoldTick=tick,fixture_wait=wait,beforeBurn=NS(CALL=admission))
         result=run(source,env)
-        accepted=scenario in ('accepted','refined','cache-lost','unhealthy','no-owned-alarm')
+        accepted=scenario in ('accepted','rewarp','refined','cache-lost','unhealthy','no-owned-alarm')
         assert result is (None if accepted else False),(scenario,result)
         names=[event[0] for event in events]
         assert names.index('alarm')<names.index('solar')
         assert ('warp' in names)==(scenario not in ('abort','body-changed','removed','unhealthy','no-owned-alarm'))
         if accepted:
             assert names.count('tick')>=2 and names.count('light')==3 and names.count('geometry')==2
-            assert env['TIME'].SECONDS==(99908.9 if scenario=='refined' else 99909.5) and 'cutoff' not in names
+            expected={'refined':99908.9,'rewarp':99912.52}.get(scenario,99909.5)
+            assert abs(env['TIME'].SECONDS-expected)<1e-5 and 'cutoff' not in names
+            if scenario=='rewarp':assert names.count('cancel')==1 and names[-1]=='geometry'
         else:
             assert 'cutoff' in names and ('delete','burn-alarm') in events
         assert all(evaluate(event[1].split(' TO ',1)[1],env)==0

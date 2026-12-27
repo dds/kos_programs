@@ -331,7 +331,8 @@ def check_explicit_deorbit_retry():
     nodes=without_print(ks.parse(entry))
     for failure in ('none','minmus','no-node','more-nodes','no-kac','phase','body','suborbital',
                     'periapsis','eccentricity','soi','deorbit-started','burn-interrupted',
-                    'abort','thrust','raw','pilot','nan-thrust','abort-after-settle'):
+                    'abort','thrust','raw','pilot','nan-thrust','abort-after-settle',
+                    'ksc','ksc-empty','ksc-edit','ksc-foreign','ksc-pending','ksc-started','ksc-two','ksc-entry'):
         saved=dict(phase='LAND_DEORBIT',vehicle='RO9',mission_id='mun_landing_return',
                    targetLat=44.593,targetLng=-24.926,returnReserve=900,
                    last_burn_report='keep',runtimeOverrides='keep byte for byte')
@@ -356,6 +357,24 @@ def check_explicit_deorbit_retry():
             LISTALARMS=lambda _: [NS(NAME='RO9: Deorbit burn',ID='old-deorbit'),
                                  NS(NAME='Other: Deorbit burn',ID='other-vessel'),
                                  NS(NAME='RO9: SOI: Mun',ID='soi')],DELETEALARM=deleted.append)
+        if failure.startswith('ksc'):
+            saved.update(phase='KSC_DEORBIT',mission_id='kerbin_checkout',launch_time=500,checkout_crossing=500,
+                         atmo_deorbit_plan=Lex(phase='KSC_DEORBIT',mission='kerbin_checkout',launch=500,
+                                               body='Kerbin',ut=node.TIME,prograde=-23.56,normal=0))
+            ship=env['SHIP']
+            ship.BODY=NS(NAME='Kerbin',ATM=NS(HEIGHT=70000,EXISTS=True))
+            ship.PERIAPSIS=84900
+            ship.ORBIT.ECCENTRICITY=.5167
+            node.NORMAL=node.RADIALOUT=0
+            node.PROGRADE=-23.56
+            if failure=='ksc-empty':queue.clear()
+            if failure=='ksc-two':queue.append(other)
+            if failure=='ksc-foreign':saved['atmo_deorbit_plan']['launch']=501
+            if failure=='ksc-pending':saved['burn_pending']='true'
+            if failure=='ksc-started':saved['deorbit_burn_started']='true'
+            if failure=='ksc-entry':ship.PERIAPSIS=38500
+            env.update(HASNODE=bool(queue),ALLNODES=KList(queue),KUNIVERSE=NS(ACTIVEVESSEL=ship),
+                       stateGetNum=saved.get,LEXICON=Lex,stateRemove=saved.pop)
         def available():
             try:ks.run(ks.parse(ready),env)
             except ks.Returned as result:return result.value
@@ -364,6 +383,7 @@ def check_explicit_deorbit_retry():
             env['HASNODE']=bool(queue);env['NEXTNODE']=queue[0] if queue else None
         def settle():
             if failure=='abort-after-settle':env['ABORT']=True
+            if failure=='ksc-edit':node.NORMAL=2
         env.update(ready=available,remove_node=remove,fixture_settle=settle)
         if failure=='minmus':env['SHIP'].BODY.NAME='Minmus'
         if failure=='phase':saved['phase']='LAND_ASSIST'
@@ -382,6 +402,11 @@ def check_explicit_deorbit_retry():
         original=dict(saved)
         try:ks.run(nodes,env)
         except ks.Returned:pass
+        if failure.startswith('ksc'):
+            if failure in ('ksc','ksc-empty'):original.pop('atmo_deorbit_plan')
+            assert removed==([node] if failure=='ksc' else []) and saved==original,failure
+            assert deleted==(['old-deorbit'] if failure=='ksc' else []),failure
+            continue
         allowed=failure in ('none','minmus','no-node','more-nodes','no-kac')
         assert removed==([node] if allowed and failure!='no-node' else []),failure
         assert deleted==(['old-deorbit'] if allowed and failure not in ('no-node','no-kac') else []),failure

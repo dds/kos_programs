@@ -99,7 +99,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/burncheck.ks").` | Read-only ignition check: engine availability, autopilot suppression, CPU roles/IPU, and timed throttle-governor probes against the retained node; never fires engines |
 | `RUNPATH("0:/cmd/deorbitcheck.ks").` | Read-only deorbit snapshot: keep the suspect node attached and run in manual mode with an archive link; saves and verifies the report under `0:/logs/archive/_diagnostics/` |
 | `RUNPATH("0:/cmd/deorbitcompare.ks").` | Compare the attached airless deorbit with upcoming passes for the locked site. Run at a stopped `LAND_DEORBIT` prompt, linked at 1×, at least 600 seconds before the node. |
-| `RUNPATH("0:/cmd/deorbitretry.ks").` | Discard the next unflown moon landing node while preserving the configured target, mission and overrides; then reboot to replan. Refuses committed/interrupted burns or unsafe controls/orbits |
+| `RUNPATH("0:/cmd/deorbitretry.ks").` | Discard an unflown deorbit and reboot to replan for the same target. KSC returns require the single unchanged saved node or no node. Committed burns and unsafe orbits block retry. |
 | `RUNPATH("0:/cmd/landingreserve.ks",700).` | Set this Minmus return lander's first approach reserve to 700 m/s for one landing. Use 900 to restore the two-site default. |
 | `RUNPATH("0:/cmd/landingcheck.ks").` | Print and archive landing hardware, current-stage dV, next-stage acceleration and the last brake decision; requires an archive link |
 | `RUNPATH("0:/cmd/divertcheck.ks").` | Archive nearby raw terrain heights/slopes, correction-time estimates, policy/hardware and a copy of the flight log; no flight control; sample limit/spacing optional |
