@@ -87,6 +87,10 @@ original investigations, completed changes and superseded plans. Use the
   Save the native patch trace and verify the temporary node is gone.
 - [ ] **Duna fleet** — Refresh idle probes with a linked reboot. Monitor the
   [first 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
+  Treat a small or zero fuel saving as a useful measurement. Keep the
+  no-drag fuel budget and require separate approval for each pass.
+  Preserve the pass report even if the measured loss is too small to
+  infer a ballistic coefficient.
   Compare drag, peak pressure, attitude, Ap and actual trim fuel with direct
   capture before choosing a depth for the next probe. Verify a lander's
   stage, chutes and reserve at LANDING_REVIEW and check the terminal log.
@@ -144,6 +148,12 @@ original investigations, completed changes and superseded plans. Use the
 5. **Orbit targeting.** Check equatorial contract apsidal direction against
    LAN and argument of periapsis near both 0° and 180° inclination. Compare
    Moho prelaunch windows with the actual XING solution and B1 corridor.
+6. **Jool and Eve aerobraking.** Reuse Duna's pass measurements, operator
+   review and periapsis recovery workflow. Derive separate approach limits
+   for each body and vehicle using the live atmosphere and arrival speed.
+   Add thermal telemetry, check the planned exit and recovery burn against
+   intervening moon encounters, and validate with an uncrewed trial before
+   budgeting any drag savings. Keep vacuum flyby approvals independent.
 
 ## Flight validation
 
