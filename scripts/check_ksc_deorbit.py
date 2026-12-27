@@ -129,7 +129,7 @@ def check_kerbin():
 
 def check_high_return():
     import math
-    for fault in ('ok','altitude','no-hit','outside','changed','fuel','retry'):
+    for fault in ('ok','altitude','no-hit','outside','changed','fuel','retry','slow','skip','stale','takeover'):
         phase,env,ship,state,events,nodes,world=fixture('4A1/kerbin_checkout')
         ship.APOAPSIS=env['DEPART_AP']
         body=ship.BODY
@@ -145,11 +145,22 @@ def check_high_return():
         # Derive the post-burn ellipse from energy, independently of the planner.
         v=math.sqrt(body.MU*(2/ra-2/(ra+rp)))
         samples=[]
+        start=env['TIME'].SECONDS
+        if fault=='takeover':
+            def edit(dt):
+                env['TIME'].SECONDS+=dt
+                if env['TIME'].SECONDS-start>1:nodes[0].NORMAL=6
+            env['fixture_wait']=edit
         class Drag:
             AVAILABLE=ISVERTWOTWO=True
-            HASIMPACT=property(lambda _:fault!='no-hit')
-            TIMETILLIMPACT=property(lambda _:nodes[0].TIME+2950-env['TIME'].SECONDS)
-            def SETTARGET(self,geo):pass
+            @property
+            def HASIMPACT(self):
+                if fault in ('no-hit','takeover'):return False
+                if fault=='slow':return env['TIME'].SECONDS-start>2
+                if fault=='skip':return nodes[0].PROGRADE < -24
+                return True
+            TIMETILLIMPACT=property(lambda _:nodes[0].TIME+(8500 if fault=='stale' else 2950)-env['TIME'].SECONDS)
+            def SETTARGET(self,geo):assert self.HASIMPACT
             @property
             def IMPACTPOS(self):
                 nd=nodes[0]
@@ -160,7 +171,8 @@ def check_high_return():
                 nd.ORBIT.PERIAPSIS=2*a-ra-body.RADIUS
                 samples.append((nd.TIME,nd.ORBIT.PERIAPSIS))
                 # The fourth Ap needs a slightly shallower Pe and a plane trim.
-                east=360*(first+3*period-nd.TIME)/body.ROTATIONPERIOD+(nd.ORBIT.PERIAPSIS-41800)/500
+                goal=37500 if fault=='skip' else 41800
+                east=360*(first+3*period-nd.TIME)/body.ROTATIONPERIOD+(nd.ORBIT.PERIAPSIS-goal)/500
                 north=(nd.NORMAL-4)*.4 if fault!='outside' else 15
                 return NS(LAT=env['TARGET_LAT']+north,LNG=env['TARGET_LNG']+east)
         env['ADDONS'].TR=Drag()
@@ -175,17 +187,24 @@ def check_high_return():
             if fault=='changed':
                 assert events.count('burn')==1 and len(nodes)==1 and state['phase']=='KSC_DEORBIT'
                 continue
-        if fault in ('ok','retry'):
+        if fault=='takeover':
+            assert len(nodes)==1 and nodes[0].NORMAL==6 and 'burn' not in events
+            continue
+        if fault in ('ok','retry','slow','skip'):
             assert state['phase']=='DESCENT' and not nodes and events.count('burn')==1+int(fault=='retry'),events
             plan=state['atmo_deorbit_plan']
-            assert abs(samples[0][1]-40000)<.1 and abs(samples[-1][1]-41800)<500
+            if fault=='skip':
+                assert abs(samples[0][1]-37150)<.1 and 37000<=samples[-1][1]<38000
+            else:
+                assert abs(samples[0][1]-40000)<.1 and abs(samples[-1][1]-41800)<500
             assert abs(plan['ut']-first-3*period)<.01 and abs(plan['normal']-4)<.5,(plan,first,period,samples[:10])
-            assert 21<math.hypot(plan['normal'],plan['prograde'])<24
+            assert 21<math.hypot(plan['normal'],plan['prograde'])<25
             speed=math.sqrt(body.MU*(2/(body.RADIUS+70000)-2/(ra+body.RADIUS+samples[-1][1])))
             assert 2820<speed<2840
         else:
             assert state['phase']=='KSC_DEORBIT' and 'burn' not in events and not nodes,events
-    print('PASS: direct 4A1 high-velocity entry, rotated KSC pass, Pe/plane refinement, missed footprint and retained-node guards')
+            if fault in ('stale','no-hit'):assert 8<=env['TIME'].SECONDS-start<10 and not samples
+    print('PASS: direct 4A1 high-velocity entry, delayed/absent/stale TR, deep seed, rotated pass, Pe/plane refinement and node takeover')
 
 
 def check_stays():

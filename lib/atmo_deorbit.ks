@@ -51,17 +51,49 @@ GLOBAL FUNCTION atmoLandingOffset {
 
 LOCAL FUNCTION _atmoRead {
     PARAMETER ctx.
-    LOCAL out IS LEXICON("VALID",FALSE,"DIST",1e30).
-    IF NOT _atmoOwns(ctx) OR NOT ADDONS:TR:HASIMPACT { RETURN out. }
+    LOCAL out IS LEXICON("VALID",FALSE,"DIST",1e30,"REASON","node-changed","AFTER",-1).
+    IF NOT _atmoOwns(ctx) { RETURN out. }
+    SET out["REASON"] TO "no-tr-impact".
+    IF NOT ADDONS:TR:HASIMPACT { RETURN out. }
     LOCAL impactUt IS TIME:SECONDS+ADDONS:TR:TIMETILLIMPACT.
-    IF NOT (impactUt > ctx["NODE"]:TIME AND impactUt < 1e30) { RETURN out. }
+    LOCAL afterBurn IS impactUt-ctx["NODE"]:TIME.
+    SET out["AFTER"] TO afterBurn.
+    SET out["REASON"] TO "impact-time".
+    IF NOT (afterBurn > 0 AND impactUt < 1e30) { RETURN out. }
+    // A high-Ap return reaches the atmosphere just before half a revolution.
+    // Exclude stale results from another pass and later aerobraking laps.
+    IF ctx:HASKEY("DIRECT") {
+        LOCAL period IS SHIP:ORBIT:PERIOD.
+        IF afterBurn < 0.4*period OR afterBurn > 0.8*period { RETURN out. }
+    }
     LOCAL hit IS ADDONS:TR:IMPACTPOS.
     SET out TO atmoLandingOffset(ctx["LAT"],ctx["LNG"],hit:LAT,hit:LNG).
+    SET out["REASON"] TO "impact-geometry". SET out["AFTER"] TO afterBurn.
     SET out["UT"] TO ctx["NODE"]:TIME. SET out["NORMAL"] TO ctx["NODE"]:NORMAL.
     SET out["PROGRADE"] TO ctx["NODE"]:PROGRADE.
     SET out["PE"] TO ctx["NODE"]:ORBIT:PERIAPSIS.
     SET out["IMPACT_UT"] TO impactUt. SET out["LAT"] TO hit:LAT. SET out["LNG"] TO hit:LNG.
     RETURN out.
+}
+
+// TR publishes asynchronously. Leave the node untouched while waiting.
+// Only the first checkout reference gets the longer cold-start allowance.
+LOCAL FUNCTION _atmoForecast {
+    PARAMETER ctx, budget.
+    LOCAL start IS TIME:SECONDS.
+    WAIT 0.5.
+    LOCAL result IS _atmoRead(ctx).
+    UNTIL result["VALID"] OR TIME:SECONDS >= start+budget OR NOT _atmoOwns(ctx) {
+        WAIT 0.2.
+        SET result TO _atmoRead(ctx).
+    }
+    IF NOT _atmoOwns(ctx) { SET ctx["CANCELLED"] TO TRUE. RETURN result. }
+    IF ctx:HASKEY("DIRECT") AND NOT result["VALID"] {
+        mLogSummary("STATS checkout forecast reason="+result["REASON"]+" Pe="+ROUND(ctx["NODE"]:ORBIT:PERIAPSIS)
+            +" nodeUt="+ROUND(ctx["NODE"]:TIME,1)+" impactAfterBurn="+ROUND(result["AFTER"],1)
+            +" elapsed="+ROUND(TIME:SECONDS-start,1)).
+    }
+    RETURN result.
 }
 
 LOCAL FUNCTION _atmoPut {
@@ -71,12 +103,18 @@ LOCAL FUNCTION _atmoPut {
     IF ctx["TRIALS"] >= ATMO_DEORBIT_TRIALS OR epoch < ctx["LOW"] OR epoch > ctx["HIGH"]
             OR epoch <= TIME:SECONDS+300 OR ABS(normal) > ATMO_DEORBIT_NORMAL_CAP
             OR SQRT(normal^2+prograde^2) > ATMO_DEORBIT_DV_CAP { RETURN out. }
-    SET ctx["NODE"]:TIME TO epoch. SET ctx["NODE"]:NORMAL TO normal. SET ctx["NODE"]:PROGRADE TO prograde.
+    // The freshly added reference node already has these components.
+    IF ctx["EXPECTED"][0] <> epoch { SET ctx["NODE"]:TIME TO epoch. }
+    IF ctx["EXPECTED"][1] <> normal { SET ctx["NODE"]:NORMAL TO normal. }
+    IF ctx["EXPECTED"][2] <> prograde { SET ctx["NODE"]:PROGRADE TO prograde. }
     SET ctx["EXPECTED"] TO LIST(epoch,normal,prograde).
     SET ctx["TRIALS"] TO ctx["TRIALS"]+1.
-    WAIT 0.5.
-    IF NOT _atmoOwns(ctx) { SET ctx["CANCELLED"] TO TRUE. RETURN out. }
-    RETURN _atmoRead(ctx).
+    LOCAL budget IS 0.5.
+    IF ctx:HASKEY("DIRECT") {
+        SET budget TO 1.5.
+        IF ctx["TRIALS"] = 1 { SET budget TO 5. }
+    }
+    RETURN _atmoForecast(ctx,budget).
 }
 
 GLOBAL FUNCTION atmoLandingStep {
@@ -135,9 +173,15 @@ LOCAL FUNCTION _atmoFit {
     LOCAL atApo IS ctx:HASKEY("APSIDES").
     IF atApo {
         IF ctx["TRIALS"] = 1 {
-            // Allow a late first TR frame. Never rank from a missing forecast.
-            IF NOT best["VALID"] AND NOT ctx["CANCELLED"] { SET best TO _atmoPut(ctx,epoch,0,-retro). }
+            // The attached propulsion stack can skip at nominal Pe. Try
+            // deeper in-corridor seeds before ranking later revolutions.
+            FOR depth IN LIST(0.5,0.95) {
+                IF best["VALID"] OR ctx["CANCELLED"] { BREAK. }
+                LOCAL seedPe IS ATMO_DEORBIT_PE-depth*ATMO_DEORBIT_PE_TOLERANCE.
+                SET best TO _atmoPut(ctx,epoch,0,_atmoApoImpulse(seedPe,0)).
+            }
             IF best["VALID"] {
+                SET ctx["REFERENCE_P"] TO best["PROGRADE"].
                 _atmoRankApsides(ctx,best).
                 mLogSummary("STATS checkout direct referenceUt="+epoch+" miss="+ROUND(best["DIST"])
                     +" futurePasses="+ctx["APSIDES"]:LENGTH+" Pe="+ROUND(best["PE"])).
@@ -159,6 +203,9 @@ LOCAL FUNCTION _atmoFit {
             IF best["PE"] > ATMO_DEORBIT_PE { SET dp TO -dp. }
         }
         LOCAL tProbe IS _atmoPut(ctx,best["UT"]+dt,best["NORMAL"],best["PROGRADE"]+dp).
+        IF atApo AND NOT tProbe["VALID"] AND NOT ctx["CANCELLED"] {
+            SET tProbe TO _atmoPut(ctx,best["UT"],best["NORMAL"],best["PROGRADE"]-dp).
+        }
         LOCAL nProbe IS _atmoPut(ctx,best["UT"],best["NORMAL"]+dn,best["PROGRADE"]).
         LOCAL step IS atmoLandingStep(best,tProbe,nProbe,atApo).
         IF NOT step["OK"] { BREAK. }
@@ -274,8 +321,12 @@ GLOBAL FUNCTION atmoLandingNodeReady {
     LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",plan["mission"],"LAUNCH",plan["launch"],"PHASE",phase,
         "NODE",nd,"LAT",lat,"LNG",lng,"EXPECTED",LIST(plan["ut"],plan["normal"],plan["prograde"])).
     IF NOT _atmoOwns(ctx) OR NOT _atmoOrbitSafe(phase) OR nd:TIME <= TIME:SECONDS+30 { RETURN FALSE. }
-    WAIT 0.5.
-    LOCAL result IS _atmoRead(ctx).
+    LOCAL budget IS 0.5.
+    IF phase = "KSC_DEORBIT" AND launchSeq:CONTAINS("ALTITUDE_CHECK") {
+        SET ctx["DIRECT"] TO TRUE.
+        SET budget TO 3.
+    }
+    LOCAL result IS _atmoForecast(ctx,budget).
     LOCAL accepted IS _atmoAccepted(result,lat,lng,nd).
     IF NOT _atmoOwns(ctx) { RETURN FALSE. }
     mLogSummary("STATS atmo-deorbit validation accepted=" + accepted + " distance=" + result["DIST"]
@@ -357,6 +408,7 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
             IF first < TIME:SECONDS+lead {
                 SET first TO first+SHIP:ORBIT:PERIOD*(1+FLOOR((TIME:SECONDS+lead-first)/SHIP:ORBIT:PERIOD)).
             }
+            SET ctx["DIRECT"] TO TRUE.
             SET ctx["APSIDES"] TO passes.
             passes:ADD(LEXICON("UT",first,"DIST",0)).
         } ELSE { SET passes TO _atmoPasses(ctx). }
@@ -386,8 +438,9 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
             IF HASNODE { _atmoHold("foreign-node"). RETURN. }
             SET nd TO NODE(epoch,0,0,-retro). ADD nd.
             SET ctx["NODE"] TO nd. SET ctx["EXPECTED"] TO LIST(epoch,0,-retro).
-            ADDONS:TR:SETTARGET(LATLNG(TARGET_LAT,TARGET_LNG)).
+            IF NOT direct { ADDONS:TR:SETTARGET(LATLNG(TARGET_LAT,TARGET_LNG)). }
             LOCAL result IS _atmoFit(ctx,epoch,retro).
+            IF direct AND ctx:HASKEY("REFERENCE_P") { SET retro TO -ctx["REFERENCE_P"]. }
             IF NOT _atmoOwns(ctx) { _atmoHold("planning-context-changed"). RETURN. }
             SET accepted TO _atmoAccepted(result,TARGET_LAT,TARGET_LNG,nd).
             IF NOT _atmoOwns(ctx) { _atmoHold("planning-context-changed"). RETURN. }
@@ -399,8 +452,12 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
                     + " lat=" + result["LAT"] + " lng=" + result["LNG"]).
             }
             IF NOT accepted { REMOVE nd. SET nd TO 0. }
+            IF direct AND NOT ctx:HASKEY("REFERENCE_P") {
+                _atmoHold("no-direct-impact-reference"). RETURN.
+            }
         }
         IF NOT accepted { _atmoHold("no-validated-atmospheric-footprint"). RETURN. }
+        IF direct AND ADDONS:TR:HASIMPACT { ADDONS:TR:SETTARGET(LATLNG(TARGET_LAT,TARGET_LNG)). }
         SET saved TO LEXICON("mission",ctx["MISSION"],"launch",ctx["LAUNCH"],"body",SHIP:BODY:NAME,"phase",phase,
             "ut",nd:TIME,"normal",nd:NORMAL,"prograde",nd:PROGRADE,"lat",TARGET_LAT,"lng",TARGET_LNG).
         stateSet("atmo_deorbit_plan",saved).
