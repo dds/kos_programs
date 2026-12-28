@@ -2247,6 +2247,19 @@ never commands the engine, gear or staging. A stall means the wheel may
 lack leverage. Check all feet after steering releases before considering
 a hop or launch. The surface review checkpoint is unchanged.
 
+For a stalled single-Pug 4A1, `RUNPATH("0:/cmd/rightpulse.ks").` only
+checks readiness. The fixed engine mostly pushes sideways and can drive
+the nose into the ground. Quicksave first, check for clear ground ahead,
+disable other controllers and keep the pod as the upright control point.
+With the same review setup, tilt 55–87° from vertical and the engine already
+active at zero throttle, `RUNPATH("0:/cmd/rightpulse.ks","pulse").` tries
+one wheel-assisted rock. It preloads the wheel for a second and skips
+the pulse if motion begins. It commands at most 30% throttle and 2 m/s²
+for up to 0.20 s, cutting early on motion, tilt change or terminal input.
+Keep the terminal focused. Check zero throttle and leg contact afterward.
+No staging, automatic repeat or mission advance. If the nose stays down,
+restore the save. Avoid repeated sideways pushes.
+
 For a Minmus site beyond hop range, choose **3**, select the waypoint,
 run `RUNPATH("0:/cmd/visit.ks").` and `REBOOT.`. This orbital excursion
 also returns to science and review with the Kerbin return preserved.
