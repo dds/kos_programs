@@ -1,11 +1,39 @@
 // Compact deorbit node executor for storage-limited landing bands.
 
+// Keep only scalar values across a vessel switch. KSP can rebuild the
+// patched-conic solver during a long coast, invalidating the old wrapper.
+LOCAL FUNCTION _deorbitIdentity {
+    PARAMETER nd.
+    RETURN LIST(SHIP:BODY:NAME,nd:TIME,nd:RADIALOUT,nd:NORMAL,nd:PROGRADE).
+}
+
+LOCAL FUNCTION _deorbitCurrent {
+    PARAMETER expected.
+    IF NOT HASNODE OR SHIP:BODY:NAME <> expected[0] { RETURN FALSE. }
+    LOCAL live IS NEXTNODE.
+    RETURN ABS(live:TIME-expected[1]) < 0.01
+        AND ABS(live:RADIALOUT-expected[2]) < 0.001
+        AND ABS(live:NORMAL-expected[3]) < 0.001
+        AND ABS(live:PROGRADE-expected[4]) < 0.001.
+}
+
+GLOBAL FUNCTION deorbitRemoveSpentNode {
+    PARAMETER expected.
+    IF NOT HASNODE { RETURN. }
+    IF NOT _deorbitCurrent(expected) {
+        mLogWarn("Deorbit cleanup: next maneuver changed, preserving it.").
+        RETURN.
+    }
+    REMOVE NEXTNODE.
+}
+
 GLOBAL FUNCTION executeDeorbitNode {
     PARAMETER nd.
     PARAMETER targetLat IS 999.
     PARAMETER targetLng IS 999.
     PARAMETER beforeBurn IS 0.
     PARAMETER allowStage IS TRUE.
+    PARAMETER deferredCleanup IS 0.
     LOCAL burnDV IS nd:DELTAV:MAG.
     // Separately compiled KSM files can collide on a system-lock label when
     // an identical expression has the same source position/scope. Native
@@ -72,6 +100,7 @@ GLOBAL FUNCTION executeDeorbitNode {
         + " eta=" + ROUND(startTime - TIME:SECONDS,1) + " revalidateLead=" + approachLead).
 
     LOCAL burnBody IS SHIP:BODY.
+    LOCAL planned IS _deorbitIdentity(nd).
     LOCAL solarRef IS -1.
     LOCAL coasted IS TIME:SECONDS < alignStartTime.
     IF coasted {
@@ -88,13 +117,14 @@ GLOBAL FUNCTION executeDeorbitNode {
     }
     SET WARP TO 0.
     WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.
-    IF ABORT OR SHIP:BODY <> burnBody OR NOT HASNODE {
+    IF ABORT OR SHIP:BODY <> burnBody OR NOT _deorbitCurrent(planned) {
         vesselLandingCleanup().
         IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }
-        mLogWarn("Deorbit coast interrupted before alignment; no burn started.").
+        mLogWarn("Deorbit coast interrupted or node changed before alignment; no burn started.").
         RETURN FALSE.
     }
 
+    SET nd TO NEXTNODE.
     IF coasted {
         LOCAL accepted IS landingLightNodeAllowed(nd,targetLat,targetLng).
         IF accepted AND beforeBurn <> 0 {
@@ -117,6 +147,7 @@ GLOBAL FUNCTION executeDeorbitNode {
     // Preserve the original 90-second final validation after the earlier
     // refinement opportunity. A second change still cancels ignition.
     IF coasted AND beforeBurn <> 0 {
+        SET planned TO _deorbitIdentity(nd).
         LOCAL finalCheckTime IS startTime-90.
         UNTIL TIME:SECONDS >= finalCheckTime OR ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody {
             SET solarRef TO trySolarHoldTick(solarRef,finalCheckTime).
@@ -130,13 +161,14 @@ GLOBAL FUNCTION executeDeorbitNode {
             WAIT UNTIL (WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED)
                 OR TIME:SECONDS >= startTime-5 OR ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody.
         }
-        IF ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody
+        IF ABORT OR SHIP:BODY <> burnBody OR NOT _deorbitCurrent(planned)
                 OR WARP <> 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED OR TIME:SECONDS >= startTime-5 {
             vesselLandingCleanup().
             mLogError("Deorbit final check interrupted or too late after warp. No burn started.").
             IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }
             RETURN FALSE.
         }
+        SET nd TO NEXTNODE.
         LOCAL accepted IS landingLightNodeAllowed(nd,targetLat,targetLng).
         IF accepted { SET accepted TO beforeBurn:CALL(nd,targetLat,targetLng). }
         IF NOT accepted OR ABORT OR NOT HASNODE OR SHIP:BODY <> burnBody
@@ -158,22 +190,23 @@ GLOBAL FUNCTION executeDeorbitNode {
     }
 
     SET SAS TO FALSE.
-    // System locks are asynchronous callbacks. Never let one retain a node
-    // suffix: successful cleanup removes the node before this file returns.
+    SET planned TO _deorbitIdentity(nd).
+    // System locks must never retain a node suffix after removal.
     LOCAL steerVec IS nd:BURNVECTOR.
     LOCK STEERING TO steerVec.
-    UNTIL TIME:SECONDS >= startTime OR ABORT {
+    UNTIL TIME:SECONDS >= startTime OR ABORT OR NOT HASNODE {
         SET steerVec TO nd:BURNVECTOR.
         WAIT 0.1.
     }
-    IF ABORT OR VANG(SHIP:FACING:FOREVECTOR, nd:BURNVECTOR) > 15 {
-        mLogError("Refusing deorbit burn: off vector.").
+    IF ABORT OR NOT _deorbitCurrent(planned) OR VANG(SHIP:FACING:FOREVECTOR, NEXTNODE:BURNVECTOR) > 15 {
+        mLogError("Refusing deorbit burn: abort, changed node or off vector.").
         UNLOCK STEERING.
         vesselLandingCleanup().
         IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }
         RETURN FALSE.
     }
 
+    SET nd TO NEXTNODE.
     LOCAL burnStart IS TIME:SECONDS.
     // A reboot/failed burn must not authorize replacement from a still-bound
     // but partially flown orbit. Only successful cutoff clears this marker.
@@ -229,16 +262,22 @@ GLOBAL FUNCTION executeDeorbitNode {
     SET CONFIG:IPU TO priorIpu.
     stateRemove("burn_prior_ipu").
     LOCAL success IS stopped AND NOT ABORT AND residual <= completeDV.
-    IF success {
-        REMOVE nd.
-        stateRemove("deorbit_burn_started").
-    }
     IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }
     SET SAS TO TRUE.
     mLog("STATS deorbit-burn result dv=" + ROUND(burnDV,1)
         + " residual=" + ROUND(residual,2) + " appliedDv=" + ROUND(appliedDV,2)
         + " thrustStopped=" + stopped
         + " success=" + success).
-    IF NOT success { mLogError("Deorbit incomplete; node retained for inspection."). }
-    RETURN success.
+    IF NOT success {
+        mLogError("Deorbit incomplete; node retained for inspection.").
+        RETURN FALSE.
+    }
+    // LAND_DEORBIT must commit its descent phase before native node removal.
+    IF deferredCleanup <> 0 {
+        deferredCleanup:ADD(planned).
+    } ELSE {
+        deorbitRemoveSpentNode(planned).
+        stateRemove("deorbit_burn_started").
+    }
+    RETURN TRUE.
 }

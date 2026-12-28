@@ -68,7 +68,7 @@ def check_disabled_picker_and_required_site():
         calls = []
         env = dict(LANDING_SITE_SCAN_ENABLE=enabled, LANDING_REQUIRE_SITE=required,
                    LEXICON=lambda *xs:dict(zip(xs[::2],xs[1::2])),
-                   CONFIG=NS(IPU=2000), LANDING_MIN_IPU=2000, _landingTargetPassUT=12345,
+                   CONFIG=NS(IPU=2000), LANDING_MIN_IPU=2000, _landingTargetPassUT=12345, _landingSpentNodes=[],
                    landingResolveTarget=lambda:dict(FOUND=True,LAT=-10.590,LNG=99.490,SOURCE='locked config'),
                    targetedDeorbitAt=lambda *xs:calls.append(('plan',xs)) or True)
         if enabled or required:
@@ -77,7 +77,7 @@ def check_disabled_picker_and_required_site():
         assert result is expected, (enabled,required,result)
         assert ('scan' in [row[0] for row in calls]) == bool(enabled or required)
         if expected:
-            assert calls[-1] == ('plan',(-10.590,99.490,0,0,False,12345))
+            assert calls[-1] == ('plan',(-10.590,99.490,0,0,False,12345,env['_landingSpentNodes']))
         else:
             assert all(row[0]!='plan' for row in calls)
     print('PASS: fixed-target planning executes without a picker symbol and keeps its coordinates/pass; required-site failure still prevents planning, and enabled scanning still runs')

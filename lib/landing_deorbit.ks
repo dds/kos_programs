@@ -15,6 +15,7 @@ GLOBAL RELOAD_AFTER_LAND_ASSIST IS 1.
 GLOBAL RELOAD_AFTER_LAND IS 1.
 // Ephemeral context for this freshly selected site, not a cached orbit plan.
 LOCAL _landingTargetPassUT IS 0.
+LOCAL _landingSpentNodes IS LIST().
 
 // Landing deorbit phase: target, create, and execute the deorbit node.
 
@@ -99,7 +100,11 @@ LOCAL FUNCTION _resumeExistingLandingDeorbitNode {
         stateSet("phase", "LAND_DEORBIT").
         PRINT " ".
         PRINT "  LANDING DEORBIT NODE TOO CLOSE".
-        PRINT "  Existing maneuver node was preserved. Execute manually or resume after replanning.".
+        IF stateGet("deorbit_burn_started","false") = "true" OR SHIP:STATUS = "SUB_ORBITAL" {
+            PRINT "  Check actual trajectory. Do not replay a spent deorbit burn.".
+        } ELSE {
+            PRINT "  Node preserved. Review the orbit and replan an unflown burn.".
+        }
         yieldToPrompt().
         RETURN TRUE.
     }
@@ -129,7 +134,7 @@ LOCAL FUNCTION _resumeExistingLandingDeorbitNode {
         }
     }
 
-    IF executeDeorbitNode(nd,targetLat,targetLng,beforeBurn) {
+    IF executeDeorbitNode(nd,targetLat,targetLng,beforeBurn,TRUE,_landingSpentNodes) {
         _advanceAfterLandDeorbit().
     } ELSE {
         stateSet("phase", "LAND_DEORBIT").
@@ -142,15 +147,21 @@ LOCAL FUNCTION _resumeExistingLandingDeorbitNode {
 }
 
 LOCAL FUNCTION _advanceAfterLandDeorbit {
-    stateRemove("deorbit_burn_started").
     LOCAL nxt IS nextPhase(launchSeq).
+    IF nxt = "LAND_DEORBIT" { RETURN nxt. }
     LOCAL requiredBand IS bootLibBandForPhase(nxt, "").
     LOCAL loadedBand IS stateGet("lib_band", "").
-    IF requiredBand <> "" AND requiredBand <> loadedBand {
-        stateSet("reload_required", "true").
-        stateSet("reload_reason", "LAND_DEORBIT_COMPLETE").
-        stateSet("reload_next_phase", nxt).
-        stateSet("reload_next_band", requiredBand).
+    LOCAL needsReload IS requiredBand <> "" AND requiredBand <> loadedBand.
+    IF needsReload { stateSaveReloadState("LAND_DEORBIT_COMPLETE",nxt,requiredBand). }
+    stateRemove("deorbit_burn_started").
+    // KSP can throw inside RemoveManeuverNode. A reboot must already
+    // resume descent even if the native call never returns.
+    IF _landingSpentNodes:LENGTH > 0 {
+        LOCAL spent IS _landingSpentNodes[0].
+        SET _landingSpentNodes TO LIST().
+        deorbitRemoveSpentNode(spent).
+    }
+    IF needsReload {
         mLogWarn("Landing deorbit complete; rebooting into band "
             + requiredBand + ".").
         WAIT 2.
@@ -182,7 +193,7 @@ LOCAL FUNCTION _timedLandingDeorbit {
         archiveLog().
         mLog("Planned maneuver log archived: timed-landing-deorbit.").
     }
-    LOCAL ok IS executeDeorbitNode(nd).
+    LOCAL ok IS executeDeorbitNode(nd,999,999,0,TRUE,_landingSpentNodes).
     IF NOT ok {
         stateSet("phase", "LAND_DEORBIT").
         PRINT " ".
@@ -325,7 +336,7 @@ LOCAL FUNCTION _landingTargetedDeorbit {
         SET CONFIG:IPU TO MIN(2000, LANDING_MIN_IPU).
     }
     LOCAL success IS targetedDeorbitAt(TARGET_LAT, TARGET_LNG, 0, 0, FALSE,
-        _landingTargetPassUT).
+        _landingTargetPassUT,_landingSpentNodes).
     SET CONFIG:IPU TO priorIpu.
     IF priorIpu < MIN(2000, LANDING_MIN_IPU) { stateRemove("landing_prior_ipu"). }
     RETURN success.

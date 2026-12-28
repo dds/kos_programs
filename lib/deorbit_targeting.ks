@@ -110,6 +110,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
     PARAMETER overrideOvershoot IS 0.
     PARAMETER refineSite IS TRUE.
     PARAMETER targetPassUT IS 0.
+    PARAMETER deferredCleanup IS 0.
 
     IF NOT ADDONS:TR:AVAILABLE {
         mLogError("Trajectories not available; targeted landing deorbit requires TR.").
@@ -754,20 +755,21 @@ GLOBAL FUNCTION targetedDeorbitAt {
     archiveLog().
     HUDTEXT("Deorbit burn in " + ROUND(bestUT - TIME:SECONDS,0) + "s",
         3, 2, 13, CYAN, FALSE).
-    IF NOT executeDeorbitNode(realNode, targetLat, targetLng, landingDeorbitNodeReady@) { RETURN FALSE. }
+    IF NOT executeDeorbitNode(realNode, targetLat, targetLng, landingDeorbitNodeReady@, TRUE, deferredCleanup) { RETURN FALSE. }
+    // The spent node still affects TR until the landing band handoff.
+    IF deferredCleanup <> 0 { RETURN TRUE. }
 
     WAIT 2.
     IF ADDONS:TR:HASIMPACT {
         LOCAL postImpact IS ADDONS:TR:IMPACTPOS.
-        LOCAL postDist IS _targetDeorbitDistance(postImpact:LAT,
+        LOCAL postDist IS geoDistance(postImpact:LAT,
             postImpact:LNG, targetLat, targetLng).
-        LOCAL postDownfield IS _targetDownfieldDistance(postImpact:LAT,
-            postImpact:LNG, targetLat, targetLng,
-            TIME:SECONDS + ADDONS:TR:TIMETILLIMPACT).
+        LOCAL offset IS lmSurfaceTrackOffset(targetLat, targetLng,
+            postImpact:LAT, postImpact:LNG, lmGroundVelocityAt(TIME:SECONDS + ADDONS:TR:TIMETILLIMPACT)).
         mLog("Post-burn impact prediction: "
             + ROUND(postImpact:LAT,4) + "," + ROUND(postImpact:LNG,4)
             + " dist=" + ROUND(postDist/1000,1) + "km"
-            + " downfield=" + ROUND(postDownfield/1000,1) + "km.").
+            + " downfield=" + ROUND(offset["DOWNFIELD"]/1000,1) + "km.").
     } ELSE {
         mLogWarn("Post-burn: Trajectories has no impact prediction.").
     }
@@ -1333,27 +1335,6 @@ LOCAL FUNCTION _targetCentralAngle {
     LOCAL bodyPos IS SHIP:BODY:POSITION.
     RETURN VANG(LATLNG(lat1, lng1):ALTITUDEPOSITION(0) - bodyPos,
         LATLNG(lat2, lng2):ALTITUDEPOSITION(0) - bodyPos).
-}
-
-LOCAL FUNCTION _targetDeorbitDistance {
-    PARAMETER lat1.
-    PARAMETER lng1.
-    PARAMETER lat2.
-    PARAMETER lng2.
-
-    RETURN _targetCentralAngle(lat1, lng1, lat2, lng2)
-        * SHIP:BODY:RADIUS * CONSTANT:PI / 180.
-}
-
-LOCAL FUNCTION _targetDownfieldDistance {
-    PARAMETER impactLat.
-    PARAMETER impactLng.
-    PARAMETER targetLat.
-    PARAMETER targetLng.
-    PARAMETER impactUT.
-    LOCAL offset IS lmSurfaceTrackOffset(targetLat, targetLng,
-        impactLat, impactLng, lmGroundVelocityAt(impactUT)).
-    RETURN offset["DOWNFIELD"].
 }
 
 // Analytic seed only. May also be used without attaching a test node.

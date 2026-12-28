@@ -258,17 +258,30 @@ def check_ascent_return_cache():
     print('PASS: connected surface-ascent planning caches return_setup and its config before cleanup; ordinary launch/other bands retain their original closure and the maneuver executor stays out of LAUNCH')
 
 
+def deorbit_node_helpers(env, node):
+    code = (ROOT / 'lib/deorbit_burn.ks').read_text()
+    env.update(NEXTNODE=node, LIST=lambda *args: KList(args))
+    for name, param in (('_deorbitIdentity','nd'), ('_deorbitCurrent','expected'),
+                        ('deorbitRemoveSpentNode','expected')):
+        body = function_body(code, name).replace('REMOVE NEXTNODE.', 'fixture_remove(NEXTNODE).')
+        env[name] = lambda arg, body=body, param=param: run(body, dict(env, **{param:arg}))
+
+
 def check_compact_burn():
     source = function_body((ROOT / 'lib/deorbit_burn.ks').read_text(), 'executeDeorbitNode')
     source = re.sub(r'WAIT UNTIL (.*?)\.(?=\s*\n)', r'UNTIL \1 { WAIT 0.02. }', source, flags=re.S)
     source = re.sub(r'UNLOCK (\w+)\.', r'fixture_unlock("\1").', source)
-    source = source.replace('REMOVE nd.', 'fixture_remove(nd).')
-    for scenario in ('normal', 'cutoff-fault', 'frozen', 'weak-thrust', 'abort', 'flameout', 'reversal', 'no-engine', 'stage-disabled', 'expired', 'off-vector', 'unlit-site','missing-cache'):
+    handoff = function_body((ROOT/'lib/landing_deorbit.ks').read_text(),'_advanceAfterLandDeorbit')
+    handoff = handoff.replace('REBOOT.', 'fixture_reboot().')
+    for scenario in ('normal', 'cutoff-fault', 'frozen', 'weak-thrust', 'abort', 'flameout', 'reversal', 'no-engine', 'stage-disabled', 'expired', 'off-vector', 'unlit-site','missing-cache',
+                     'replacement','handoff','native-error','different-node','node-gone'):
+        deferred = scenario in ('handoff','native-error','different-node','node-gone')
         class AttachedNode:
             # Match kOS Node.GetBurnVector/Remove: both suffix aliases throw
             # after REMOVE invalidates this wrapper's NodeRef.
             attached = True
             TIME = -1 if scenario == 'expired' else 200
+            RADIALOUT, NORMAL, PROGRADE = 0, 0, -10
             residual = NS(MAG=10.)
             vector = Vec((1, 0, 0))
             @property
@@ -287,7 +300,12 @@ def check_compact_burn():
                   CONTROL=NS(PILOTMAINTHROTTLE=0.), FACING=NS(FOREVECTOR=Vec((1, 0, 0))))
         removed, commands, elapsed = [], [], [0.]
         markers, callbacks, history = {}, {}, []
+        class NativeError(Exception): pass
         def remove(nd):
+            if deferred:
+                assert markers['phase']=='LAND_ASSIST' and markers['reload_next_band']=='LANDING'
+                assert 'deorbit_burn_started' not in markers and env['throttle']==0
+            if scenario=='native-error':raise NativeError
             removed.append(nd)
             nd.attached = False
             # Include an already queued callback even after UNLOCK, or an
@@ -342,11 +360,36 @@ def check_compact_burn():
             ship.CONTROL.PILOTMAINTHROTTLE=0
             wait(.02)
             return scenario!='cutoff-fault'
+        deorbit_node_helpers(env, node)
+        if scenario=='replacement':
+            env['NEXTNODE']=AttachedNode()
+            env['NEXTNODE'].NORMAL=1
+        if deferred:
+            markers['phase']='LAND_DEORBIT'
+            env['deferredCleanup']=KList()
         env.update(fixture_lock=lock, fixture_wait=wait,
                    vesselLandingCleanup=cleanup)
         result = run(source, env)
-        assert result == (scenario in ('normal','missing-cache')), scenario
-        assert bool(removed) == result and env['throttle'] == 0, scenario
+        assert result == (deferred or scenario in ('normal','missing-cache')), scenario
+        if deferred:
+            assert not removed and markers['deorbit_burn_started']=='true'
+            env['NEXTNODE']=AttachedNode()
+            if scenario=='different-node':env['NEXTNODE'].PROGRADE=-11
+            if scenario=='node-gone':env['HASNODE']=False
+            def advance(_):
+                markers['phase']='LAND_ASSIST'
+                return markers['phase']
+            env.update(_landingSpentNodes=env['deferredCleanup'],launchSeq=[],nextPhase=advance,
+                       stateGet=markers.get,bootLibBandForPhase=lambda *_:'LANDING',
+                       stateSaveReloadState=lambda reason,phase,band:markers.update(reload_next_band=band),
+                       fixture_reboot=lambda:markers.update(reboot=True))
+            try:run(handoff,env)
+            except NativeError:assert scenario=='native-error'
+            assert markers.get('reboot',False)==(scenario!='native-error')
+            assert markers['phase']=='LAND_ASSIST' and markers['reload_next_band']=='LANDING'
+            assert removed==([env['NEXTNODE']] if scenario=='handoff' else [])
+        else:assert bool(removed)==result,scenario
+        assert env['throttle']==0
         # The provider-specific lock expression must still command zero both
         # before preflight and when relinquishing the live command callback.
         assert commands[0]==0

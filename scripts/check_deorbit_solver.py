@@ -426,7 +426,7 @@ def check_resume_and_cpu():
                                        ('SUB_ORBITAL',False,0,False),('ORBITING',True,0,False),
                                        ('ORBITING',False,1,False)):
         calls = []
-        env = dict(fixtureAdmission=NS(CALL=lambda *args:allowed),
+        env = dict(fixtureAdmission=NS(CALL=lambda *args:allowed),_landingSpentNodes=[],
                    HASNODE=True,NEXTNODE=NS(DELTAV=NS(MAG=15),ETA=500),
                    SHIP=NS(STATUS=status,PERIAPSIS=15000,BODY=NS(NAME='Minmus')),
                    LANDING_SKIP_TARGET_SEARCH=skip,
@@ -445,7 +445,7 @@ def check_resume_and_cpu():
         events,config = [],NS(IPU=prior)
         env = dict(CONFIG=config,LANDING_MIN_IPU=2000,LANDING_REQUIRE_SITE=0,LANDING_SITE_SCAN_ENABLE=int(refined),
                    LEXICON=lambda *xs:Lex(zip(xs[::2],xs[1::2])),
-                   _landingTargetPassUT=4607,
+                   _landingTargetPassUT=4607,_landingSpentNodes=[],
                    landingResolveTarget=lambda: dict(FOUND=True,LAT=19,LNG=129),
                    selectScanSatLandingSite=lambda *args: dict(FOUND=refined,LAT=19.2,LNG=129.1,SLOPE=2,DIST=400),
                    _landingWriteTargetOverrides=lambda: events.append(('persist',)),

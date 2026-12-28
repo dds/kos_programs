@@ -8,7 +8,7 @@ import numpy as np
 import check_deorbit_solver as solver
 import check_espoir_fleet as fleet
 from check_codebase import ROOT, function_body
-from check_runtime_contracts import run, KList
+from check_runtime_contracts import run, KList, deorbit_node_helpers
 from check_deorbit_geometry import evaluate, Geo, Vec
 
 
@@ -604,10 +604,10 @@ def check_long_coast_admission():
     source=source.split('    SET SAS TO FALSE.',1)[0]
     source=re.sub(r'PRINT "[^"]*"\.', '', source)
     source=re.sub(r'WAIT UNTIL (.*?)\.(?=\s*\n)',r'UNTIL \1 { WAIT 0.02. }',source,flags=re.S)
-    for scenario in ('accepted','rewarp','late-warp','warp-abort','refined','refine-too-late','final-geometry','final-light','geometry-rejected','light-changed','cache-lost','abort','body-changed','removed','unhealthy','expired','no-owned-alarm'):
+    for scenario in ('accepted','rewarp','late-warp','warp-abort','refined','refine-too-late','final-geometry','final-light','geometry-rejected','light-changed','cache-lost','abort','body-changed','removed','unhealthy','expired','no-owned-alarm','reloaded','edited'):
         events=[]
-        node=NS(TIME=100000,DELTAV=NS(MAG=10))
-        ship=NS(BODY='Mun',MASS=1,AVAILABLETHRUST=10,CONTROL=NS(PILOTMAINTHROTTLE=.2))
+        node=NS(TIME=100000,DELTAV=NS(MAG=10),RADIALOUT=0,NORMAL=0,PROGRADE=-10)
+        ship=NS(BODY=NS(NAME='Mun'),MASS=1,AVAILABLETHRUST=10,CONTROL=NS(PILOTMAINTHROTTLE=.2))
         env=dict(nd=node,targetLat=44.593,targetLng=-24.926,TIME=NS(SECONDS=0),SHIP=ship,
                  KUNIVERSE=NS(TIMEWARP=NS(ISSETTLED=True)),ABORT=False,HASNODE=True,ROUND=round,
                  vesselNeedsStage=lambda:False,
@@ -630,6 +630,9 @@ def check_long_coast_admission():
             if scenario=='abort':env['ABORT']=True
             if scenario=='body-changed':ship.BODY='Kerbin'
             if scenario=='removed':env['HASNODE']=False
+            if scenario in ('reloaded','edited'):
+                env['NEXTNODE']=NS(**vars(node))
+                if scenario=='edited':env['NEXTNODE'].RADIALOUT=1
             return 1
         def warp(deadline,*args):
             events.append(('warp',deadline))
@@ -656,14 +659,18 @@ def check_long_coast_admission():
                     clock.ISSETTLED=False
         def admission(nd,lat,lng):
             assert env['WARP']==0 and clock.ISSETTLED
+            assert nd is env['NEXTNODE']
             events.append(('geometry',lat,lng))
-            if scenario=='refined':node.DELTAV.MAG=22
+            if scenario=='refined':
+                node.DELTAV.MAG=22
+                node.PROGRADE=-22
             if scenario=='refine-too-late':env['TIME'].SECONDS=node.TIME-4
             return scenario!='geometry-rejected' and (scenario!='final-geometry' or len([e for e in events if e[0]=='geometry'])<2)
         env.update(landingLightNodeAllowed=light,enterSolarCoast=solar,coastAutoWarp=warp,
                    trySolarHoldTick=tick,fixture_wait=wait,beforeBurn=NS(CALL=admission))
+        deorbit_node_helpers(env,node)
         result=run(source,env)
-        accepted=scenario in ('accepted','rewarp','refined','cache-lost','unhealthy','no-owned-alarm')
+        accepted=scenario in ('accepted','rewarp','refined','cache-lost','unhealthy','no-owned-alarm','reloaded')
         assert result is (None if accepted else False),(scenario,result)
         names=[event[0] for event in events]
         assert names.index('alarm')<names.index('solar')
