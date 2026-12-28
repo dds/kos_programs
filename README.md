@@ -2238,6 +2238,15 @@ stay on. There is no timeout or default launch. Press one key at 1×.
 3. **Exit to the kOS prompt** keeps the review checkpoint. Use `REBOOT.`
    to reopen the menu. The prompt also lists manual commands.
 
+For a tipped lander on an airless moon, choose **3** and make a quicksave.
+At 1×, leave the legs deployed, use the upright control point, disable SAS,
+RCS and other attitude controllers, and set zero throttle. Once stationary,
+run `RUNPATH("0:/cmd/rightlander.ks").` with a link. This attempts one
+wheel turn up from the ground. Any terminal key releases steering. It
+never commands the engine, gear or staging. A stall means the wheel may
+lack leverage. Check all feet after steering releases before considering
+a hop or launch. The surface review checkpoint is unchanged.
+
 For a Minmus site beyond hop range, choose **3**, select the waypoint,
 run `RUNPATH("0:/cmd/visit.ks").` and `REBOOT.`. This orbital excursion
 also returns to science and review with the Kerbin return preserved.
