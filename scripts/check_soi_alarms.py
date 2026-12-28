@@ -4,12 +4,23 @@ from types import SimpleNamespace as NS
 
 import check_landing_guidance as ks
 import check_midcourse as mid
-from check_codebase import ROOT, function_body
+from check_codebase import ROOT, closure, dependency_tables, function_body, mask
 from check_runtime_contracts import KList, run
 
-SOURCE=(ROOT/'lib/orbit.ks').read_text()+'\n'+mid.SOURCE
+SOURCE=(ROOT/'lib/soi_wait.ks').read_text()+'\n'+mid.SOURCE
 SOURCE=SOURCE.replace('WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.','fixture_settle().')
 ks.SOURCES=SOURCE+'\n'+ks.SOURCES
+
+
+def check_soi_loads():
+    deps, phases, _ = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
+    for path in (ROOT/'lib').glob('*.ks'):
+        code = mask(path.read_text()).lower()
+        if 'ensuresoialarm(' in code or 'waitforsoi(' in code:
+            assert 'soi_wait' in closure([path.stem], deps), path
+    for phase in ('land_deorbit','land_assist','launch','park'):
+        assert 'soi_wait' not in closure(phases[phase], deps),phase
+    print('PASS: SOI alarm and coast callers load the transfer helpers without caching them for descent or surface ascent')
 
 
 def fixture():
@@ -203,6 +214,7 @@ def check_optional_kac_and_solar_order():
 
 
 if __name__=='__main__':
+    check_soi_loads()
     check_soi_reuse_and_stale_cache()
     check_midpoint_and_final_alarm_independence()
     check_correction_refreshes_actual_soi()

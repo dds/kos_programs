@@ -708,7 +708,7 @@ def check_soi_coast_keeps_steering():
         def tick(dt):
             clock.SECONDS+=dt
             if clock.SECONDS>=30:ship.ORBIT.BODY=sun
-        source=function_body((ROOT/'lib/orbit.ks').read_text(),'waitForSOI')
+        source=function_body((ROOT/'lib/soi_wait.ks').read_text(),'waitForSOI')
         env=dict(targetBody=sun,pollInterval=5,SHIP=ship,TIME=clock,PHASES_HAS_SOLAR=solar,
             ADDONS=NS(KAC=NS(AVAILABLE=kac)),COAST_HEALTH_CHECK=0,COAST_AUTO_WARP_MIN=60,
             ensureSoiAlarm=lambda *_:events.append('alarm') or 'soi',orientForSolar=aim,
