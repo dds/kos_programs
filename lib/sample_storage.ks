@@ -47,6 +47,7 @@ LOCAL FUNCTION _sampleInventory {
     PARAMETER collect.
     PARAMETER lowTag.
     PARAMETER surface.
+    PARAMETER entry.
     LOCAL box IS sampleBox().
     IF box = 0 OR ABORT { RETURN FALSE. }
     LOCAL inventory IS _sampleBoxCounts(box).
@@ -55,6 +56,10 @@ LOCAL FUNCTION _sampleInventory {
     LOCAL lowOk IS TRUE.
     LOCAL reserved IS 0.
     LOCAL loose IS FALSE.
+    // A new crew report can stay in the returning Onion. Only grant
+    // this exception at entry, with the actual root and box verified.
+    LOCAL onionEntry IS entry AND stateGet("vehicle","") = "4A1"
+        AND stateGet("phase","") = "SAMPLE_ENTRY" AND sampleOnionReady().
     FOR part IN SHIP:PARTS {
         LOCAL index IS 0.
         UNTIL index >= part:MODULES:LENGTH {
@@ -70,11 +75,15 @@ LOCAL FUNCTION _sampleInventory {
                 IF instrument:HASDATA {
                     // Let the shared pulse acknowledge the deployment first.
                     IF pending:HASKEY(key) OR instrument:DATA:LENGTH = 0 { RETURN FALSE. }
-                    SET loose TO TRUE.
-                    FOR datum IN instrument:DATA {
-                        // Identical landed Goo readings share one stock container slot.
-                        IF NOT surface OR NOT inventory:HASKEY(datum:TITLE) {
-                            _sampleCount(inventory,datum:TITLE).
+                    IF onionEntry AND part = SHIP:ROOTPART {
+                        mLog("STATS sample-entry retained pod records="+instrument:DATA:LENGTH).
+                    } ELSE {
+                        SET loose TO TRUE.
+                        FOR datum IN instrument:DATA {
+                            // Identical landed Goo readings share one stock container slot.
+                            IF NOT surface OR NOT inventory:HASKEY(datum:TITLE) {
+                                _sampleCount(inventory,datum:TITLE).
+                            }
                         }
                     }
                 }
@@ -102,8 +111,20 @@ LOCAL FUNCTION _sampleInventory {
         // experiment. Re-read after collection before protecting additions.
         LOCAL stored IS _sampleBoxCounts(box).
         LOCAL prior IS stateGet("sample_manifest",LEXICON()).
-        IF ABORT OR NOT _sampleContains(stored,prior) OR NOT _sampleContains(stored,inventory) {
-            RETURN FALSE.
+        IF ABORT OR NOT _sampleContains(stored,prior) { RETURN FALSE. }
+        IF NOT _sampleContains(stored,inventory) {
+            // One bounded transfer of new readings before the rack is lost.
+            // Never rewrite the manifest on a failed or incomplete transfer.
+            IF NOT onionEntry OR NOT sampleIdle() OR SHIP:BODY:NAME <> "Kerbin"
+                    OR SHIP:ALTITUDE <= SHIP:BODY:ATM:HEIGHT { RETURN FALSE. }
+            mLog("STATS sample-entry collecting new experiment readings before release").
+            box:COLLECTALL().
+            WAIT 1.
+            IF NOT sampleIdle() OR NOT sampleOnionReady() { RETURN FALSE. }
+            SET stored TO _sampleBoxCounts(box).
+            IF NOT _sampleContains(stored,prior) OR NOT _sampleContains(stored,inventory) {
+                RETURN FALSE.
+            }
         }
         IF NOT _sampleContains(prior,stored) {
             stateSet("sample_manifest",stored).
@@ -117,12 +138,16 @@ LOCAL FUNCTION _sampleInventory {
 GLOBAL FUNCTION sampleInventory {
     PARAMETER collect.
     PARAMETER lowTag.
-    RETURN _sampleInventory(collect,lowTag,FALSE).
+    RETURN _sampleInventory(collect,lowTag,FALSE,FALSE).
 }
 
 GLOBAL FUNCTION sampleSurfaceStored {
     PARAMETER collect.
-    RETURN _sampleInventory(collect,"",TRUE).
+    RETURN _sampleInventory(collect,"",TRUE,FALSE).
+}
+
+GLOBAL FUNCTION sampleOnionEntryStored {
+    RETURN _sampleInventory(FALSE,"",TRUE,TRUE).
 }
 
 // The Onion releases its bottom node, while the root and the entire

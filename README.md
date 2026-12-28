@@ -259,6 +259,9 @@ Do not add a second `return_decoupler`.
    Kerbin Pe and uses the Pug for optional entry braking. The Onion releases
    its lower stack at 53 km if airspeed exceeds 2,700 m/s there, otherwise
    at 50.5 km. Test separation, heating and parachutes uncrewed first.
+   At entry a new crew report can stay in the Onion. The computer tries
+   Collect All once for new instrument readings before braking and checks
+   the ScienceBox again. All earlier boxed records must still be present.
 
 **4A1 return targeting is experimental.** Both moon lander profiles set
 `CAPSULE_KSC_DV` to 20 m/s. Set it to zero before surface return setup

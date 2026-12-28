@@ -389,8 +389,9 @@ GLOBAL FUNCTION phaseSampleEntry {
         // Turn while the propulsion stack can still contribute torque.
         _aerobrakeOrient().
     }
-    IF plan:HASKEY("releaseAlt") AND NOT sampleSurfaceStored(FALSE) {
-        mLogError("Sample inventory changed before release. Inspect the ScienceBox.").
+    IF plan:HASKEY("releaseAlt") AND ((onion AND NOT sampleOnionEntryStored())
+            OR (NOT onion AND NOT sampleSurfaceStored(FALSE))) {
+        mLogError("ScienceBox verification failed. Check prior records and loose experiments before release.").
         yieldToPrompt(). RETURN.
     }
     SET dc TO sampleSeparator("return_decoupler").

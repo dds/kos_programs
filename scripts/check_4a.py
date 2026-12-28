@@ -248,7 +248,8 @@ def onion_entry():
     from check_sample_return import ENTRY, Record, V, solar_fixture
     from check_relay_constellation import invoke
 
-    for fault in ("ok", "assisted", "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "lost-science"):
+    for fault in ("ok", "assisted", "crew-report", "rack-data", "failed-transfer", "pending",
+                  "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "lost-science"):
         env, saved, home = solar_fixture()
         ship = env["SHIP"]
         events = []
@@ -284,7 +285,7 @@ def onion_entry():
         ship.ORBIT = NS(BODY=home,HASNEXTPATCH=False,ECCENTRICITY=.91)
         ship.PERIAPSIS, ship.ALTITUDE, ship.VERTICALSPEED, ship.Q = 46000,400000,-100,0
         ship.FACING = ship.SRFRETROGRADE = NS(FOREVECTOR=V((1,0,0)))
-        saved.update(vehicle="4A1",mission_id="kerbin_return",launch_time=500,
+        saved.update(vehicle="4A1",mission_id="kerbin_return",launch_time=500,phase="SAMPLE_ENTRY",
                      sample_manifest=Record({"Mun Goo":1}),
                      sample_plan=Record(core="cpu",mission="kerbin_return",capsule="pod",
                                         launch=500,releaseAlt=0,firstPass=False))
@@ -298,13 +299,28 @@ def onion_entry():
                    aerobrakeApEntryEta=lambda _:300,thrustCutoffOk=lambda:True,
                    aerobrakeEntryOnly=lambda:False,phaseAerobrake=lambda:events.append("entry"),
                    mLogError=lambda *_:None,yieldToPrompt=lambda:events.append("hold"))
-        assert bool(env["sampleOnionReady"]()) == (fault in ("ok","assisted","unconfirmed","lost-science")),fault
+        assert bool(env["sampleOnionReady"]()) == (fault not in ("no-rack","wrong-side","wrong-core","no-ablator","no-chute")),fault
+        if fault in ("crew-report","rack-data","failed-transfer","pending","lost-science"):
+            def experiment(part,title):
+                part.MODULES=Items(["ModuleScienceExperiment"])
+                exp=NS(ISTYPE=lambda kind:kind=="ScienceExperimentModule",HASDATA=True,DATA=Items([NS(TITLE=title)]))
+                part.GETMODULEBYINDEX=lambda _:exp
+            experiment(pod,"Mun high crew report")
+            experiment(rack,"Mun Goo" if fault in ("crew-report","pending") else "Mun orbital materials")
+            if fault=="pending":
+                saved["science_flight_pending"]=Record({"pod:0":"deploying"})
+            def collect():
+                events.append("collect")
+                if fault=="rack-data":
+                    data.append(NS(TITLE="Mun orbital materials"))
+            box.GETMODULE=lambda _:NS(DATA=data,COLLECTALL=collect)
+            assert not env["sampleSurfaceStored"](False) and not events
         if fault=="ok":
             lookup = ship.PARTSNAMED
             ship.PARTSNAMED = lambda _:Items()
             assert env["sampleOnionReady"](False) and not env["sampleOnionReady"]()
             ship.PARTSNAMED = lookup
-        if fault=="assisted":
+        if fault in ("assisted","crew-report","rack-data","failed-transfer","pending"):
             saved["sample_plan"].update(releaseAlt=50500,firstPass=True)
             ship.NAME="4A1"
             ship.AIRSPEED=2780
@@ -320,14 +336,21 @@ def onion_entry():
                        aerobrakeApAssist=assist,_sampleGate=0,_sampleTurning=False,
                        _sampleReleaseOnDescent=lambda:invoke(ENTRY,"_sampleReleaseOnDescent",env))
         env["phaseSampleEntry"]()
-        if fault in ("ok","assisted"):
-            if fault=="assisted":
-                assert events.pop(2)=="assist" and saved["sample_manifest"]=={"Mun Goo":1}
+        if fault in ("ok","assisted","crew-report","rack-data"):
+            if fault!="ok":
+                expected={"Mun Goo":1}
+                if fault=="rack-data":
+                    assert events.pop(2)=="collect"
+                    expected["Mun orbital materials"]=1
+                assert events.pop(2)=="assist" and saved["sample_manifest"]==expected
 
             assert events==["wait","aim","release","entry"],events
             env["phaseSampleEntry"]()
             assert events==["wait","aim","release","entry","entry"]
         else:
+            if fault in ("pending","failed-transfer","lost-science"):
+                assert events.count("collect")==int(fault=="failed-transfer") and "assist" not in events
+                assert saved["sample_manifest"]=={"Mun Goo":1}
             if fault=="unconfirmed":env["phaseSampleEntry"]()
             assert "entry" not in events and events[-1]=="hold" and events.count("release")==int(fault=="unconfirmed"),(fault,events)
     print("PASS: Onion assisted and vacuum release, retained stack, manifest, failed separation and reboot interlocks")
