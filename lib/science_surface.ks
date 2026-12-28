@@ -81,6 +81,13 @@ GLOBAL FUNCTION phaseSurfaceScience {
     }
     LOCAL alarm IS "".
     LOCAL storeOnly IS SCIENCE_SURFACE_STORE > 0.
+    IF SCIENCE_MANUAL <> 0 {
+        IF storeOnly {
+            mLogError("Sample return requires automatic collection and verification. Check mission settings.").
+            yieldToPrompt(). RETURN.
+        }
+        PRINT "Manual surface science. Use experiment part menus to collect or transmit.".
+    }
     IF storeOnly { PRINT "Sample return active. Keeping all readings aboard for ScienceBox collection.". }
     IF deadline > TIME:SECONDS {
         SET alarm TO kacEnsureAlarm("Surface science review: " + groundBody:NAME,deadline,
@@ -88,15 +95,15 @@ GLOBAL FUNCTION phaseSurfaceScience {
     }
     mLog("STATS surface-science setup body=" + groundBody:NAME
         + " deadline=" + deadline + " alarm=" + alarm + " resident=True storeOnly=" + storeOnly
-        + " minTxEC=" + SCIENCE_SURFACE_MIN_EC).
+        + " manual=" + SCIENCE_MANUAL + " minTxEC=" + SCIENCE_SURFACE_MIN_EC).
     LOCAL txPaused IS FALSE.
     LOCAL ready IS TRUE.
     UNTIL ABORT OR TIME:SECONDS >= deadline {
         SET ready TO _scienceSurfaceReady(groundBody,groundStatus).
         IF NOT ready OR TIME:SECONDS >= deadline { BREAK. }
-        // Remain at1x so native data gathering and transmission can progress.
+        // Remain at 1x so native data gathering and transmission can progress.
         // Never turn the landed probe to search for solar power.
-        IF NOT storeOnly {
+        IF SCIENCE_MANUAL = 0 AND NOT storeOnly {
             LOCAL charge IS shipPowerFraction().
             LOCAL lowPower IS NOT (charge >= SCIENCE_SURFACE_MIN_EC).
             IF lowPower <> txPaused {
@@ -104,7 +111,7 @@ GLOBAL FUNCTION phaseSurfaceScience {
                 mLog("STATS surface-science txPowerHold=" + txPaused + " ec=" + ROUND(charge,3)).
             }
         }
-        scienceFlightPulse(context,NOT storeOnly AND NOT txPaused).
+        IF SCIENCE_MANUAL = 0 { scienceFlightPulse(context,NOT storeOnly AND NOT txPaused). }
         WAIT MIN(1,MAX(0.1,deadline-TIME:SECONDS)).
     }
     SET WARP TO 0.

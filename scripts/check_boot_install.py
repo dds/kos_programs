@@ -265,7 +265,7 @@ def check_retired_espoir_profile():
     before=state.copy()
     assert env['bootApplyMissionConfig'](vehicle,old,True)
     assert state==before and env['MISSION_ID']==old
-    assert env['MISSION_ASSIST_SCIENCE']==1 and env['SCIENCE_ENTRY_MOON']=='IKE'
+    assert env['SCIENCE_MANUAL']==1 and env['MISSION_ASSIST_SCIENCE']==0 and env['SCIENCE_ENTRY_MOON']=='IKE'
     assert env['LAUNCH_PLANE_MODE']=='INTERPLANETARY'
     assert env['TRANSFER_SCAN_SAMPLES_PER_ORBIT']==16
     cached='1:/missions/Espoir/duna_lander.ksm'
@@ -277,14 +277,14 @@ def check_retired_espoir_profile():
     assert env['bootPruneMissionPlans'](vehicle,old)==1
     assert cached in files and '1:/missions/Espoir/duna_science_impact.ksm' not in files
     events.clear();env['HOMECONNECTION'].ISCONNECTED=False
-    env['MISSION_ASSIST_SCIENCE']=0
+    env['MISSION_ASSIST_SCIENCE']=1
     assert env['bootApplyMissionConfig'](vehicle,old,False)
-    assert state==before and env['MISSION_ASSIST_SCIENCE']==1
+    assert state==before and env['SCIENCE_MANUAL']==1 and env['MISSION_ASSIST_SCIENCE']==0
     assert all(row[0]=='run' and row[1].startswith('1:/') for row in events)
     # The operator's explicit flag beats legacy compatibility on every boot.
-    env['applyKnownMissionState']=lambda:env.update(MISSION_ASSIST_SCIENCE=0)
+    env['applyKnownMissionState']=lambda:env.update(MISSION_ASSIST_SCIENCE=1)
     assert env['bootApplyMissionConfig'](vehicle,old,False)
-    assert env['MISSION_ASSIST_SCIENCE']==0 and state==before
+    assert env['MISSION_ASSIST_SCIENCE']==1 and state==before
     # A craft offline before its first update retains its old cached source.
     env,files,events,state=fixture(False)
     state.update(mission_id=old,phase='SCIENCE_ENTRY')
@@ -295,7 +295,7 @@ def check_retired_espoir_profile():
     assert env['bootApplyMissionConfig'](vehicle,old,False)
     assert env['bootPruneMissionPlans'](vehicle,old)==0
     assert state['phase']=='SCIENCE_ENTRY' and env['MISSION_ID']==old
-    assert env['MISSION_ASSIST_SCIENCE']==1
+    assert env['SCIENCE_MANUAL']==1 and env['MISSION_ASSIST_SCIENCE']==0
     assert env['bootMissionProfileId'](Text('RO9'),old)==old
     assert env['bootMissionProfileId'](vehicle,Text('ike_lander'))=='ike_lander'
     print('PASS: retired Espoir id loads canonical bytecode online/offline without changing science/assist/phase/alarm identity; cleanup retains its real provider, explicit sampling override wins and legacy-only offline cache survives')

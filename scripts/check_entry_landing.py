@@ -155,7 +155,7 @@ def check_resident_science_and_terminal():
     science=(ROOT/'lib/science_entry.ks').read_text()
     science=science.replace('BRAKES ON.','fixture_brakes().')
     science=science.replace('stateGetNum("launch_time",0)+":"+primary:NAME','fixtureStamp()+":"+primary:NAME')
-    for outcome in ('surface','abort','pilot','weak-power'):
+    for outcome in ('surface','manual','abort','pilot','weak-power'):
         env,ship,state,events=fixture()
         if outcome=='weak-power':
             ship.AVAILABLETHRUST=1;env['ENTRY_LANDING_REQUIRE_POWER']=0
@@ -165,7 +165,7 @@ def check_resident_science_and_terminal():
         def wait(dt):
             env['TIME'].SECONDS+=dt
             if env['TIME'].SECONDS>=start+1.2:
-                if outcome in ('surface','weak-power'):ship.STATUS='LANDED'
+                if outcome in ('surface','manual','weak-power'):ship.STATUS='LANDED'
                 if outcome=='abort':env['ABORT']=True
                 if outcome=='pilot':ship.CONTROL.PILOTMAINTHROTTLE=.5
         create=env['entryLandingCreate'];tick=env['entryLandingTick']
@@ -175,7 +175,7 @@ def check_resident_science_and_terminal():
             SCIENCE_ENTRY_BANDS=Map(Duna=KList([140000,12000])),
             SCIENCE_ENTRY_PREPARE_LEAD=180,SCIENCE_ENTRY_MAX_PASSES=3,
             SCIENCE_ENTRY_MIN_EC=.05,SCIENCE_ENTRY_MOON_MIN_PE=20000,SCIENCE_ENTRY_MOON='',SCIENCE_ENTRY_CHUTES=1,
-            MISSION_ASSIST_SCIENCE=0,HOMECONNECTION=NS(ISCONNECTED=True),
+            SCIENCE_MANUAL=int(outcome=='manual'),MISSION_ASSIST_SCIENCE=0,HOMECONNECTION=NS(ISCONNECTED=True),
             missionTargetBody=lambda:ship.BODY,fixture_settle=lambda:None,fixtureStamp=lambda:'1000',
             fixture_wait=wait,fixture_brakes=lambda:events.append('brakes'),
             stateSet=lambda key,value:state.update({key:value}),
@@ -190,11 +190,14 @@ def check_resident_science_and_terminal():
         # observed by both the resident loop and its callback functions.
         try:ks.execute(prepared(science,'phaseScienceEntry')[2],env)
         except ks.Returned:pass
-        assert len(samples)>=3 and len(ticks)>=(3 if outcome=='weak-power' else 20) and ctxs
+        if outcome=='manual':
+            assert not samples and env['TIME'].SECONDS<start+2
+        else:assert len(samples)>=3
+        assert len(ticks)>=(3 if outcome=='weak-power' else 20) and ctxs
         assert all(b-a<(.51 if outcome=='weak-power' else .06) for a,b in zip(ticks,ticks[1:]))
         assert env['entryLandingThrottle'](ctxs[0])==0
         assert events.count('cutoff')>=2 and 'chute-request' in events
-        assert ('advance' in events)==(outcome in ('surface','weak-power'))
+        assert ('advance' in events)==(outcome in ('surface','manual','weak-power'))
         assert ('held' in events)==(outcome=='pilot'),(outcome,events)
         if outcome=='weak-power':
             assert not any(isinstance(e,tuple) and 'LOCK THROTTLE TO entryLandingThrottle' in e[1] for e in events)

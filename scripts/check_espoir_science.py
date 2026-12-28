@@ -51,12 +51,17 @@ def check_profile_and_boot():
     for phase in cfg['SEQUENCE']:
         assert phase.lower() in phases and closure(phases[phase.lower()], deps)
     entry_libs = closure(phases['science_entry'], deps)
-    assert {'science_entry','science_flight','solar','thrust_cutoff','aerobrake_ap_math'} <= entry_libs
+    assert cfg['SCIENCE_MANUAL']==1 and 'science_flight' not in entry_libs
+    assert {'science_entry','solar','thrust_cutoff','aerobrake_ap_math'} <= entry_libs
     assert not {'descent','landing_main','duna_ike_setup','maneuver'} & entry_libs
     assert bands['science_entry'] == ['science_entry']
     bindings = function_body((ROOT/'lib/dependencies.ks').read_text(),'dependencyBindPhase')
     assert 'phaseScienceEntry@' in bindings
     cache_src = (ROOT/'lib/mission_type.ks').read_text()
+    for manual,moon in ((1,0),(1,1),(0,0)):
+        roots=run(cache_src,'missionTypeConditionalRoots',dict(bandKey='SCIENCE_ENTRY',
+            SCIENCE_MANUAL=manual,MISSION_ASSIST_SCIENCE=moon,ENTRY_POWERED_LANDING=1,LIST=KList))
+        assert 'entry_landing' in roots and ('science_flight' in roots)==(not manual or bool(moon))
     for band in ('XFER_BPLANE','XFER_ARRIVE','SCIENCE_ENTRY','LAUNCH'):
         roots = run(cache_src,'missionTypeCacheRoots',dict(bandKey=band,currentPhase="",SEQUENCE=KList(cfg['SEQUENCE']),
                     missionTypeConditionalRoots=lambda _:KList(['entry_landing']),
@@ -308,6 +313,7 @@ def check_phase_lifecycle():
         cfg=read_settings(PROFILE,{})
         saved['mission_id']=cfg['MISSION_ID']
         env.update(cfg)
+        env['SCIENCE_MANUAL']=0 # Exercise the optional automatic policy.
         env['ENTRY_POWERED_LANDING']=0 # Isolate shared science lifecycle; controller separately integrated.
         env['SCIENCE_ENTRY_BANDS']=Map({key:KList(value) for key,value in cfg['SCIENCE_ENTRY_BANDS'].items()})
         env.update(ABORT=False,HASNODE=False,WARP=4,SAS=True,xferSeq=KList(cfg['SEQUENCE']),
@@ -423,7 +429,7 @@ def check_optional_flyby_sampling():
     command=(ROOT/'cmd/flybyscience.ks').read_text()
     for enabled in (0,1):
         env,primary=entry_fixture();calls=[]
-        env.update(MISSION_ASSIST_SCIENCE=enabled,SCIENCE_ENTRY_MIN_EC=.05,
+        env.update(SCIENCE_MANUAL=0,MISSION_ASSIST_SCIENCE=enabled,SCIENCE_ENTRY_MIN_EC=.05,
                    scienceFlightPulse=lambda *args:calls.append(args),
                    scienceEntryContext=lambda:env['SHIP'].BODY.NAME,shipPowerFraction=lambda:1,
                    primary=primary)
@@ -432,6 +438,14 @@ def check_optional_flyby_sampling():
         env['SHIP'].BODY=NS(NAME='IKE')
         run(ENTRY,'scienceEntrySample',env)
         assert calls==([('DUNA',True),('IKE',True)] if enabled else [('DUNA',True)])
+        calls.clear()
+        env['SCIENCE_MANUAL']=1
+        env['SHIP'].BODY=primary
+        run(ENTRY,'scienceEntrySample',env)
+        assert not calls
+        env['SHIP'].BODY=NS(NAME='IKE')
+        run(ENTRY,'scienceEntrySample',env)
+        assert calls==([('IKE',True)] if enabled else [])
         # Turning sampling off must not waive the same native encounter gate.
         env['SHIP'].ORBIT=NS(BODY=env['SHIP'].BODY,PERIAPSIS=10000,HASNEXTPATCH=False)
         assert not run(ENTRY,'_scienceEntryMoonCheck',env)
@@ -449,7 +463,7 @@ def check_optional_flyby_sampling():
         assert saved==before and bool(writes)==accepted
         if accepted:assert writes==[dict(MISSION_ASSIST_SCIENCE=enabled)]
         assert settings['AEROBRAKE_AP_RESERVE_DV']==10 and settings['BPLANE_TRIM_RESERVE_DV']==50
-    print('PASS: one persisted boolean controls optional moon science, primary science always samples, disabled science retains unsafe-Ike refusal, and command preserves mission/phase/alarms/budgets')
+    print('PASS: one persisted boolean controls optional moon science, manual primary never samples, disabled science retains unsafe-Ike refusal, and command preserves mission/phase/alarms/budgets')
 
 
 if __name__=='__main__':

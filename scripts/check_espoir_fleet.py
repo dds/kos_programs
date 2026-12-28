@@ -348,12 +348,21 @@ def check_lander_provider_and_radio_policy():
     policy = (ROOT/'lib/mission_type.ks').read_text()
     deps,phases,bands = dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     assert bands['surface_science'] == ['surface_science']
-    assert closure(['science_surface'],deps) == {'science_surface','science_flight','thrust_cutoff','power','sample_storage'}
+    assert closure(['science_surface'],deps) == {'science_surface','thrust_cutoff','power'}
+    assert cfg['SCIENCE_MANUAL']==profile('moho_lander')['SCIENCE_MANUAL']==1
+    for band in ('SURFACE_SCIENCE','LANDING'):
+        for manual in (0,1):
+            roots=execute(function_body(policy,'missionTypeConditionalRoots'),
+                dict(bandKey=band,SCIENCE_MANUAL=manual,LANDING_FLEXIBLE_SITE=0,
+                     SEQUENCE=Items(['SURFACE_SCIENCE']),LIST=lambda *xs:Items(xs)))
+            loaded=closure(roots+phases['surface_science'],deps)
+            for lib in ('science_flight','sample_storage'):
+                assert (lib in loaded)==(not manual)
     assert 'power' in closure(['solar'],deps)
     for wanted in (False,True):
         seq = Items(['LAND_ASSIST','SURFACE_SCIENCE','DONE'] if wanted else ['LAND_ASSIST','DONE'])
         roots = execute(function_body(policy,'missionTypeConditionalRoots'),
-                        dict(bandKey='LANDING',LANDING_FLEXIBLE_SITE=cfg['LANDING_FLEXIBLE_SITE'],SEQUENCE=seq,LIST=lambda *xs:Items(xs)))
+                        dict(bandKey='LANDING',SCIENCE_MANUAL=cfg['SCIENCE_MANUAL'],LANDING_FLEXIBLE_SITE=cfg['LANDING_FLEXIBLE_SITE'],SEQUENCE=seq,LIST=lambda *xs:Items(xs)))
         loaded = closure(roots+phases['land_assist'],deps)
         assert {'landing_coast','landing_brake'} <= loaded
         assert ('science_surface' in loaded) == wanted
@@ -377,7 +386,7 @@ def surface_fixture(saved=None):
             CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0))
     events=[]
     env=dict(SHIP=ship,TIME=NS(SECONDS=100),ABORT=False,WARP=0,SAS=True,
-             SCIENCE_SURFACE_STORE=0,SCIENCE_SURFACE_DWELL=10,SCIENCE_SURFACE_MIN_EC=.05,
+             SCIENCE_MANUAL=0,SCIENCE_SURFACE_STORE=0,SCIENCE_SURFACE_DWELL=10,SCIENCE_SURFACE_MIN_EC=.05,
              missionTargetBody=lambda:primary,thrustCutoffOk=lambda:events.append('cutoff') or True,
              stateGet=lambda key,default='':saved.get(key,default),
              stateGetNum=lambda key,default=0:saved.get(key,default),
@@ -428,6 +437,21 @@ def check_surface_power_provider():
 
 
 def check_surface_session_and_reboot():
+    for cfg in (profile('duna_lander'),profile('ike_lander')['IKE_MISSION_SETTINGS'],profile('moho_lander')):
+        env,saved,events=surface_fixture()
+        env.update(SCIENCE_MANUAL=cfg['SCIENCE_MANUAL'],SCIENCE_SURFACE_DWELL=cfg['SCIENCE_SURFACE_DWELL'])
+        del env['scienceFlightPulse'],env['shipPowerFraction']
+        saved['science_flight_pending']={'sensor':'unclaimed'}
+        surface_run(env)
+        assert 'brakes' in events and ('alarm',700) in events and 'advance' in events
+        assert env['TIME'].SECONDS==700 and saved['science_flight_pending']=={'sensor':'unclaimed'}
+        events.clear()
+        surface_run(env)
+        assert 'advance' in events and env['TIME'].SECONDS==700 and ('alarm',700) not in events
+    env,saved,events=surface_fixture()
+    env.update(SCIENCE_MANUAL=1,SCIENCE_SURFACE_STORE=1)
+    surface_run(env)
+    assert 'held' in events and 'advance' not in events
     for case in ('session','no-kac','no-link','low-power','abort','takeoff','body-change','reboot','full-dwell','splashed','splash-transition'):
         env,saved,events=surface_fixture()
         if case in ('splashed','splash-transition'):

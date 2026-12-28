@@ -17,6 +17,7 @@ def fixture(name='duna_orbital_surveyor',kac=True,time_scale=1,repeated=False):
     cfg=profile(name)
     env.update(cfg)
     env.setdefault('MISSION_ASSIST_SCIENCE',0)
+    if env.get('SCIENCE_ENTRY_MOON')=='IKE':env['SCIENCE_ENTRY_MOON']='Ike'
     # Native lexicons compare string keys without case. Match body spelling
     # in this small fixture map, which otherwise uses Python dict semantics.
     bands=cfg.get('SCIENCE_ENTRY_BANDS',Map())
@@ -32,7 +33,7 @@ def fixture(name='duna_orbital_surveyor',kac=True,time_scale=1,repeated=False):
         mLogSummary=lambda row:events.append(('log',row)),mLogError=lambda row:events.append(('error',row)),
         missionOverrideUpdate=lambda values:overrides.append(values),
         MISSION_ASSIST_SETTINGS=cfg['MISSION_ASSIST_SETTINGS'],
-        scienceEntryContext=lambda:'context',shipPowerFraction=lambda:1,
+        scienceEntryContext=lambda:env['SHIP'].BODY.NAME,shipPowerFraction=lambda:1,
         scienceFlightPulse=lambda *args:events.append(('science',args)),
         SCIENCE_ENTRY_BANDS=science_bands,SCIENCE_ENTRY_MIN_EC=.05)
     deps,phases,bands=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
@@ -148,7 +149,7 @@ def check_profiles_and_native_continuations():
             wanted=profile(name)['IKE_MISSION_SETTINGS']
             assert fresh['TARGET_AP']==wanted['TARGET_AP'] and fresh['CAPTURE_RESERVE_DV']==wanted['CAPTURE_RESERVE_DV']
             if name=='ike_lander':assert fresh['LANDING_REQUIRE_KERBIN']==1 and fresh['SCIENCE_SURFACE_DWELL']==600
-        if name=='duna_science_impact':assert any(e[0]=='science' for e in events)
+        if name=='duna_science_impact':assert not any(e[0]=='science' for e in events)
     print('PASS: all four Espoir profiles plus the retired entry alias follow validated natural assists through actual ordered SOIs/Pe to correct capture or science entry; fresh-boot overrides preserve identity, mapping/landing/science settings and reserves')
 
 
@@ -159,7 +160,7 @@ def check_entry_sampling_override():
         env['planAssistRefinement']=lambda _:Map(OK=False)
         env['phaseAssist']();coast(env)
         assert not env['phaseShouldYield'] and saved['phase']=='CAPTURE' and not alarms
-        assert any(row[0]=='science' for row in events)==bool(enabled)
+        assert {row[1][0] for row in events if row[0]=='science'}==({'Ike'} if enabled else set())
         assert not any(row[0]=='burn' for row in events)
         # A scoped flag override merges with the terminal handoff. Reload it
         # after the canonical defaults as boot does; no identity is replaced.
@@ -341,7 +342,10 @@ def check_interrupted_terminal_write_and_cache():
     src=(ROOT/'lib/mission_type.ks').read_text()
     cfg=profile('duna_science_impact')
     roots=execute(function_body(src,'missionTypeConditionalRoots'),dict(cfg,bandKey='ASSIST_COAST',LIST=lambda:Items()))
-    assert 'science_entry' in closure(roots,deps)
+    assert not {'science_entry','science_flight'} & closure(roots,deps)
+    cfg['MISSION_ASSIST_SCIENCE']=1
+    roots=execute(function_body(src,'missionTypeConditionalRoots'),dict(cfg,bandKey='ASSIST_COAST',LIST=lambda:Items()))
+    assert {'science_entry','science_flight'} <= closure(roots,deps)
     print('PASS: reboot across terminal override writing completes the original identity/operations handoff and releases consumed state; optional flyby science has an explicit conditional coast provider')
 
 

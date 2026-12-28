@@ -1,4 +1,5 @@
 // Capture first; choose the landing site after surveying. One-way science.
+SET SCIENCE_MANUAL TO 1.
 SET MISSION_ID TO "moho_lander".
 SET MISSION_NAME TO "Espoir — Moho Science Lander".
 SET MISSION_TYPE TO "interplanetary".

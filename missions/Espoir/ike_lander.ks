@@ -1,6 +1,7 @@
 // Espoir: one-way Ike surface science. No ascent or Kerbin-return leg.
 // Build allowance after85km LKO:1500m/s transfer +1300m/s operations.
 // Retain the CPU, communications, power, landing engine and legs together.
+SET SCIENCE_MANUAL TO 1.
 SET MISSION_ID TO "ike_lander".
 SET MISSION_NAME TO "Espoir — Ike Science Lander".
 SET MISSION_TYPE TO "interplanetary".
@@ -74,7 +75,7 @@ SET IKE_MISSION_SETTINGS TO LEXICON(
     "TARGET_DEORBIT_MIN_LEAD",120,"TARGET_DEORBIT_NORMAL_DV_CAP",10,
     "TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM",0.25,"DEORBIT_CROSSTRACK_AUTHORITY_KM",0.5,
     "RELOAD_AFTER_LAND_ASSIST",0,"RELOAD_AFTER_LAND",0,
-    "SCIENCE_SURFACE_DWELL",600,"SCIENCE_SURFACE_MIN_EC",0.05).
+    "SCIENCE_MANUAL",1,"SCIENCE_SURFACE_DWELL",600,"SCIENCE_SURFACE_MIN_EC",0.05).
 
 // Optional direct Duna flyby -> Ike capture; no Duna parking/transfer on success.
 SET MISSION_ASSIST_ROUTE TO LIST(

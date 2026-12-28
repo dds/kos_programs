@@ -78,6 +78,11 @@ original investigations, completed changes and superseded plans. Use the
   `ignitionDrift`, `planned-parking-trim` and `parkingTrim=True`.
 - [ ] **XING** — On a test save verify a pre-ignition Abort preserves the
   node, cancels the burn alarm and leaves the departure unflown.
+- [ ] **Espoir science flight checks** — After a linked reboot, verify that
+  Moho A1 gives the low-space alarm without spending an experiment and B1/B2
+  retain tagged readings in the ScienceBox without transmitting. On Duna
+  and Ike, verify that untouched Goo and Science Jr. remain available at
+  the ten-minute surface review. Check SCANsat coverage independently.
 - [ ] **Moho B2** — Check the live encounter at the flyby review, four
   Kerbin days (86,400 s) before SOI entry. Check the actual alarm against
   the current patch. Earlier estimate was UT 8637371. Compare the unchanged

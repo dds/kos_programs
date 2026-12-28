@@ -14,7 +14,7 @@ from check_surface_return import read_settings
 
 TYPE = (ROOT/'lib/mission_type.ks').read_text()
 LAND = (ROOT/'lib/landing_deorbit.ks').read_text()
-FLAGS = ('LANDING_FLEXIBLE_SITE', 'LANDING_AUTO_TARGET', 'LANDING_REQUIRE_SITE', 'LANDING_SITE_SCAN_ENABLE')
+FLAGS = ('SCIENCE_MANUAL', 'LANDING_FLEXIBLE_SITE', 'LANDING_AUTO_TARGET', 'LANDING_REQUIRE_SITE', 'LANDING_SITE_SCAN_ENABLE')
 
 
 def flags(profile):
@@ -157,7 +157,7 @@ def check_return_cache():
     assert retained('LAND_DEORBIT') == installed | {'landing_divert'}
     assert loaded('LANDING') == landing | {'landing_divert'}
     env['LANDING_FLEXIBLE_SITE']=0
-    assert {'landing_brake','landing_coast','science_surface','return_setup','solar','recovery'} <= installed
+    assert {'landing_brake','landing_coast','science_surface','science_flight','sample_storage','return_setup','solar','recovery'} <= installed
     assert loaded('SURFACE_REVIEW') <= installed
     assert not installed & {'launch','launch_payload','flightplan','ui','prelaunch_plan','hop_control','hop'}
     env.update(SEQUENCE=KList(['HOP','LAND_ASSIST','HOP_REVIEW']),stateGetNum=lambda *_:1)

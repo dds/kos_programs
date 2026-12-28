@@ -1,6 +1,7 @@
-// Untagged probes transmit. A tagged sample carrier retains its data.
+// Manual flyby except for tagged sample carriers, which store without transmitting.
 SET BURN_PROTECT_TAG TO "science_decoupler".
 SET FLYBY_RECOVERY_TAG TO "science_decoupler".
+SET SCIENCE_MANUAL TO 1.
 SET MISSION_ID TO "moho_flyby".
 SET MISSION_NAME TO "Espoir — Moho Science Flyby".
 SET MISSION_TYPE TO "interplanetary".
@@ -38,7 +39,7 @@ SET BPLANE_CAPTURE_MARGIN TO 150.
 
 SET FLYBY_SCIENCE TO 1.
 SET FLYBY_SCIENCE_LOW_ALT TO 80000.
-// Optional kOS part tag for a second Goo can or Science Jr.
+// Reserve the tagged experiments for low space on sample carriers.
 SET FLYBY_SCIENCE_LOW_TAG TO "flyby_low".
 SET FLYBY_SCIENCE_MIN_EC TO 0.3.
 SET FLYBY_POST_PE_HOLD TO 600.

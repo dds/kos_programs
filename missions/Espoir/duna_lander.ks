@@ -1,6 +1,7 @@
 // Espoir:70km polar parking; operator site selection, chutes + terminal burn.
 // Capture/landing affordability is measured before each actual burn.
 // Optional science on a free Ike flyby: cmd/flybyscience.ks,1 then reboot.
+SET SCIENCE_MANUAL TO 1.
 SET MISSION_ID TO "duna_lander".
 SET MISSION_NAME TO "Espoir — Duna Science Lander".
 SET MISSION_TYPE TO "interplanetary".

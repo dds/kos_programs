@@ -25,6 +25,8 @@ GLOBAL MISSION_ASSIST_ROUTE IS LIST().
 GLOBAL MISSION_ASSIST_SEQUENCE IS LIST().
 GLOBAL MISSION_ASSIST_SETTINGS IS LEXICON().
 GLOBAL MISSION_ASSIST_SCIENCE IS 0.
+// Manual field experiments. Scanner operations and verified returns are separate.
+GLOBAL SCIENCE_MANUAL IS 0.
 // Compare direct and Mun-assisted Minmus departures at fresh XING.
 GLOBAL MUN_ASSIST_REVIEW IS 0.
 GLOBAL RETURN_MUN_ASSIST IS 0.
@@ -99,14 +101,28 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
         IF preview:HASKEY("status") { SET pending TO preview["status"] <> "done". }
         IF ASSIST_MIDCOURSE_PREVIEW > 0 OR pending { roots:ADD("assist_midcourse"). }
     }
-    IF bandKey = "ASSIST_COAST" AND MISSION_ASSIST_SCIENCE > 0 { roots:ADD("science_entry"). }
+    IF bandKey = "ASSIST_COAST" AND MISSION_ASSIST_SCIENCE > 0 {
+        roots:ADD("science_entry").
+        roots:ADD("science_flight").
+    }
     IF (bandKey = "KSC_DEORBIT" OR bandKey = "DESCENT")
             AND SEQUENCE:CONTAINS("ALTITUDE_CHECK") {
         roots:ADD("onion_checkout").
         roots:ADD("entry_wait").
         roots:ADD("aerobrake_ap_math").
     }
-    IF bandKey = "SCIENCE_ENTRY" AND ENTRY_POWERED_LANDING > 0 { roots:ADD("entry_landing"). }
+    IF bandKey = "SCIENCE_ENTRY" {
+        IF ENTRY_POWERED_LANDING > 0 { roots:ADD("entry_landing"). }
+        IF SCIENCE_MANUAL = 0 OR MISSION_ASSIST_SCIENCE > 0 { roots:ADD("science_flight"). }
+    }
+    // Include the same providers for touchdown, a landed reboot and prefetch.
+    IF bandKey = "SURFACE_SCIENCE" OR (bandKey = "LANDING" AND SEQUENCE:CONTAINS("SURFACE_SCIENCE")) {
+        IF bandKey = "LANDING" { roots:ADD("science_surface"). }
+        IF SCIENCE_MANUAL = 0 {
+            roots:ADD("science_flight").
+            roots:ADD("sample_storage").
+        }
+    }
     IF bandKey = "LAND_DEORBIT" {
         IF LANDING_AUTO_TARGET > 0 { roots:ADD("landing_light_wait"). }
         IF LANDING_SITE_SCAN_ENABLE > 0 OR LANDING_REQUIRE_SITE > 0 { roots:ADD("landing_site"). }
@@ -117,9 +133,6 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
         roots:ADD("landing_coast").
         roots:ADD("landing_brake").
         IF LANDING_FLEXIBLE_SITE > 0 { roots:ADD("landing_divert"). }
-        // Small landed science provider survives touchdown with no archive
-        // link. Other landing missions do not pay for this optional phase.
-        IF SEQUENCE:CONTAINS("SURFACE_SCIENCE") { roots:ADD("science_surface"). }
         IF SEQUENCE:CONTAINS("SURFACE_REVIEW") { roots:ADD("surface_review"). }
         IF SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP")
                 AND NOT SEQUENCE:CONTAINS("HOP_ROUTE_SETUP")
@@ -279,6 +292,7 @@ GLOBAL FUNCTION missionTypeCacheRoots {
     // HOP_REVIEW. Retain those files through launch and the airborne reboot.
     IF manualRoute AND stateGetNum("hop_science_visit",0) > 0 {
         LOCAL saved IS LIST("hop_control","science_surface","surface_review","return_setup").
+        missionAppendUnique(saved,missionTypeConditionalRoots("SURFACE_SCIENCE")).
         IF bandKey = "HOP" {
             missionAppendUnique(saved,LIST("landing_main","landing_coast","landing_brake")).
         }

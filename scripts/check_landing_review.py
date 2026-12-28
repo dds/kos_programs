@@ -263,11 +263,12 @@ def check_legacy_ops_upgrade():
             env=dict(cfg,cn='Espoir',mid=mid,SHIP=NS(STATUS=status),
                 stateGet=lambda key,default='':('true' if begun else 'false'),
                 LIST=lambda *xs:Items(xs))
-            env.update(CAPTURE_INC=-1,CAPTURE_PE=150000,LANDING_AUTO_TARGET=1,
+            env.update(SCIENCE_MANUAL=0,CAPTURE_INC=-1,CAPTURE_PE=150000,LANDING_AUTO_TARGET=1,
                        LANDING_TARGET_REVIEW_REQUIRED=0)
             # Observe global SETs just as profile boot does.
             from check_minmus_kolniya import execute
             execute(function_body(BOOT,'bootMissionProfileIntent'),env)
+            assert env['SCIENCE_MANUAL']==int(mid=='ike_lander_ops')
             if status=='ORBITING' and not begun:
                 assert env['CAPTURE_INC']==90
                 if mid=='ike_orbital_surveyor_ops':assert env['CAPTURE_PE']==env['SHAPE_PE']==70000

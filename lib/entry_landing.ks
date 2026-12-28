@@ -1,5 +1,5 @@
 // Small chute-assisted terminal controller, resident in SCIENCE_ENTRY only.
-// It never stages or waits for target input. Science continues while falling.
+// It never stages or waits for target input.
 @LAZYGLOBAL OFF.
 GLOBAL ENTRY_HAS_POWERED_LANDING IS TRUE.
 

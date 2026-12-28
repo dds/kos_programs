@@ -28,7 +28,18 @@ def check_collection():
     box = NS(DATA=Items())
     container = NS(DECOUPLEDIN=-1, HASMODULE=lambda name: True, GETMODULE=lambda name: box)
     ship.PARTSNAMED = lambda name: Items([container]) if name == 'ScienceBox' else Items()
+    assert env['_flybyManual']() # A box alone is not a sample-return mission.
+    separator = NS(TAG='science_decoupler',MODULES=Items())
+    ship.PARTS.append(separator)
+    assert env['_flybyManual']()
     ship.PARTS[0].TAG = 'flyby_low'
+    assert not env['_flybyManual']()
+    ship.PARTS.append(separator)
+    assert env['_flybyManual']()
+    ship.PARTS.pop()
+    container.DECOUPLEDIN = 1
+    assert env['_flybyManual']()
+    container.DECOUPLEDIN = -1
     def collect():
         box.DATA.extend(exp.DATA)
         exp.DATA.clear()

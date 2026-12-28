@@ -17,6 +17,15 @@ LOCAL FUNCTION _flybyRecovery {
         OR SHIP:PARTSNAMED("ScienceBox"):LENGTH > 0 OR stateGet("sample_return",FALSE)).
 }
 
+// The return manifest needs flight-computer evidence of each reserved
+// low-space reading. Missing or ambiguous hardware leaves experiments alone.
+LOCAL FUNCTION _flybyManual {
+    RETURN SCIENCE_MANUAL <> 0 AND (FLYBY_RECOVERY_TAG = ""
+        OR SHIP:PARTSTAGGED(FLYBY_RECOVERY_TAG):LENGTH <> 1
+        OR FLYBY_SCIENCE_LOW_TAG = "" OR SHIP:PARTSTAGGED(FLYBY_SCIENCE_LOW_TAG):LENGTH = 0
+        OR sampleBox() = 0).
+}
+
 LOCAL FUNCTION _flybySample {
     PARAMETER target.
     IF FLYBY_SCIENCE <= 0 OR ABORT OR WARP <> 0 OR SHIP:BODY <> target
@@ -28,6 +37,7 @@ LOCAL FUNCTION _flybySample {
         SET deferTag TO "".
     }
     LOCAL recover IS _flybyRecovery().
+    IF SCIENCE_MANUAL <> 0 AND NOT recover { RETURN. }
     // Reusable experiments remember their most recent situation. Do not
     // redeploy in high space on exit and fill the box with duplicates.
     IF recover AND situation = "SPACE_HIGH" AND SHIP:VERTICALSPEED > 0 {
@@ -112,10 +122,14 @@ GLOBAL FUNCTION phaseFlyby {
     LOCAL endUt IS peUt+FLYBY_POST_PE_HOLD.
     LOCAL lowUt IS endUt.
     IF FLYBY_SCIENCE > 0 { SET lowUt TO _flybyLowEntryUt(target,peUt). }
+    LOCAL manual IS _flybyManual().
+    IF manual {
+        PRINT "Manual flyby science. Use experiment part menus before and during low space.".
+    }
     LOCAL alarms IS LIST().
     IF lowUt > TIME:SECONDS AND FLYBY_SCIENCE > 0 {
         alarms:ADD(kacEnsureAlarm("Flyby science: "+target:NAME,lowUt,
-            "Low-space sampling begins shortly; resident phase continues.",1)).
+            "Low space soon. Check experiments and retained data.",1)).
     }
     IF peUt > TIME:SECONDS {
         alarms:ADD(kacEnsureAlarm("Flyby Pe: "+target:NAME,peUt,
@@ -123,13 +137,13 @@ GLOBAL FUNCTION phaseFlyby {
     }
     IF endUt > TIME:SECONDS AND FLYBY_POST_PE_HOLD > 0 {
         alarms:ADD(kacEnsureAlarm("Flyby review: "+target:NAME,endUt,
-            "Close-pass science complete; review capture and stored data.",1)).
+            "Close pass ended. Review capture and stored data.",1)).
     }
     mLog("STATS flyby setup target="+target:NAME+" peUt="+peUt
         +" lowWakeUt="+lowUt+" endUt="+endUt+" science="+FLYBY_SCIENCE
-        +" bound="+(SHIP:ORBIT:ECCENTRICITY < 1)+" resident=True").
+        +" manual="+manual+" bound="+(SHIP:ORBIT:ECCENTRICITY < 1)+" resident=True").
     LOCAL solarRef IS -1.
-    _flybySample(target).
+    IF NOT manual { _flybySample(target). }
     IF TIME:SECONDS < MIN(lowUt,endUt) {
         SET solarRef TO enterSolarCoast("FLYBY",TRUE,FALSE,MIN(lowUt,endUt)).
     }
@@ -147,7 +161,7 @@ GLOBAL FUNCTION phaseFlyby {
             SET solarRef TO trySolarHoldTick(solarRef,lowUt).
             SET delay TO MIN(delay,MAX(0.1,lowUt-TIME:SECONDS)).
         }
-        _flybySample(target).
+        IF NOT manual { _flybySample(target). }
         WAIT delay.
     }
     FOR alarm IN alarms { IF alarm <> "" { DELETEALARM(alarm). } }
@@ -170,7 +184,7 @@ GLOBAL FUNCTION phaseFlyby {
             SET solarRef TO trySolarHoldTick(solarRef).
             LOCAL poll IS 60.
             IF SHIP:ORBIT:HASNEXTPATCH { SET poll TO MIN(poll,MAX(1,SHIP:ORBIT:NEXTPATCHETA)). }
-            IF NOT _flybyRecovery() { _flybySample(target). }
+            IF NOT manual AND NOT _flybyRecovery() { _flybySample(target). }
             WAIT poll.
         }
         IF exitAlarm <> "" { DELETEALARM(exitAlarm). }

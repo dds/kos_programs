@@ -1703,9 +1703,10 @@ correction admission and schedules a later refinement after departure.
 The flyby skips capture entirely. Use a Kerbin-range antenna and stay with the
 active probe at 1× through the close pass. The science alarm is scheduled
 30 seconds before [Moho's 80 km low-space boundary](https://ksp-planet-data.netlify.app/).
-Probes without a recovery separator or storage box transmit when power and
-link permit and hold in `SCIENCE_OPS` ten minutes after Pe. Tag the second
-of two one-use instruments `flyby_low` to reserve it for low space.
+**Probe A flies with manual science.** Use the part menus to run and transmit
+each experiment. Save at least one Goo can and the Science Jr. for low space.
+The probe keeps the alarm and holds in `SCIENCE_OPS` ten minutes after Pe.
+An untagged probe never needs a science command to fly the pass.
 
 #### Moho sample return on Espoir Probe B
 
@@ -1717,8 +1718,12 @@ refreshes the profile and libraries. Keep an active burn running to completion.
   shield with ablator, probe core and chute on the capsule.
 - Tag the separator below the return engines `science_decoupler` and the one
   between the propulsion section and capsule `return_decoupler`. Keep fuel
-  isolated. The first tag or a stock ScienceBox suppresses flyby transmission.
-  Both separators and verified storage are required for recovery.
+  isolated. A unique science separator, a retained ScienceBox and at least
+  one `flyby_low` part enable automatic sampling without transmission. Let
+  the computer run those experiments so it can verify their low-space
+  readings before releasing the rack. Missing or ambiguous hardware leaves
+  experiments manual. Both separators and verified storage are required for
+  recovery.
 - Leave the science rack attached during `COAST_1HALF`. For an in-flight
   upgrade, pull the archive and reboot with a link during this coast.
   Keep the normal midpoint alarm. With `FLYBY_RETURN_SEARCH` enabled,
@@ -1783,9 +1788,10 @@ refreshes the profile and libraries. Keep an active burn running to completion.
   through atmospheric passes with parachute descent. Both controllers load
   before radio separation. Recover the landed capsule in KSP for science.
 
-`FLYBY_SCIENCE=1` samples supported science in high/low space, using60km as
-Eeloo's low-space boundary. A conic-clock wake alarm precedes that boundary;
-solar searches stop for the close pass and sampling runs at1x twice a second.
+On Eeloo, `FLYBY_SCIENCE=1` samples supported instruments automatically in
+high and low space, using 60 km as the boundary. A wake alarm precedes
+the boundary. Solar searches stop for the close pass and sampling runs
+twice a second at 1×.
 KAC periapsis/review alarms accompany a resident clock loop, which also works
 without KAC. The periapsis epoch survives reboot, including a capture that
 finishes just after Pe. After ten minutes past Pe, `SCIENCE_OPS` holds for
@@ -2408,8 +2414,9 @@ All four interplanetary missions capture at their destination in polar orbits. I
 retain the high equatorial Duna transfer orbit described above before polar
 capture at Ike. There is no direct-impact launch profile. The retired
 `duna_impactor` and `duna_science_impact` IDs resolve to `duna_lander`, preserving
-saved flight identity, science records and assist checkpoints. The latter
-retains its old optional Ike-science opt-in; explicit per-craft overrides win.
+saved flight identity, science records and assist checkpoints. Both now use
+manual experiments unless you explicitly enabled the optional Ike flyby
+sampler on that probe.
 A connected reboot installs the canonical profile for later offline use.
 Generated Ike operations profiles receive the new goals while safely in orbit;
 an already committed descent keeps its existing guidance.
@@ -2507,27 +2514,33 @@ and proactive fueled-stage disposal is disabled. Retain the CPU, power, antennas
 landing engine and legs together, with Ike surface TWR preferably around2 or more.
 Capture's650m/s reserve is a planning floor, not a measured landing guarantee.
 
-After settled touchdown, `SURFACE_SCIENCE` brakes and holds attitude idle while
-the science sampler gathers readings for 600 seconds at 1×. A brief loss of
-landed contact pauses sampling for up to 15 seconds. After a bounce it
-requires a full second of stable contact, keeping the original deadline.
-For a shielded return started before the dwell ends, surface return setup
-collects and verifies the readings before committing the ascent. The radio gets
-at most one request per instrument per visit, at least 30 seconds apart.
-Rebooting preserves those limits. Check retained data manually if a request
-fails. A KAC review alarm and persistent deadline survive a reboot. No KAC or
-home link is required to keep the clock running. It never turns the grounded
-probe for solar or launches it. The small surface provider is retained in the
-LANDING band for the post-touchdown handoff without an archive link. At the end
-it advances to landed DONE/manual review; check the R&D ledger and retained data
-because queue submission is not confirmation of receipt. A lost link does not
-extend the ten-minute session automatically; retained data may need a later
-operator transmission attempt. No ascent or Kerbin return is scheduled.
+#### Manual science on Espoir landers
 
-There is no new relay variant while the fleet lacks a suitable interplanetary
-relay. Landing science selection remains with the operator. The current flight sampler
-attempts every available typed science module; it does not reserve duplicate
-Goo/Science Jr units for later contexts. Instrument scheduling is still open.
+`duna_lander`, `ike_lander` (including its generated operations leg) and
+`moho_lander` set `SCIENCE_MANUAL` to 1. Use the KSP part menus to run,
+keep or transmit individual experiments. To save a Science Jr. or Goo can
+for the surface, leave it untouched through the approach. Avoid
+`cmd/science.ks` for selective collection. It runs all available experiments
+and can transmit their data. SCANsat mapping remains automatic.
+
+After touchdown, `SURFACE_SCIENCE` sets the brakes, releases steering and
+gives you ten minutes at 1× with a KAC review alarm when available. The
+original deadline survives reboot. A bounce still requires stable contact
+before the mission can advance. The session ends at landed review or
+`DONE` without launching. You can continue using part menus after it ends.
+
+The automatic experiment and sample storage libraries are omitted from
+manual surface operations unless another phase needs them. Mun and Minmus
+sample returns keep automatic storage and verification before ascent.
+The manual setting cannot bypass that verification. If you leave the dwell
+early on a shielded return, surface return setup collects and verifies the
+readings before committing to ascent.
+
+On profiles that still transmit automatically from the surface, the sampler
+requests at most one transmission per instrument per visit and spaces
+requests at least 30 seconds apart. Rebooting preserves those limits.
+Check the R&D ledger and retained data if a request fails. A lost link
+does not extend the timer.
 
 Source/control-flow checks cover the two-leg settings, fresh boots, legacy
 compatibility, deorbit ownership/fuel/cutoff, landing-provider retention and
@@ -3126,25 +3139,27 @@ applied impulse for flight tuning. This path has numerical/source fixtures;
 actual Trajectories convergence, chute aerodynamics and touchdown still need
 native flight tests. It is not a guarantee of a precise or survivable landing.
 
-`SCIENCE_ENTRY` remains resident through entry, running science alongside safe
-stock-chute requests and the optional terminal controller. Chutes are requested
-only while descending inside Duna's atmosphere at1x with idle thrust/controls,
+`SCIENCE_ENTRY` stays active through descent with safe stock-chute requests
+and the optional terminal controller. Run any atmospheric experiments manually.
+Chutes are requested only while descending inside Duna's atmosphere at 1×
+with idle thrust and controls,
 using [kOS safe deployment](https://ksp-kos.github.io/KOS/commands/flight/systems.html#chutessafe).
 It leaves pressure and full-deployment settings unchanged and does not force
 RealChute deployment. `RUNPATH("0:/cmd/entrychutes.ks",0). REBOOT.` disables the
 requests; use1 to re-enable. Atmospheric deorbit still requires attached chutes.
-An unexpected skip-out retains the existing bounded pass/KAC handling. Survived
-touchdown gets an initial60s science dwell, then the persistent600s
-`SURFACE_SCIENCE` session described above. No ascent or return is scheduled.
+An unexpected skip-out retains the existing bounded pass and KAC handling.
+Touchdown leads directly to the ten-minute [manual science session](#manual-science-on-espoir-landers).
+No ascent or return is scheduled.
 
 Optional Ike flyby science stays off by default. Use
-`RUNPATH("0:/cmd/flybyscience.ks",1). REBOOT.` to enable it on one probe;0 disables.
-It samples a safe existing encounter without purchasing a detour and can consume
-one-use experiments before Duna. Any adopted assist must still deliver the
+`RUNPATH("0:/cmd/flybyscience.ks",1). REBOOT.` to enable it on one Duna
+lander. Use `0` to disable an earlier opt-in. This only samples at Ike
+and can consume one-use experiments before Duna. Duna entry and surface
+experiments remain manual. Any adopted assist must still deliver the
 requested polar parking orbit. The ordinary science-entry phase remains usable
 by legacy missions without loading the optional terminal controller.
 
-The science loop discovers kOS `ScienceExperimentModule` instruments,
+The optional sampler discovers kOS `ScienceExperimentModule` instruments,
 including supported DMagic types, by module index. It deploys in each
 configured body/altitude/biome context, waits without blocking guidance for
 data, and requests transmission when a home link and at least5% battery are

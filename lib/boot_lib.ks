@@ -322,11 +322,12 @@ GLOBAL FUNCTION bootMissionProfileIntent {
         SET RETURN_KSC_TARGET TO 1.
     }
     IF cn = "Espoir" AND (mid = "duna_science_impact" OR mid = "duna_impactor") {
-        // Preserve science/assist checkpoint identity and the old opt-in.
-        // Runtime overrides are applied afterward and can disable sampling.
+        // Keep checkpoints, but only an explicit override may opt into Ike sampling.
         SET MISSION_ID TO mid.
-        IF mid = "duna_science_impact" { SET MISSION_ASSIST_SCIENCE TO 1. }
+        SET SCIENCE_MANUAL TO 1.
+        SET MISSION_ASSIST_SCIENCE TO 0.
     }
+    IF cn = "Espoir" AND mid = "ike_lander_ops" { SET SCIENCE_MANUAL TO 1. }
     // Older generated Ike operations profiles have no archive replacement.
     // Upgrade goals while safely uncommitted; never change airborne guidance.
     IF cn = "Espoir" AND (mid = "ike_orbital_surveyor_ops" OR mid = "ike_lander_ops")

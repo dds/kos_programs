@@ -28,9 +28,9 @@ LOCAL FUNCTION _scienceEntryChutes {
 
 GLOBAL FUNCTION scienceEntrySample {
     PARAMETER primary.
-    // Optional flyby measurements share the assist-coast science flag.
-    // Primary entry science and every encounter safety check remain active.
-    IF SHIP:BODY <> primary AND MISSION_ASSIST_SCIENCE <= 0 { RETURN. }
+    IF SHIP:BODY = primary {
+        IF SCIENCE_MANUAL <> 0 { RETURN. }
+    } ELSE IF MISSION_ASSIST_SCIENCE <= 0 OR SHIP:BODY:NAME <> SCIENCE_ENTRY_MOON { RETURN. }
     scienceFlightPulse(scienceEntryContext(),shipPowerFraction() >= SCIENCE_ENTRY_MIN_EC).
 }
 
@@ -156,6 +156,7 @@ GLOBAL FUNCTION phaseScienceEntry {
     LOCAL entrySteering IS FALSE.
     LOCAL terminal IS LEXICON().
     IF ENTRY_POWERED_LANDING > 0 { SET terminal TO entryLandingCreate(). }
+    IF SCIENCE_MANUAL <> 0 { PRINT "Manual entry science. Use experiment part menus to collect or transmit.". }
     LOCAL nextScience IS 0.
     LOCAL nextReport IS 0.
     LOCAL lastBody IS SHIP:BODY.
@@ -176,7 +177,7 @@ GLOBAL FUNCTION phaseScienceEntry {
         IF inAtmo <> stateGet("science_entry_in_atmo",FALSE) {
             stateSet("science_entry_in_atmo",inAtmo).
         }
-        IF TIME:SECONDS >= nextScience {
+        IF (SCIENCE_MANUAL = 0 OR MISSION_ASSIST_SCIENCE > 0) AND TIME:SECONDS >= nextScience {
             scienceEntrySample(primary).
             SET nextScience TO TIME:SECONDS+0.5.
         }
@@ -187,7 +188,7 @@ GLOBAL FUNCTION phaseScienceEntry {
             BRAKES ON.
             // Give pending surface data a bounded chance to arrive and queue.
             LOCAL deadline IS TIME:SECONDS+60.
-            UNTIL ABORT OR TIME:SECONDS >= deadline {
+            UNTIL ABORT OR SCIENCE_MANUAL <> 0 OR TIME:SECONDS >= deadline {
                 scienceEntrySample(primary).
                 WAIT 1.
             }

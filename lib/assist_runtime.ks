@@ -35,7 +35,8 @@ GLOBAL FUNCTION assistFlightHold {
 
 GLOBAL FUNCTION assistFlightScience {
     IF MISSION_ASSIST_SCIENCE > 0 AND WARP = 0 {
-        IF SCIENCE_ENTRY_BANDS:HASKEY(SHIP:BODY:NAME) {
+        IF SCIENCE_ENTRY_BANDS:HASKEY(SHIP:BODY:NAME)
+                AND (SCIENCE_MANUAL = 0 OR SHIP:BODY:NAME = SCIENCE_ENTRY_MOON) {
             scienceFlightPulse(scienceEntryContext(),shipPowerFraction() >= SCIENCE_ENTRY_MIN_EC).
         }
     }

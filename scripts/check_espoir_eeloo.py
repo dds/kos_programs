@@ -254,6 +254,7 @@ def flyby_fixture(link=True, power=.8, mission='eeloo_flyby'):
         events.append(('solar',clock.SECONDS,deadline))
         assert clock.SECONDS<deadline or deadline==0
         return .8
+    cfg.setdefault('SCIENCE_MANUAL',0)
     cfg.setdefault('FLYBY_SCIENCE_LOW_TAG','')
     cfg.setdefault('FLYBY_RECOVERY_TAG','')
     ship.PARTSTAGGED=lambda tag:Items(p for p in ship.PARTS if p.TAG==tag)
@@ -267,7 +268,7 @@ def flyby_fixture(link=True, power=.8, mission='eeloo_flyby'):
         yieldToPrompt=lambda:events.append('hold'),nextPhase=lambda _:events.append('next'),
         kacEnsureAlarm=alarm,DELETEALARM=lambda key:alarms.pop(key),
         _scienceFlightDeployAfter=Map(),_scienceFlightTransmitAfter=Map(),HOMECONNECTION=NS(ISCONNECTED=link))
-    for source,names in ((FLYBY,('_flybyRecovery','_flybySample','_flybyLowEntryUt','_flybyPeriapsisUt')),
+    for source,names in ((FLYBY,('_flybyRecovery','_flybyManual','_flybySample','_flybyLowEntryUt','_flybyPeriapsisUt')),
                          (FLIGHT,('scienceFlightPulse','_scienceFlightStep'))):
         for name in names:env[name]=lambda *args,source=source,name=name:invoke(source,name,env,*args)
     env['conicTimeFromPe']=lambda *args:call(CONIC,'conicTimeFromPe',env,*args)
@@ -282,13 +283,20 @@ def check_science_and_resident_clock():
         wakes[str(name)]=alarms[name]=ut
         return name
     env['kacEnsureAlarm']=alarm
+    exp.reading()
     invoke(FLYBY,'phaseFlyby',env)
+    assert exp.HASDATA
     assert events[-1]=='next' and saved['target']=='MOHO' and not alarms
     assert wakes['Flyby Pe: Moho']==1000 and wakes['Flyby review: Moho']==1600
     assert 920 < wakes['Flyby science: Moho'] < 940
+    assert not observed and not exp.events and env['TIME'].SECONDS>=1600
+    env,ship,saved,events,alarms,observed,exp=flyby_fixture(mission='moho_flyby')
+    env['SCIENCE_MANUAL']=0
+    invoke(FLYBY,'phaseFlyby',env)
     assert observed[:2]==['moho_flyby:Moho:SPACE_HIGH','moho_flyby:Moho:SPACE_LOW']
     assert exp.events.count('request') >= 2 and env['TIME'].SECONDS >= 1600
     env,ship,saved,events,alarms,observed,exp=flyby_fixture(link=False,mission='moho_flyby')
+    env['SCIENCE_MANUAL']=0
     ship.PARTS[0].TAG='flyby_low'
     exp.RERUNNABLE=False
     wait=env['fixture_wait']
@@ -300,7 +308,7 @@ def check_science_and_resident_clock():
     invoke(FLYBY,'phaseFlyby',env)
     assert observed==['moho_flyby:Moho:SPACE_LOW'] and exp.events==['deploy','request']
     assert exp.INOPERABLE and not alarms and events[-1]=='next'
-    print('PASS: fast Moho pass triggers inbound science alarm, samples both altitude bands and queues transmissions before review')
+    print('PASS: Moho keeps its inbound alarm with manual instruments, explicit automation samples both bands and retries transmission')
     for link,power in ((True,.8),(False,.8),(True,.1)):
         env,ship,saved,events,alarms,observed,exp=flyby_fixture(link,power)
         low=env['_flybyLowEntryUt'](ship.BODY,1000)
