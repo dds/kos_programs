@@ -483,7 +483,8 @@ def check_surface_review_stop():
     import check_hop_route as hop
     source=source.replace('WAIT 0.2.', 'read_key().').replace('REBOOT.', 'reboot().')
     for fault in ('prompt','node','abort','moving','wrong-body','thrust','pilot','pending','burn','deorbit','cutoff',
-                  'return','missing','cancel','changed','switch','warp','near','slope','fuel','hop','mun-hop'):
+                  'return','missing','cancel','changed','switch','warp','near','slope','fuel','hop','mun-hop',
+                  'recover','recover-node','recover-context','recover-old','recover-position','recover-cutoff'):
         profile='mun_lander_return' if fault in ('fuel','mun-hop') else 'minmus_contract_lander_return'
         env,ship,state,events,updates,world=fixture(True,profile)
         ship.BODY.NAME=env['TARGET_']
@@ -496,7 +497,7 @@ def check_surface_review_stop():
             @property
             def HASCHAR(self):return bool(keys)
             def GETCHAR(self):return fleet.Text(keys.pop(0))
-        fresh=iter({'return':'1','prompt':'x3','switch':'1','warp':'1','missing':'23',
+        fresh=iter({'return':'1','recover':'1','prompt':'x3','switch':'1','warp':'1','missing':'23',
                     'changed':'2Y3','cancel':'2N3','near':'23','slope':'23','fuel':'23',
                     'hop':'2y','mun-hop':'2Y'}.get(fault,''))
         def read_key():
@@ -538,8 +539,18 @@ def check_surface_review_stop():
         if fault=='pilot':ship.CONTROL.PILOTMAINTHROTTLE=.1
         if fault in ('pending','burn','deorbit'):state[{'pending':'burn_pending','burn':'burn_started','deorbit':'deorbit_burn_started'}[fault]]='true'
         if fault=='cutoff':env['thrustCutoffOk']=lambda:False
+        if fault.startswith('recover'):
+            state.update(deorbit_burn_started='true',landing_state='TOUCHDOWN',
+                         landing_site_context=env['landingOrbitContext'](),landing_time=1200,landing_lat=0,landing_lng=0)
+            env.update(TIME=NS(SECONDS=1800),stateRemove=lambda k:state.pop(k,None),mLogWarn=lambda *_:None,
+                       geoDistance=lambda *_:150 if fault=='recover-position' else 3,
+                       HASNODE=fault=='recover-node',thrustCutoffOk=lambda:fault!='recover-cutoff')
+            if fault=='recover-context':state['landing_site_context']='other'
+            if fault=='recover-old':state['landing_time']=900
         entry.call(source,'phaseSurfaceReview',env)
-        if fault=='return':
+        if fault.startswith('recover'):
+            assert ('deorbit_burn_started' in state)==(fault!='recover'),fault
+        if fault in ('return','recover'):
             assert events[-1]=='advance' and not updates
             continue
         if fault in ('hop','mun-hop'):

@@ -5,7 +5,7 @@
 // ============================================================
 @LAZYGLOBAL OFF.
 
-LOCAL FUNCTION _surfaceReviewReady {
+LOCAL FUNCTION _surfaceReviewSettled {
     IF SHIP <> KUNIVERSE:ACTIVEVESSEL OR ABORT OR WARP <> 0 OR HASNODE
             OR NOT KUNIVERSE:TIMEWARP:ISSETTLED
             OR stateGet("phase","") <> "SURFACE_REVIEW" OR stateGet("hop_route_active",FALSE)
@@ -14,11 +14,28 @@ LOCAL FUNCTION _surfaceReviewReady {
             OR SHIP:THRUST > 0.001 OR SHIP:CONTROL:MAINTHROTTLE > 0
             OR SHIP:CONTROL:PILOTMAINTHROTTLE > 0
             OR stateGet("burn_pending","false") = "true"
-            OR stateGet("burn_started","false") = "true"
-            OR stateGet("deorbit_burn_started","false") = "true" {
+            OR stateGet("burn_started","false") = "true" {
         RETURN FALSE.
     }
     RETURN TRUE.
+}
+
+LOCAL FUNCTION _surfaceReviewReady {
+    RETURN _surfaceReviewSettled() AND stateGet("deorbit_burn_started","false") <> "true".
+}
+
+// A manual LAND_ASSIST recovery can bypass deorbit cleanup. Only retire
+// that marker at the touchdown recorded by this flight's landing controller.
+LOCAL FUNCTION _surfaceReviewTouchdown {
+    LOCAL landedAt IS stateGetNum("landing_time",0).
+    LOCAL launchedAt IS stateGetNum("launch_time",0).
+    LOCAL lat IS stateGetNum("landing_lat",999).
+    LOCAL lng IS stateGetNum("landing_lng",999).
+    RETURN stateGet("landing_state","") = "TOUCHDOWN"
+        AND stateGet("landing_site_context","") = landingOrbitContext()
+        AND launchedAt > 0 AND landedAt > launchedAt AND landedAt <= TIME:SECONDS
+        AND ABS(lat) <= 90 AND ABS(lng) <= 360
+        AND geoDistance(SHIP:LATITUDE,SHIP:LONGITUDE,lat,lng) <= 100.
 }
 
 LOCAL FUNCTION _surfaceReviewKey {
@@ -77,12 +94,20 @@ LOCAL FUNCTION _surfaceReviewCommands {
 }
 
 GLOBAL FUNCTION phaseSurfaceReview {
-    IF NOT _surfaceReviewReady() OR NOT SEQUENCE:CONTAINS("SURFACE_SCIENCE")
+    IF NOT _surfaceReviewSettled() OR NOT SEQUENCE:CONTAINS("SURFACE_SCIENCE")
             OR NOT SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP") {
         mLogError("Surface review requires a settled idle landing; mission and nodes retained.").
         yieldToPrompt(). RETURN.
     }
     IF NOT thrustCutoffOk() { yieldToPrompt(). RETURN. }
+    IF stateGet("deorbit_burn_started","false") = "true" {
+        IF NOT _surfaceReviewSettled() OR NOT _surfaceReviewTouchdown() {
+            mLogError("Interrupted deorbit retained. Cannot verify this flight's touchdown.").
+            yieldToPrompt(). RETURN.
+        }
+        stateRemove("deorbit_burn_started").
+        mLogWarn("Surface review verified touchdown after interrupted deorbit cleanup.").
+    }
     UNLOCK STEERING.
     SAS OFF.
     BRAKES ON.
