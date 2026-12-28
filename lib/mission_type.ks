@@ -30,6 +30,7 @@ GLOBAL SCIENCE_MANUAL IS 0.
 // Compare direct and Mun-assisted Minmus departures at fresh XING.
 GLOBAL MUN_ASSIST_REVIEW IS 0.
 GLOBAL RETURN_MUN_ASSIST IS 0.
+GLOBAL CAPSULE_KSC_DV IS 0.
 // Preview at midpoint. A mission can offer an operator-reviewed vacuum route.
 GLOBAL ASSIST_MIDCOURSE_REVIEW IS 0.
 GLOBAL ASSIST_MIDCOURSE_PREVIEW IS 0.
@@ -152,6 +153,9 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
     }
     IF bandKey = "ESCAPE" AND (RETURN_MUN_ASSIST > 0 OR stateGet("mun_return_flight",LEXICON()):LENGTH > 0) {
         roots:ADD("mun_return").
+    }
+    IF (bandKey = "ESCAPE" OR bandKey = "MCC" OR bandKey = "SAMPLE_ENTRY") AND CAPSULE_KSC_DV > 0 {
+        roots:ADD("capsule_target").
     }
     IF bandKey = "XFER_PLAN" {
         LOCAL mType IS missionTypeDetect().

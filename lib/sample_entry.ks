@@ -361,6 +361,20 @@ GLOBAL FUNCTION phaseSampleEntry {
         mLogError("Sample return outside entry corridor. Propulsion retained.").
         yieldToPrompt(). RETURN.
     }
+    // Leave time for normal solar wake, reference logging and braking.
+    // Never run the generic intact-stack targeter after the assist.
+    IF onion AND assistedGate AND CAPSULE_KSC_DV > 0 AND AEROBRAKE_TARGETING > 0
+            AND AEROBRAKE_AP_BURN > 0 AND REENTRY_PE = 46000 AND NOT aerobrakeEntryOnly()
+            AND stateGetNum("ksc_trim_SAMPLE_ENTRY",-1) <> plan["launch"]
+            AND NOT stateGet("aerobrake_ap_pass_used",FALSE) AND capsuleTrimAvailable(TRUE)
+            AND ADDONS:TR:AVAILABLE AND ADDONS:TR:ISVERTWOTWO
+            AND aerobrakeApEntryEta(SHIP:BODY:ATM:HEIGHT) > 1100 {
+        _aerobrakeSolarWait(TIME:SECONDS+aerobrakeApEntryEta(SHIP:BODY:ATM:HEIGHT)-1200).
+        IF NOT _sampleEntryReady(plan,peLow,peHigh) OR NOT capsuleSiteTrim(TRUE)
+                OR NOT _sampleEntryReady(plan,peLow,peHigh) {
+            yieldToPrompt("Check site trim, controls, capsule and measured entry Pe."). RETURN.
+        }
+    }
     LOCAL wakeUt IS TIME:SECONDS+aerobrakeApEntryEta(SHIP:BODY:ATM:HEIGHT)-300.
     mLog("STATS sample-entry prepare wakeUt="+wakeUt+" Pe="+SHIP:PERIAPSIS
         +" minPe="+peLow+" maxPe="+peHigh+" firstPass="+firstPass).

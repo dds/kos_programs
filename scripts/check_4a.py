@@ -223,6 +223,7 @@ def moon_return(cfg, body, reserve, parking):
     returned = read_settings(home.emit_profile("phaseReturnSetup",dict(ascent,targetPe=ascent["RETURN_PE"])),{})
     assert returned["SEQUENCE"] == ["ESCAPE","COAST","MCC","SAMPLE_ENTRY","SAMPLE_DESCENT","DONE"]
     assert returned["REENTRY_PE"] == 46000 and returned["DESCENT_RELEASE_ALT"] == 50500
+    assert cfg["CAPSULE_KSC_DV"] == ascent["CAPSULE_KSC_DV"] == returned["CAPSULE_KSC_DV"] == 20
     assert cfg["AEROBRAKE_AP_BURN"] == 1 and cfg["AEROBRAKE_AP_RESERVE_DV"] == 10
     assert returned["BURN_STAGE_LIMIT"] == 2 and returned["AEROBRAKE_ARM_CHUTES"] == 1
     env, _, _, state = fixture()
@@ -290,7 +291,7 @@ def onion_entry():
         def coast(_):
             events.append("wait")
             if fault=="lost-science":data.clear()
-        env.update(CORE=NS(PART=cpu),stateGetNum=saved.get,REENTRY_PE=46000,
+        env.update(CORE=NS(PART=cpu),stateGetNum=saved.get,REENTRY_PE=46000,CAPSULE_KSC_DV=0,
                    AEROBRAKE_AP_BURN=0,AEROBRAKE_REENTRY_DIR="RETROGRADE",AEROBRAKE_AP_MAX_Q=.1,
                    AEROBRAKE_CORRECTION_PE_MIN=45500,AEROBRAKE_CORRECTION_PE_MAX=46500,
                    _aerobrakeSolarWait=coast,_aerobrakeOrient=lambda:events.append("aim"),

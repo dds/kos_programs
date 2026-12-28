@@ -142,6 +142,13 @@ LOCAL FUNCTION _mccReturn {
 
     // Three finite-burn corrections, each planned from the measured orbit.
     FROM { LOCAL attempt IS 0. } UNTIL attempt > 3 STEP { SET attempt TO attempt + 1. } DO {
+        IF CAPSULE_KSC_DV > 0 AND HASNODE {
+            _mccReturnHold("existing-node-inspect-before-return"). RETURN.
+        }
+        IF attempt < 3 AND CAPSULE_KSC_DV > 0 AND targetPe = 46000
+                AND _mccAerobrakePatchSafe(SHIP:ORBIT,target,targetPe) {
+            IF NOT capsuleSiteTrim(FALSE) { _mccReturnHold("site-trim-interrupted"). RETURN. }
+        }
         IF _mccAerobrakePatchSafe(SHIP:ORBIT, target, targetPe) {
             mLog("STATS return-mcc status=verified PeKm="
                 + ROUND(SHIP:PERIAPSIS / 1000, 3) + " burns=" + attempt).

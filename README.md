@@ -260,6 +260,30 @@ Do not add a second `return_decoupler`.
    its lower stack at 53 km if airspeed exceeds 2,700 m/s there, otherwise
    at 50.5 km. Test separation, heating and parachutes uncrewed first.
 
+**4A1 return targeting is experimental.** Both moon lander profiles set
+`CAPSULE_KSC_DV` to 20 m/s. Set it to zero before surface return setup
+to keep the original single-orbit departure search and Pe-only corrections.
+Already generated return profiles without this setting keep their previous behavior.
+
+- `ESCAPE` compares the direct departure with up to eight later orbits
+  when at least 150 seconds remain. Extra departure cost is limited to
+  20 m/s. Below 825 m/s of estimated braking it allows at most 2 m/s
+  extra and requires a large improvement across a wider range of estimates.
+- `MCC` first acquires the 45.5–46.5 km corridor, then can spend up to
+  20 m/s on a single site correction. It checks the measured Pe again.
+- `SAMPLE_ENTRY` can wake about 20 minutes before atmospheric entry for
+  one more correction of up to 8 m/s. Trajectories must agree that the
+  change helps and confirm it again at ignition. The usual five-minute
+  wake, braking, separation and parachute sequence still apply.
+
+These are separate limits. Each optional trim must leave 825 m/s for
+braking plus the configured assist reserve. The forecast uses measured
+4A1 travel from the unpowered 70 km crossing through release and touchdown.
+For distant misses, three open-water samples can break a near tie. The
+samples can miss islands. Check `STATS capsule-target` for the nominal,
+short and long KSC distances and compare against
+[recovered flight logs](#measuring-a-c1-return-to-ksc-or-open-water).
+
 ### Programmed surface hops
 
 `cmd/hoproute` saves 1–16 explicit latitude/longitude pairs on the current

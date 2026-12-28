@@ -355,6 +355,12 @@ LOCAL FUNCTION _planReturnEscape {
     IF NOT _polishReturnEscapePe(nd,targetBody,targetPe) AND NOT ABORT {
         _jointReturnEscape(nd,targetBody,targetPe,escapeDv).
     }
+    IF kscTarget AND CAPSULE_KSC_DV > 0 AND targetPe = 46000 AND NOT ABORT {
+        IF NOT capsuleDeparture(nd) {
+            mLogError("Capsule departure interrupted or node changed. Inspect before continuing.").
+            RETURN 0.
+        }
+    }
     LOCAL finalSeed IS _escapeScore(nd, targetBody, targetPe, TRUE).
     LOCAL patch IS _targetPatch(nd, targetBody).
     IF NOT finalSeed["PATCH"] {

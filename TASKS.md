@@ -123,7 +123,13 @@ original investigations, completed changes and superseded plans. Use the
   49.48 km, but legs and the Science Jr. exploded before separation.
   Test 53/50.5 km release with the 30° turn on Espoir and uncrewed 4A1.
   Check F3, offsetDeg, core temperature and spent stack clearance.
-- [ ] **C1 capsule targeting** — Capture complete pre-assist, release and
+- [ ] **4A1 capsule targeting** — Flight-test the optional eight-orbit
+  departure search, MCC and pre-assist Trajectories check. Compare
+  `STATS capsule-target` against actual touchdown and record the braking
+  impulse, release speed and water prediction. Flights 7778653 and 7977797
+  traveled 779 and 770 km downrange. Prioritize a lower-fuel Mun return
+  and a fast release at 53 km for independent calibration.
+- [ ] **Espoir C1 capsule targeting** — Capture complete pre-assist, release and
   touchdown records on Mun and Minmus returns. Run `scripts/deck-diagnostics entries`
   and test `cmd/entrycheck.ks` offsets on independent flights. C1.8 splashed
   1,059.1 km from KSC and Minmus C1.4 landed 910.9 km away. Neither recovery

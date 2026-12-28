@@ -18,6 +18,7 @@ GLOBAL FUNCTION dependencyLibs {
         "solar_eve", LIST("assist_route","flyby_coast","rendezvous_geometry","sample_return_math","capture_config"),
         "solar_return", LIST("solar_eve","capture_config", "sample_return_math", "rendezvous_geometry", "maneuver", "coast_wait"),
         "sample_entry", LIST("sample_storage", "aerobrake"),
+        "capsule_target", LIST("sample_storage","rendezvous_geometry","conic_time","return_mcc_config","aerobrake_config"),
         "flyby", LIST("sample_storage", "soi_wait", "orbit", "science_flight", "conic_time", "thrust_cutoff"),
         "coast_wait", LIST("solar"),
         "soi_wait", LIST("coast_wait"),

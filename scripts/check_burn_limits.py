@@ -68,6 +68,14 @@ def check_physical_controls_and_integration():
     assert execute.count('burnThrustRestore()')==6
     veto=execute[execute.index('IF ignitionCheck'):execute.index('LOCAL ie IS VANG')]
     assert veto.index('thrustCutoffOk()')<veto.index('burnThrustRestore()')<veto.index('_cpb(')
+    from check_deorbit_geometry import Vec,evaluate
+    guard=re.search(r'IF (stopped AND restored .*?) \{',veto,re.S)[1]
+    for axis in ('unchanged','TIME','RADIALOUT','NORMAL','PROGRADE'):
+        nd=NS(TIME=500,RADIALOUT=2,NORMAL=3,PROGRADE=4)
+        if axis!='unchanged':setattr(nd,axis,getattr(nd,axis)+.01)
+        assert evaluate(guard,dict(stopped=True,restored=True,resuming=False,ABORT=False,HASNODE=True,
+                        NEXTNODE=nd,nd=nd,ALLNODES=Items([nd]),ntm=500,
+                        originalAxes=Vec((2,3,4)),V=lambda *xs:Vec(xs)))==(axis=='unchanged')
     assert execute.index('IF ignitionCheck')<execute.index('stateSet("burn_started"')
     assert 'engine_thrust_restore' not in function_body(BURN,'_cpb') # Separate durable restore intent.
     assert 'bootLibLoad("burn_limits")' in function_body(BOOT,'bootPreamble')

@@ -232,6 +232,7 @@ GLOBAL FUNCTION phaseSurfaceReturnSetup {
     LOG "SET RETURN_PE_MIN TO " + configLiteral(RETURN_PE_MIN) + "." TO profilePath.
     LOG "SET RETURN_REENTRY_DIR TO " + configLiteral(RETURN_REENTRY_DIR) + "." TO profilePath.
     LOG "SET RETURN_KSC_TARGET TO " + configLiteral(RETURN_KSC_TARGET) + "." TO profilePath.
+    IF CAPSULE_KSC_DV > 0 { LOG "SET CAPSULE_KSC_DV TO " + configLiteral(CAPSULE_KSC_DV) + "." TO profilePath. }
     IF RETURN_SEQUENCE:CONTAINS("SAMPLE_ENTRY") {
         LOG "SET RETURN_SITE_EXPLICIT TO TRUE." TO profilePath.
     }
@@ -391,6 +392,7 @@ GLOBAL FUNCTION phaseReturnSetup {
         LOG "SET AEROBRAKE_TARGETING TO 0." TO profilePath.
     }
     IF RETURN_KSC_TARGET > 0 {
+        IF CAPSULE_KSC_DV > 0 { LOG "SET CAPSULE_KSC_DV TO " + configLiteral(CAPSULE_KSC_DV) + "." TO profilePath. }
         LOG "SET ESCAPE_KSC_TARGET TO 1." TO profilePath.
         LOG "SET TARGET_LAT TO -0.0972." TO profilePath.
         LOG "SET TARGET_LNG TO -74.5577." TO profilePath.

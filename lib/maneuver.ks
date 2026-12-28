@@ -116,6 +116,7 @@ GLOBAL FUNCTION executeManeuver {
     LOCAL nd    IS NEXTNODE.
     LOCAL ntm IS nd:TIME.
     LOCAL bdv  IS nd:DELTAV:MAG.
+    LOCAL originalAxes IS V(nd:RADIALOUT,nd:NORMAL,nd:PROGRADE).
     LOCAL resuming IS maneuverBurnInterrupted().
     IF ABORT { RETURN _burnWaitAbort("","setup"). }
     IF resuming {
@@ -291,7 +292,8 @@ GLOBAL FUNCTION executeManeuver {
         LOCAL restored IS burnThrustRestore().
         IF aid <> "" { DELETEALARM(aid). }
         IF stopped AND restored AND NOT resuming AND NOT ABORT AND HASNODE
-                AND NEXTNODE = nd AND ALLNODES:LENGTH = 1 AND ABS(nd:TIME-ntm) < 0.5 {
+                AND NEXTNODE = nd AND ALLNODES:LENGTH = 1 AND ABS(nd:TIME-ntm) < 0.000001
+                AND (V(nd:RADIALOUT,nd:NORMAL,nd:PROGRADE)-originalAxes):MAG < 0.000001 {
             _ren(ntm).
             _cpb("ignition-check").
         }
