@@ -171,7 +171,7 @@ transmission off.
 
 | Profile | Flight | Check at the stop |
 | --- | --- | --- |
-| `kerbin_checkout` (4A1) | One Kerbal, 90 × 1,550 km, then KSC return | Keep the craft active at the altitude alarm. Check the contract and the KSC forecast. |
+| `kerbin_checkout` (4A1) | One Kerbal, 95 × 1,550 km, then KSC return | Keep the craft active at the altitude alarm. Check the contract and the KSC forecast. |
 | `kerbin_checkout` (4A2) | Direct ascent to 85 km equatorial LKO | Check staging, attitude, charging, radio link and remaining Torch fuel after circularization. |
 | `minmus_orbit` | Plane-timed launch, transfer and polar capture at 12 km for 4A1 or 15 km for 4A2 | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
 | `minmus_lander` | Same orbit, then `LANDING_REVIEW` | Select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").` and `REBOOT.` to plan descent. |
@@ -180,16 +180,16 @@ For the **4A1 checkout**, board the Kerbal named by the contract, if any.
 Keep the AR202, ablator and stage 0 parachute on the Onion, with the Science Jr.
 below its stage 1 separator. A ScienceBox is optional for this ride.
 Use Trajectories 2.2+ and aim for 650 m/s or more on the active stage after
-parking. Raising apoapsis costs about 521 m/s. The planner reserves 80 m/s
+parking. Raising apoapsis costs about 517 m/s. The planner reserves 80 m/s
 for the direct return, including a 20 m/s margin. `ALTITUDE_CHECK` sets a
 KAC alarm and verifies the same Kerbal aboard at or above 1,500 km. Keep
 the craft active at the alarm. If you miss it, reboot in that phase to
 observe the next pass.
 
-`KSC_DEORBIT` targets entry directly from the 90 × 1,550 km ellipse.
+`KSC_DEORBIT` targets entry directly from the 95 × 1,550 km ellipse.
 It ranks up to 64 apoapsis opportunities using Kerbin’s rotation, then
 refines the retrograde and normal components with Trajectories. A typical
-burn costs 25 m/s. It requires a predicted impact within 15 km of the KSC
+burn costs 28 m/s. It requires a predicted impact within 15 km of the KSC
 pad and a periapsis between 37 and 43 km. If no pass qualifies, the craft
 stays in orbit. Warp is manual and the wait may span several Kerbin days.
 
@@ -241,7 +241,7 @@ box and stage 0 chute on the pod, the Science Jr. below its built-in
 stage 1 separator, and the Pug and tagged `lander_decoupler` at stage 2.
 Do not add a second `return_decoupler`.
 
-1. Fly via 90 km Kerbin orbit to a 12 km polar orbit at the selected moon.
+1. Fly via 95 km Kerbin orbit to a 12 km polar orbit at the selected moon.
    The capture and shaping periapsis floor is 10 km. At
    `LANDING_REVIEW`, select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").`
    and `REBOOT.` to plan a daylight landing.

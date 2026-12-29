@@ -46,7 +46,7 @@ def profiles(vehicle):
         state["phase"] = "HOP"
         assert env["missionExtraLibs"]() == extras
         assert cfg["LAUNCH_STAGE_LIMIT"] == cfg["BURN_STAGE_LIMIT"] == (3 if vehicle == "4A1" else 2)
-        assert cfg["PARKING_ALT"] == (90000 if vehicle == "4A1" else 85000)
+        assert cfg["PARKING_ALT"] == (95000 if vehicle == "4A1" else 85000)
         if name != "kerbin_checkout":
             target = 12000 if vehicle == "4A1" else 15000
             assert cfg["CAPTURE_PE"] == cfg["TARGET_AP"] == cfg["TARGET_PE"] == target
@@ -155,9 +155,12 @@ def checkout(cfg):
     assert "one Kerbal" in invoke(gate,"crewLanderCheck",env,"PRELAUNCH")
     crew.append(NS(NAME="Val"))
     assert invoke(gate,"crewLanderCheck",env,"PRELAUNCH") == ""
-    env["STAGE"].DELTAV.VACUUM = 600
+    rp, ra = kerbin.RADIUS + parking, kerbin.RADIUS + cfg["DEPART_AP"]
+    boost = math.sqrt(kerbin.MU / rp) * (math.sqrt(2 * ra / (rp + ra)) - 1)
+    required = boost + cfg["SHAPE_RESERVE_DV"]
+    env["STAGE"].DELTAV.VACUUM = required - 1
     assert not env["checkoutShapeReady"]()
-    env["STAGE"].DELTAV.VACUUM = 620
+    env["STAGE"].DELTAV.VACUUM = required + 1
     assert env["checkoutShapeReady"]()
     env["ADDONS"].TR.AVAILABLE = False
     assert not env["checkoutShapeReady"]()
@@ -171,7 +174,7 @@ def checkout(cfg):
     execute("_runShapePhase",sim)
     assert steps[-1]=="advance" and abs(sim["SHIP"].PERIAPSIS-parking)<2000
     ship.APOAPSIS = sim["SHIP"].APOAPSIS
-    assert ship.APOAPSIS > 1500000 and len(burns)==1 and 521 < burns[0] < 522
+    assert ship.APOAPSIS > 1500000 and len(burns)==1 and abs(burns[0]-boost)<0.1
     ship.ORBIT.SEMIMAJORAXIS = 600000+(ship.APOAPSIS+ship.PERIAPSIS)/2
     def wait(body, wake, poll, alarm, flow, health, stay):
         assert body==kerbin and stay and health and alarm=="ap"
