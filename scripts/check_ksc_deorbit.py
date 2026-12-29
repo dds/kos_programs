@@ -160,7 +160,9 @@ def check_high_return():
             def HASIMPACT(self):
                 if fault in ('no-hit','takeover'):return False
                 if fault=='slow':return env['TIME'].SECONDS-start>2
-                if fault=='skip':return v+nodes[0].PROGRADE < speed_at_ap(38500)
+                # Keep the skip boundary between the 38.5 and 37.15 km seeds
+                # so floating-point roundoff cannot admit the first probe.
+                if fault=='skip':return v+nodes[0].PROGRADE < speed_at_ap(38300)
                 return True
             TIMETILLIMPACT=property(lambda _:nodes[0].TIME+(8500 if fault=='stale' else 2950)-env['TIME'].SECONDS)
             def SETTARGET(self,geo):assert self.HASIMPACT
