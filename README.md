@@ -1776,6 +1776,10 @@ refreshes the profile and libraries. Keep an active burn running to completion.
   for direct targeting. A candidate needs a speed mismatch of at most 1 m/s
   and enough room for the turn above Eve's atmosphere plus 10 km.
   An inconclusive comparison falls back to normal altitude refinement.
+- After a stopped return-targeting trim, look for
+  `decision=flyby-trim-in-corridor`. The computer can retire a verified
+  residual of at most 0.011 m/s and 1% of the burn when the actual flyby
+  meets the requested corridor. It checks the encounter again before coast.
 - If the search is interrupted, inspect the retained node. To discard
   **all** existing nodes and replan from the live orbit in `REFINE_BPLANE`,
   use `RUNPATH("0:/cmd/arrival.ks","replan").` This can execute a burn.

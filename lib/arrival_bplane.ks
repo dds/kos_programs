@@ -95,6 +95,7 @@ LOCAL DEFAULT_PE_TOL   IS 2000.
 LOCAL DEFAULT_ANG_TOL  IS 0.5.
 LOCAL DEFAULT_LEAD     IS 300.
 LOCAL MIN_EXEC_DV      IS 0.3.
+LOCAL FLYBY_TRIM_DV   IS 0.01.
 LOCAL _bplaneMinimumSkip IS LEXICON("ACCEPTED",FALSE).
 LOCAL MAX_NEWTON_ITER  IS 16.
 LOCAL NEWTON_DAMP      IS 0.7.
@@ -598,7 +599,7 @@ GLOBAL FUNCTION bplaneArrivalStatus {
         + " interrupted=" + maneuverBurnInterrupted()
         + " burnReason=" + stateGet("burn_abort_reason", "none")).
     IF hit <> 0 {
-        LOCAL captureDv IS bplaneCaptureCost(hit["patch"], targetBody).
+        LOCAL captureDv IS arrivalRequiredCaptureDv(hit["patch"], targetBody).
         mLogWarn("STATS bplane status PeKm=" + ROUND(hit["patch"]:PERIAPSIS / 1000, 3)
             + " targetPeKm=" + (CAPTURE_PE / 1000)
             + " toleranceKm=" + (BPLANE_PE_TOL / 1000)
@@ -657,7 +658,7 @@ LOCAL FUNCTION _bplaneExecuteCorrection {
         // At T-86400 s a 0.05 m/s residual can move Moho Pe several km.
         IF BPLANE_ARRIVAL_MODE = "FLYBY" AND FLYBY_RETURN_SEARCH > 0
                 AND stateGet("phase","") = "REFINE_BPLANE" {
-            SET precision TO MIN(precision,MAX(BURN_BV_MIN_MAG,0.01)).
+            SET precision TO MIN(precision,MAX(BURN_BV_MIN_MAG,FLYBY_TRIM_DV)).
         }
         SET BURN_TRIM_ABS_COMPLETE_DV TO MIN(oldAbs, precision).
         SET BURN_TRIM_COMPLETE_MAX_DV TO MIN(oldMax, precision).
@@ -898,12 +899,14 @@ LOCAL FUNCTION _bplaneReservationCredit {
     RETURN 0.
 }
 
-// A verified tiny trim tail can leave early arrival targeting assigned to
-// its existing midpoint. This is a coast handoff, never capture admission
-// or a successful executor report. Legacy/unbound burns require review.
+// Early trims still owe a midpoint. A final Pe-only flyby must already
+// meet the live corridor. Neither handoff reclassifies the executor report.
 LOCAL FUNCTION _bplaneRecoverStoppedTrim {
-    IF ABORT OR WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL
-            OR stateGet("phase","") <> "BPLANE" OR NOT _bplaneHasMidcourseRefinement()
+    LOCAL phase IS stateGet("phase","").
+    LOCAL finalFlyby IS phase = "REFINE_BPLANE" AND BPLANE_ARRIVAL_MODE = "FLYBY"
+        AND FLYBY_RETURN_SEARCH > 0 AND BPLANE_PE_ONLY <> 0 AND BPLANE_REQUIRE_PLANE = 0.
+    IF ABORT OR phaseShouldYield OR WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL
+            OR (phase <> "BPLANE" AND NOT finalFlyby) OR NOT _bplaneHasMidcourseRefinement()
             OR NOT maneuverBurnInterrupted() OR NOT HASNODE
             OR stateGet("burn_body","") <> SHIP:BODY:NAME
             OR stateGet("burn_abort_reason","") <> "residual-outside-tolerance"
@@ -911,10 +914,12 @@ LOCAL FUNCTION _bplaneRecoverStoppedTrim {
                 AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0) { RETURN FALSE. }
     LOCAL residual IS stateGetNum("burn_abort_residual",-1).
     LOCAL planned IS stateGetNum("burn_dv",-1).
+    LOCAL limit IS MIN(MIN_EXEC_DV,planned*0.01).
+    IF finalFlyby { SET limit TO MIN(limit,FLYBY_TRIM_DV+0.001). }
     IF NOT (planned > MIN_EXEC_DV AND planned < 1e30
-            AND residual >= 0 AND residual <= MIN(MIN_EXEC_DV,planned*0.01)
+            AND residual >= 0 AND residual <= limit
             AND ABS(NEXTNODE:TIME-stateGetNum("burn_node_time",-1)) < 0.5
-            AND NEXTNODE:DELTAV:MAG >= 0 AND NEXTNODE:DELTAV:MAG <= MIN(MIN_EXEC_DV,planned*0.01)) { RETURN FALSE. }
+            AND NEXTNODE:DELTAV:MAG >= 0 AND NEXTNODE:DELTAV:MAG <= limit) { RETURN FALSE. }
     LOCAL report IS stateGet("last_burn_report","").
     IF NOT (report:CONTAINS("cutoffFault=residual-outside-tolerance")
             AND report:CONTAINS("shutdownAttempted=False") AND report:CONTAINS("thrustStopped=True")
@@ -927,12 +932,34 @@ LOCAL FUNCTION _bplaneRecoverStoppedTrim {
         IF NOT intent:HASKEY(key) { RETURN FALSE. }
     }
     IF intent["ID"] <> targetBody:NAME+":"+stateGetNum("launch_time",0)
-            OR intent["MISSION"] <> stateGet("mission_id","") OR intent["PHASE"] <> "BPLANE"
+            OR intent["MISSION"] <> stateGet("mission_id","") OR intent["PHASE"] <> phase
             OR intent["BODY"] <> SHIP:BODY:NAME OR ABS(intent["UT"]-NEXTNODE:TIME) >= 0.01 { RETURN FALSE. }
     LOCAL hit IS _bplaneCoastEncounter(targetBody).
     IF hit = 0 OR hit["entryUt"]-TIME:SECONDS <= 3*MAX(1,BPLANE_LEAD) { RETURN FALSE. }
     IF NOT arrivalGoalPolicyOk(hit,targetBody,CAPTURE_PE)
             OR NOT (hit["patch"]:PERIAPSIS >= BPLANE_REVIEW_MIN_PE) { RETURN FALSE. }
+    IF finalFlyby {
+        // A sideways component can put the vector just above the 0.01 m/s
+        // axis cutoff. Verify the unburned patch before retiring its only node.
+        IF stateGet("burn_status","") <> "interrupted"
+                OR stateGet("burn_mission_id","") <> intent["MISSION"]
+                OR stateGetNum("burn_launch_time",-1) <> stateGetNum("launch_time",0)
+                OR NOT report:CONTAINS("phase="+phase+" body="+SHIP:BODY:NAME+" ")
+                OR NOT (ABS(hit["patch"]:PERIAPSIS-CAPTURE_PE) <= BPLANE_PE_TOL
+                    AND SHIP:DELTAV:VACUUM >= MAX(0,MAX(BPLANE_CAPTURE_MARGIN,BPLANE_TRIM_RESERVE_DV)))
+                OR ALLNODES:LENGTH <> 1 OR NOT thrustCutoffOk()
+                OR ABORT OR WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL
+                OR ALLNODES:LENGTH <> 1 OR NOT (ABS(intent["UT"]-NEXTNODE:TIME) < 0.01
+                    AND NEXTNODE:TIME <= TIME:SECONDS AND NEXTNODE:DELTAV:MAG <= limit) { RETURN FALSE. }
+        maneuverAcceptHandoff("flyby-trim-in-corridor").
+        IF HASNODE OR maneuverBurnInterrupted() OR ABORT OR WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL {
+            mLogWarn("Flyby trim handoff interrupted. Review the remaining maneuver and burn state.").
+            yieldToPrompt(). RETURN TRUE.
+        }
+        _bplaneEnsureSoiAlarm(targetBody).
+        _bplaneFinishPeRecovery(targetBody,CAPTURE_PE).
+        RETURN TRUE.
+    }
     LOCAL laterCap IS _bplaneTrimCap(targetBody,REFINE_BPLANE_DV_CAP).
     LOCAL needed IS arrivalRequiredCaptureDv(hit["patch"],targetBody)
         + MAX(0,MAX(BPLANE_CAPTURE_MARGIN,BPLANE_TRIM_RESERVE_DV))+laterCap.
@@ -2271,6 +2298,7 @@ LOCAL FUNCTION _bplanePreviewMidcourse {
 
 GLOBAL FUNCTION phaseRefineBplane {
     IF maneuverBurnInterrupted() {
+        IF _bplaneRecoverStoppedTrim() { RETURN. }
         _bplaneHoldCorrection("interrupted-correction-use-arrival-replan"). RETURN.
     }
     LOCAL targetBody IS _bplaneTargetBody().
@@ -2366,6 +2394,7 @@ GLOBAL FUNCTION phaseRefineBplane {
         LOCAL executed IS _bplaneExecuteCorrection().
         _bplaneEnsureSoiAlarm(targetBody).
         IF NOT executed {
+            IF _bplaneRecoverStoppedTrim() { RETURN. }
             bplaneArrivalStatus().
             _bplaneHoldCorrection("correction-execution-failed"). RETURN.
         }

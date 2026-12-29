@@ -289,9 +289,80 @@ def check_stopped_trim_coast_recovery():
     print('PASS: recorded0.057702484m/s tail only resumes an intent-bound, physically stopped early burn into the real timed midpoint/refinement path; strict report/spent ledger/capture goals remain, and legacy/late/unsafe/unfunded/unbound failures retain review')
 
 
+def check_stopped_flyby_trim():
+    from check_espoir_fleet import Boolean
+    import check_midcourse as mid
+    from arrival_fixture import install
+    def fixture():
+        env,saved,events,_,body,hit=recovery_fixture()
+        body.NAME='Moho';body.ATM.EXISTS=False
+        hit['patch'].PERIAPSIS=24630
+        hit['patch'].INCLINATION=108.65;hit['patch'].LAN=0
+        env.update(BPLANE_ARRIVAL_MODE='FLYBY',BPLANE_REQUIRE_PLANE=0,BPLANE_PE_ONLY=1,
+                   FLYBY_RETURN_SEARCH=1,FLYBY_TRIM_DV=.01,
+                   CAPTURE_PE=25000,BPLANE_CAPTURE_MARGIN=150,BPLANE_TRIM_RESERVE_DV=150,
+                   ALLNODES=Items([env['NEXTNODE']]),_bplaneWantInc=lambda:-1)
+        env['NEXTNODE'].DELTAV.MAG=.010003925
+        saved.update(phase='REFINE_BPLANE',burn_phase='REFINE_BPLANE',burn_status='interrupted',
+                     mission_id='moho_flyby',burn_mission_id='moho_flyby',burn_launch_time=saved['launch_time'],
+                     burn_dv=4.807314,burn_abort_residual=.010003925,
+                     bplane_budget_id='Moho:'+str(saved['launch_time']),
+                     last_burn_report=native('STATS last-burn phase=REFINE_BPLANE body=Sun residualLimit=0.01 '
+                         'reason=live-thrust-axis-trim cutoffFault=residual-outside-tolerance '
+                         'shutdownAttempted=False thrustStopped=True'))
+        saved['bplane_budget_reservation'].update(PHASE=saved['phase'],MISSION=saved['mission_id'],
+                                                  ID=saved['bplane_budget_id'],COST=saved['burn_dv'])
+        install(env)
+        for name in ('_bplaneFinishPeRecovery','_bplaneCurrentCorridorOk','_bplaneElementPlaneError',
+                     'bplaneArrivalStatus'):
+            env[name]=lambda *args,name=name:entry.call(ARRIVAL,name,env,*args)
+        clear=env['maneuverAcceptHandoff']
+        visible=Boolean(True)
+        env["HASNODE"]=visible
+        def accept(decision):
+            assert decision=='flyby-trim-in-corridor'
+            clear()
+            visible.value=False
+        env['maneuverAcceptHandoff']=accept
+        return env,saved,events,hit
+    for reboot in (False,True):
+        env,saved,events,hit=fixture()
+        report=saved['last_burn_report'];spent=saved['bplane_budget_spent']
+        if not reboot:
+            node=env['NEXTNODE']
+            env["HASNODE"].value=False
+            def stop():
+                env['HASNODE'].value=True;saved['burn_started']='true'
+                events.append(('burn',))
+                return False
+            saved['burn_started']='false'
+            env.update(FLYBY_HAS_AIM=True,flybyReturnAim=lambda *_:node,
+                       bplaneCorrectionAllowed=lambda *_:True,_bplaneReserveCorrection=lambda *_:None,
+                       _bplaneClearCoastTimes=lambda:None,_bplaneExecuteCorrection=stop)
+        mid.run(function_body(mid.SOURCE,'phaseRefineBplane'),env)
+        assert saved['phase']=='COAST_2HALF' and not env['HASNODE'] and not env['maneuverBurnInterrupted'](),(reboot,saved['phase'],events)
+        assert events.count(('burn',))==int(not reboot) and events.count(('handoff',))==1
+        assert ('soi-alarm',) in events and saved['last_burn_report']==report and saved['bplane_budget_spent']==spent
+    for fault in ('pe','residual','node','extra','orbit','plane','wrong-launch','wrong-report','fuel','cutoff'):
+        env,saved,events,hit=fixture()
+        if fault=='pe':hit['patch'].PERIAPSIS=22999
+        if fault=='residual':saved['burn_abort_residual']=.0111
+        if fault=='node':env['NEXTNODE'].DELTAV.MAG=.012
+        if fault=='extra':env['ALLNODES'].append(NS())
+        if fault=='orbit':env['BPLANE_ARRIVAL_MODE']='ORBIT'
+        if fault=='plane':env['BPLANE_REQUIRE_PLANE']=1
+        if fault=='wrong-launch':saved['burn_launch_time']=0
+        if fault=='wrong-report':saved['last_burn_report']=native(saved['last_burn_report'].replace('Sun','Kerbin'))
+        if fault=='fuel':env['SHIP'].DELTAV.VACUUM=149
+        if fault=='cutoff':env['thrustCutoffOk']=lambda:False
+        assert not env['_bplaneRecoverStoppedTrim']() and not events and env['HASNODE'],fault
+    print('PASS: B1 0.010003925 m/s tail coasts on a verified 24.63 km flyby, including reboot. Unsafe or unrelated attempts retain the node.')
+
+
 if __name__=='__main__':
     check_conic_measurements_and_handedness()
     check_native_consistency_guards()
     check_reboot_reservations()
     check_archive_snapshot_command()
     check_stopped_trim_coast_recovery()
+    check_stopped_flyby_trim()

@@ -89,6 +89,12 @@ original investigations, completed changes and superseded plans. Use the
   retain tagged readings in the ScienceBox without transmitting. On Duna
   and Ike, verify that untouched Goo and Science Jr. remain available at
   the ten-minute surface review. Check SCANsat coverage independently.
+- [ ] **Moho B1** — Boot 017 reached 24.63 km Pe with 0.010003925 m/s
+  remaining. Operator replan kept the orbit with zero further burns and
+  estimated 877.4 m/s through Kerbin capture, leaving 433.1 m/s after reserve.
+  Boot 018 saved the Moho SOI alarm for UT 8716560.5. Verify low-space
+  collection and compare the outgoing return after SOI exit. Automatic
+  recovery of a similar trim passed source checks and awaits flight testing.
 - [ ] **Moho B2** — Check the live encounter at the flyby review, four
   Kerbin days (86,400 s) before SOI entry. Check the actual alarm against
   the current patch. Earlier estimate was UT 8637371. Compare the unchanged
