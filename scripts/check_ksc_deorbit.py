@@ -143,7 +143,10 @@ def check_high_return():
         env.update(ETA=NS(APOAPSIS=10), checkoutReturnReady=lambda:fault!='altitude')
         env['_atmoPasses']=lambda ctx:(_ for _ in ()).throw(AssertionError("low orbit search"))
         # Derive the post-burn ellipse from energy, independently of the planner.
-        v=math.sqrt(body.MU*(2/ra-2/(ra+rp)))
+        def speed_at_ap(pe):
+            return math.sqrt(body.MU*(2/ra-2/(ra+body.RADIUS+pe)))
+        v=speed_at_ap(ship.PERIAPSIS)
+        goal=37500 if fault=='skip' else 41800
         samples=[]
         start=env['TIME'].SECONDS
         if fault=='takeover':
@@ -157,7 +160,7 @@ def check_high_return():
             def HASIMPACT(self):
                 if fault in ('no-hit','takeover'):return False
                 if fault=='slow':return env['TIME'].SECONDS-start>2
-                if fault=='skip':return nodes[0].PROGRADE < -24
+                if fault=='skip':return v+nodes[0].PROGRADE < speed_at_ap(38500)
                 return True
             TIMETILLIMPACT=property(lambda _:nodes[0].TIME+(8500 if fault=='stale' else 2950)-env['TIME'].SECONDS)
             def SETTARGET(self,geo):assert self.HASIMPACT
@@ -171,7 +174,6 @@ def check_high_return():
                 nd.ORBIT.PERIAPSIS=2*a-ra-body.RADIUS
                 samples.append((nd.TIME,nd.ORBIT.PERIAPSIS))
                 # The fourth Ap needs a slightly shallower Pe and a plane trim.
-                goal=37500 if fault=='skip' else 41800
                 east=360*(first+3*period-nd.TIME)/body.ROTATIONPERIOD+(nd.ORBIT.PERIAPSIS-goal)/500
                 north=(nd.NORMAL-4)*.4 if fault!='outside' else 15
                 return NS(LAT=env['TARGET_LAT']+north,LNG=env['TARGET_LNG']+east)
@@ -198,7 +200,8 @@ def check_high_return():
             else:
                 assert abs(samples[0][1]-40000)<.1 and abs(samples[-1][1]-41800)<500
             assert abs(plan['ut']-first-3*period)<.01 and abs(plan['normal']-4)<.5,(plan,first,period,samples[:10])
-            assert 21<math.hypot(plan['normal'],plan['prograde'])<25
+            expected=math.hypot(4,v-speed_at_ap(goal))
+            assert abs(math.hypot(plan['normal'],plan['prograde'])-expected)<.5
             speed=math.sqrt(body.MU*(2/(body.RADIUS+70000)-2/(ra+body.RADIUS+samples[-1][1])))
             assert 2820<speed<2840
         else:

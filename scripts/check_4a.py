@@ -46,6 +46,7 @@ def profiles(vehicle):
         state["phase"] = "HOP"
         assert env["missionExtraLibs"]() == extras
         assert cfg["LAUNCH_STAGE_LIMIT"] == cfg["BURN_STAGE_LIMIT"] == (3 if vehicle == "4A1" else 2)
+        assert cfg["PARKING_ALT"] == (90000 if vehicle == "4A1" else 85000)
         assert cfg["AUTO_TRANSMIT"] == cfg["COAST_AUTO_WARP"] == 0
     local = settings["kerbin_checkout"]["SEQUENCE"]
     orbit = settings["minmus_orbit"]["SEQUENCE"]
@@ -125,7 +126,9 @@ def checkout(cfg):
     crew = Items([NS(NAME="Val")])
     pod = NS(UID="pod", ISDECOUPLED=False, ISTYPE=lambda name:name=="Separator")
     ship.CREW, ship.ROOTPART = lambda:crew, pod
-    ship.ORBIT = NS(BODY=kerbin,HASNEXTPATCH=False,ECCENTRICITY=0,SEMIMAJORAXIS=685000)
+    parking = cfg["PARKING_ALT"]
+    assert cfg["DEPART_PE"] == parking
+    ship.ORBIT = NS(BODY=kerbin,HASNEXTPATCH=False,ECCENTRICITY=0,SEMIMAJORAXIS=kerbin.RADIUS+parking)
     ship.STATUS = "ORBITING"
     ship.PERIAPSIS = ship.APOAPSIS = ship.ALTITUDE = cfg["PARKING_ALT"]
     saved.update(vehicle="4A1", mission_id="kerbin_checkout", launch_time=500)
@@ -151,15 +154,15 @@ def checkout(cfg):
     assert not env["checkoutShapeReady"]()
     env["ADDONS"].TR.AVAILABLE = True
     # Replay each flight leg with real tangent nodes and two-body propagation.
-    sim, goals, steps, burns, call = shape_fixture(kerbin,85000,85000)
+    sim, goals, steps, burns, call = shape_fixture(kerbin,parking,parking)
     sim.update(cfg,LEXICON=env["LEXICON"],SHAPE_INC=-1,SHAPE_LAN=-1,SHAPE_AOP=-1,SHAPE_BURN_TOLERANCE=-1)
     sim["SHIP"].DELTAV.VACUUM=1700
     goals.update(call("shapeTargetsWithPrefix",prefix="DEPART_"))
     sim.update(phaseLabel="DEPARTURE_SHAPE",prefix="DEPART_")
     execute("_runShapePhase",sim)
-    assert steps[-1]=="advance" and abs(sim["SHIP"].PERIAPSIS-85000)<2000
+    assert steps[-1]=="advance" and abs(sim["SHIP"].PERIAPSIS-parking)<2000
     ship.APOAPSIS = sim["SHIP"].APOAPSIS
-    assert ship.APOAPSIS > 1500000 and len(burns)==1 and 525 < burns[0] < 527
+    assert ship.APOAPSIS > 1500000 and len(burns)==1 and 521 < burns[0] < 522
     ship.ORBIT.SEMIMAJORAXIS = 600000+(ship.APOAPSIS+ship.PERIAPSIS)/2
     def wait(body, wake, poll, alarm, flow, health, stay):
         assert body==kerbin and stay and health and alarm=="ap"
@@ -171,7 +174,7 @@ def checkout(cfg):
     ship.ALTITUDE=1500000
     env["phaseAltitudeCheck"]()
     assert events[-1]=="advance" and env["checkoutReturnReady"]()
-    ship.APOAPSIS=85000
+    ship.APOAPSIS=parking
     assert not env["checkoutReturnReady"]()
     ship.APOAPSIS=sim["SHIP"].APOAPSIS
     saved["launch_time"]=501
@@ -181,7 +184,7 @@ def checkout(cfg):
     assert not env["checkoutReturnReady"]()
     crew[0].NAME="Val"
     saved.update(phase="DESCENT", atmo_deorbit_plan=Record(phase="KSC_DEORBIT",mission="kerbin_checkout",launch=500))
-    ship.ALTITUDE=85000
+    ship.ALTITUDE=parking
     assert not env["checkoutRelease"]()  # still in orbit
     ship.PERIAPSIS=cfg["REENTRY_PE"]
     env.update(aerobrakeApEntryEta=lambda height:2500,
@@ -414,7 +417,7 @@ if __name__ == "__main__":
             assert onion[mission].keys() == pea[mission].keys()
         differences = {k for k in common
                        if onion[mission].get(k) != pea[mission].get(k)}
-        assert differences <= {"LAUNCH_STAGE_LIMIT", "BURN_STAGE_LIMIT", "LANDING_STAGE_LIMIT"}
+        assert differences <= {"PARKING_ALT", "LAUNCH_STAGE_LIMIT", "BURN_STAGE_LIMIT", "LANDING_STAGE_LIMIT"}
     for configs in (onion, pea):
         departures(configs["minmus_lander"])
     print("PASS: 4A test routes, offline profiles, stage boundaries and EVA count")
