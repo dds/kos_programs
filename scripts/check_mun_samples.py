@@ -456,12 +456,22 @@ def check_first_pass_path():
     assert path(plan) and not path(Record(firstPass=False))
     for obj, key, bad in ((ship,'VERTICALSPEED',416), (ship,'PERIAPSIS',100000),
                           (ship.ORBIT,'NEXTPATCHETA',42100), (ship.ORBIT,'ECCENTRICITY',1.01),
-                          (ship.ORBIT.NEXTPATCH,'BODY',NS(NAME='Mun'))):
+                          (ship.ORBIT.NEXTPATCH,'BODY',NS(NAME='Ike',HASBODY=True,BODY=NS(NAME='Duna')))):
         old = getattr(obj,key)
         setattr(obj,key,bad)
         assert not path(plan),key
         setattr(obj,key,old)
-    print('PASS: C1.14 first pass precedes solar exit, reject outbound and intervening encounters')
+    # 4A1 Mun 3.4, UT 8794931.8. A subsequent lunar encounter on
+    # an unbraked orbit must not veto the first atmospheric crossing.
+    ship.VERTICALSPEED, ship.PERIAPSIS = -251.094, 46206.32
+    ship.ORBIT.ECCENTRICITY = .92951636
+    ship.ORBIT.NEXTPATCH.BODY = NS(NAME='Mun', HASBODY=True, BODY=home)
+    env['ETA'].PERIAPSIS = 24746.2
+    assert path(plan) and not path(Record(firstPass=False))
+    for eta in (-1, 10000, 24746.2, 25346.2, 1e30):
+        ship.ORBIT.NEXTPATCHETA = eta
+        assert not path(plan), eta
+    print('PASS: first entry before solar exit or later lunar encounter, reject intervening and invalid transitions')
 
 
 if __name__=='__main__':

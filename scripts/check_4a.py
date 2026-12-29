@@ -325,7 +325,7 @@ def onion_entry():
     from check_sample_return import ENTRY, Record, V, solar_fixture
     from check_relay_constellation import invoke
 
-    for fault in ("ok", "assisted", "crew-report", "rack-data", "failed-transfer", "pending",
+    for fault in ("ok", "assisted", "late-moon", "changed-patch", "crew-report", "rack-data", "failed-transfer", "pending",
                   "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "lost-science"):
         env, saved, home = solar_fixture()
         ship = env["SHIP"]
@@ -369,6 +369,7 @@ def onion_entry():
         def coast(_):
             events.append("wait")
             if fault=="lost-science":data.clear()
+            if fault=="changed-patch":ship.ORBIT.NEXTPATCHETA=100
         env.update(CORE=NS(PART=cpu),stateGetNum=saved.get,REENTRY_PE=46000,CAPSULE_KSC_DV=0,
                    AEROBRAKE_AP_BURN=0,AEROBRAKE_REENTRY_DIR="RETROGRADE",AEROBRAKE_AP_MAX_Q=.1,
                    AEROBRAKE_CORRECTION_PE_MIN=45500,AEROBRAKE_CORRECTION_PE_MAX=46500,
@@ -397,7 +398,12 @@ def onion_entry():
             ship.PARTSNAMED = lambda _:Items()
             assert env["sampleOnionReady"](False) and not env["sampleOnionReady"]()
             ship.PARTSNAMED = lookup
-        if fault in ("assisted","crew-report","rack-data","failed-transfer","pending"):
+        if fault in ("late-moon","changed-patch"):
+            ship.ORBIT.HASNEXTPATCH=True
+            ship.ORBIT.NEXTPATCH=NS(BODY=NS(NAME="Mun",HASBODY=True,BODY=home))
+            ship.ORBIT.NEXTPATCHETA=200000
+            env["ETA"]=NS(PERIAPSIS=379)
+        if fault in ("assisted","late-moon","changed-patch","crew-report","rack-data","failed-transfer","pending"):
             saved["sample_plan"].update(releaseAlt=50500,firstPass=True)
             ship.NAME="4A1"
             ship.AIRSPEED=2780
@@ -413,7 +419,7 @@ def onion_entry():
                        aerobrakeApAssist=assist,_sampleGate=0,_sampleTurning=False,
                        _sampleReleaseOnDescent=lambda:invoke(ENTRY,"_sampleReleaseOnDescent",env))
         env["phaseSampleEntry"]()
-        if fault in ("ok","assisted","crew-report","rack-data"):
+        if fault in ("ok","assisted","late-moon","crew-report","rack-data"):
             if fault!="ok":
                 expected={"Mun Goo":1}
                 if fault=="rack-data":
@@ -425,6 +431,7 @@ def onion_entry():
             env["phaseSampleEntry"]()
             assert events==["wait","aim","release","entry","entry"]
         else:
+            if fault=="changed-patch":assert events==["wait","hold"]
             if fault in ("pending","failed-transfer","lost-science"):
                 assert events.count("collect")==int(fault=="failed-transfer") and "assist" not in events
                 assert saved["sample_manifest"]=={"Mun Goo":1}

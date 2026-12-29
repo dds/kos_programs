@@ -34,12 +34,15 @@ LOCAL FUNCTION _sampleEntryPath {
     PARAMETER plan.
     IF NOT (SHIP:ORBIT:ECCENTRICITY >= 0 AND SHIP:ORBIT:ECCENTRICITY < 1) { RETURN FALSE. }
     IF NOT SHIP:ORBIT:HASNEXTPATCH { RETURN TRUE. }
-    // A distant Ap can be outside Kerbin's SOI. A first-pass capsule
-    // enters the atmosphere before that exit and needs no second orbit.
+    // A vacuum projection can encounter a moon on a later revolution.
+    // Only a first-pass capsule can disregard a transition beyond entry.
+    LOCAL nextBody IS SHIP:ORBIT:NEXTPATCH:BODY.
+    LOCAL patchEta IS SHIP:ORBIT:NEXTPATCHETA.
+    LOCAL peEta IS ETA:PERIAPSIS.
     RETURN plan:HASKEY("firstPass") AND plan["firstPass"] AND SHIP:BODY:NAME = "Kerbin"
         AND SHIP:VERTICALSPEED < 0 AND SHIP:PERIAPSIS > 35000 AND SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT
-        AND SHIP:ORBIT:NEXTPATCH:BODY = SHIP:BODY:BODY
-        AND ETA:PERIAPSIS > 0 AND SHIP:ORBIT:NEXTPATCHETA > ETA:PERIAPSIS+600.
+        AND peEta > 0 AND patchEta > peEta+600 AND patchEta < 1e30
+        AND (nextBody = SHIP:BODY:BODY OR (nextBody:HASBODY AND nextBody:BODY = SHIP:BODY)).
 }
 
 LOCAL FUNCTION _sampleEntryReady {
@@ -306,7 +309,12 @@ GLOBAL FUNCTION phaseSampleEntry {
         phaseAerobrake(_sampleReleaseOnDescent@).
         RETURN.
     }
-    IF NOT _sampleEntryPath(plan) {
+    LOCAL pathOk IS _sampleEntryPath(plan).
+    IF SHIP:ORBIT:HASNEXTPATCH {
+        mLog("STATS sample-entry path firstPass="+firstPass+" nextBody="+SHIP:ORBIT:NEXTPATCH:BODY:NAME
+            +" patchEta="+SHIP:ORBIT:NEXTPATCHETA+" peEta="+ETA:PERIAPSIS+" accepted="+pathOk).
+    }
+    IF NOT pathOk {
         mLogError("Sample entry held. No verified entry before SOI change. Pe="+SHIP:PERIAPSIS
             +" vs="+SHIP:VERTICALSPEED+" ecc="+SHIP:ORBIT:ECCENTRICITY).
         yieldToPrompt(). RETURN.
