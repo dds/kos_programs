@@ -5222,7 +5222,9 @@ See [CLAUDE.md](CLAUDE.md) for the required coding conventions.
 
 kOS also rejects `IF NOT DEFINED name { ... }`. To handle an absent variable,
 use `IF DEFINED name { } ELSE { ... }`. The repository check flags this
-parser quirk; ordinary boolean negation such as `IF NOT ABORT` is valid.
+parser quirk. Ordinary boolean negation such as `IF NOT ABORT` is valid.
+To skip work in a loop, wrap that work in an `IF` block. kOS treats
+`CONTINUE.` as a variable lookup and fails when it reaches that branch.
 
 A vehicle script defines two things:
 

@@ -208,12 +208,15 @@ LOCAL FUNCTION _assistSearchGuide {
                         OR ctx["CANCELLED"] OR budget["POSITIONS"]+24 > limits["POSITIONS"] { RETURN best. }
                 LOCAL offsets IS base["OFFSETS"]:COPY.
                 FOR i IN LIST(0,1,2) { SET offsets[i] TO offsets[i]+weight*(full[i]-offsets[i]). }
-                IF assistSearchMagnitude(offsets) > limits["CHANGE_DV"] { CONTINUE. }
-                LOCAL sample IS _assistSearchProbe(ctx,probe,offsets,limits,budget).
-                SET budget["GUIDED"] TO budget["GUIDED"]+1.
-                _assistSearchKeep(beam,sample).
-                IF sample["ELIGIBLE"] { SET sample["OK"] TO TRUE. RETURN sample. }
-                IF base["TIER"] = 0 OR _assistSearchBetter(sample,base) { BREAK. }
+                // A normalized full step can round just above the cap.
+                // Skip that probe and let the next smaller weight try.
+                IF assistSearchMagnitude(offsets) <= limits["CHANGE_DV"] {
+                    LOCAL sample IS _assistSearchProbe(ctx,probe,offsets,limits,budget).
+                    SET budget["GUIDED"] TO budget["GUIDED"]+1.
+                    _assistSearchKeep(beam,sample).
+                    IF sample["ELIGIBLE"] { SET sample["OK"] TO TRUE. RETURN sample. }
+                    IF base["TIER"] = 0 OR _assistSearchBetter(sample,base) { BREAK. }
+                }
             }
             IF base["TIER"] <> 0 { BREAK. }
         }

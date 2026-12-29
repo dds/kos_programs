@@ -133,6 +133,28 @@ def check_acquisition_and_restore():
     print('PASS: no encounter -> smooth closest approach -> wrong post-moon Pe -> full native-goal candidate; fixed epoch/vector cap, total-cost savings, budgets and original-node restoration hold in Sun and Kerbin-departure contexts')
 
 
+def check_guided_backtracking_cap():
+    # Ike Lander 2 reached the skip branch during its 50 m/s midcourse search.
+    # Force the fitted vector just beyond the cap, then try the exact boundary.
+    for full in (math.nextafter(50, math.inf), 50):
+        env,_,_,limits,*_=fixture()
+        limits['CHANGE_DV']=50
+        budget=env['assistSearchBudget'](limits)
+        budget['GUIDED']=0
+        base=Map(TIER=0,LOSS=1,ERROR=Vec((1,0,0)),OFFSETS=Items([0,0,0]))
+        env['_assistSearchFit']=lambda *_:Items([full,0,0])
+        seen=[]
+        def probe(ctx,offsets,budget):
+            assert math.hypot(*offsets)<=50
+            seen.append(tuple(offsets))
+            return Map(TIER=0,LOSS=1,ELIGIBLE=offsets[0]>1,COST=100)
+        result=env['_assistSearchGuide'](Map(CANCELLED=False),NS(CALL=probe),limits,budget,
+                                         Items([base]),Map(OK=False))
+        assert result['OK'] and seen[-1]==(full/2 if full>50 else full,0,0)
+        assert budget['GUIDED']==1 and budget['PROBES']==len(seen)==4
+    print('PASS: guided assist skips an over-cap fit without spending a probe, tries half weight and accepts the exact cap')
+
+
 def check_guided_polar_acquisition():
     # A narrow encounter between the coarse grid points, 18.85 SOI radii
     # away at baseline. The closest epoch moves as the trial changes.
@@ -349,6 +371,7 @@ def check_departure_rule_and_manual_isolation():
 
 if __name__=='__main__':
     check_acquisition_and_restore()
+    check_guided_backtracking_cap()
     check_guided_polar_acquisition()
     check_outbound_ike()
     check_context_cancellation()

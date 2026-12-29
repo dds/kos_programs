@@ -2,7 +2,7 @@
 
 Check lexical balance, dependency cycles/files, phase bindings, profile
 identities/sequences, undeclared configuration names, command entrypoints
-and RETURN scope, plus unsupported NOT DEFINED syntax. --report also shows
+and RETURN scope, plus unsupported NOT DEFINED and CONTINUE. --report also shows
 source-token counts per band; these are NOT compiled byte sizes.
 """
 import argparse
@@ -102,6 +102,13 @@ def negated_defined_conditions(source):
             for match in re.finditer(r'\bNOT\s+DEFINED\b', clean, re.I)]
 
 
+def unsupported_continues(source):
+    """kOS evaluates a bare CONTINUE as a variable when the branch runs."""
+    clean = mask(source)
+    return [clean[:match.start(1)].count('\n')+1
+            for match in re.finditer(r'(?:^|(?<=[.{}]))\s*(CONTINUE)\s*\.', clean, re.I)]
+
+
 def command_entrypoint_errors(source):
     """Only declarations/directives and one local entry call at file scope."""
     clean = mask(source)
@@ -156,6 +163,8 @@ def audit(report=False):
             errors.append(f'{path}:{line}: RETURN outside a function or trigger')
         for line in negated_defined_conditions(sources[path]):
             errors.append(f'{path}:{line}: unsupported NOT DEFINED; use IF DEFINED ... {{ }} ELSE {{ ... }}')
+        for line in unsupported_continues(sources[path]):
+            errors.append(f'{path}:{line}: unsupported CONTINUE. Guard the rest of the iteration with IF instead.')
         if path.startswith('cmd/'):
             errors.extend(f'{path}: {error}' for error in command_entrypoint_errors(sources[path]))
 

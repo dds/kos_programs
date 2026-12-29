@@ -8,7 +8,8 @@ from types import SimpleNamespace as NS
 
 import check_landing_guidance as ks
 from check_codebase import (ROOT, closure, dependency_tables, function_body,
-                            command_entrypoint_errors, unscoped_returns, negated_defined_conditions)
+                            command_entrypoint_errors, unscoped_returns, negated_defined_conditions,
+                            unsupported_continues)
 from check_deorbit_geometry import Vec, evaluate
 
 
@@ -42,6 +43,9 @@ def run(source, env):
 
 
 def check_command_scopes():
+    assert unsupported_continues('FOR x IN xs { IF x > 50 { CONTINUE. } }') == [1]
+    assert unsupported_continues('work().\n  continue . Continue.') == [2, 2]
+    assert not unsupported_continues('// CONTINUE.\nPRINT "Continue.". continueMission().')
     for source in ('IF NOT DEFINED BOOT_LIB_RAN { stop(). }',
                    'if not\n// parser quirk\ndefined registry { stop(). }',
                    'IF NOT DEFINED registry AND registry:LENGTH > 0 { stop(). }'):
