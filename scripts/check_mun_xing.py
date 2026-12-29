@@ -67,14 +67,16 @@ def setup(choice, fault='rotate'):
     return env,rows,nodes,events
 
 
-def check_flight():
+def check_flight(alt):
     env,rows,nodes,events=setup('2')
+    env.update(CAPTURE_PE=alt,TARGET_AP=alt,CAPTURE_MIN_PE=alt-2000)
     env['phaseXing']()
     assert events==['burn','alarm Mun','solar','cross Mun','delete Mun',
                    'alarm Kerbin','solar','cross Kerbin','delete Kerbin','BPLANE'],(rows[-8:],events)
     assert 'direct' not in rows and not env['HASNODE'] and all(not n.alive for n in nodes)
     assert env['stateGet']('xing_arrival_target')=='Minmus'
-    assert 14500<=env['SHIP'].ORBIT.NEXTPATCH.PERIAPSIS<=15000
+    assert alt-500<=env['SHIP'].ORBIT.NEXTPATCH.PERIAPSIS<=alt
+    assert any('captureM='+str(alt) in row for row in rows)
     assert sum('result=encounter' in line for line in rows)==2
     assert sum('retained=True frameError=' in line for line in rows)==1
     assert nodes[-1].writes==2  # The accepted native probe itself, no replacement.
@@ -281,7 +283,8 @@ def check_loading():
 
 
 if __name__=='__main__':
-    check_flight()
+    check_flight(12000)
+    check_flight(15000)
     check_handoff()
     check_choices()
     check_resume()

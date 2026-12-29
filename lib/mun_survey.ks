@@ -72,7 +72,7 @@ LOCAL FUNCTION _maTrial {
     SET trial["viaUt"] TO leg["end"].
     SET trial["arrival"] TO arrival.
     SET trial["dv"] TO leg["departure"]:MAG.
-    SET trial["capture"] TO solarCaptureCost(dest,15000,15000,onward["arrival"]:MAG^2).
+    SET trial["capture"] TO solarCaptureCost(dest,ctx["captureAlt"],ctx["captureAlt"],onward["arrival"]:MAG^2).
     SET trial["cost"] TO trial["dv"]+trial["capture"].
     IF trial["fits"] {
         IF ctx["fit"] = 0 OR trial["cost"] < ctx["fit"]["cost"] { SET ctx["fit"] TO trial. }
@@ -124,7 +124,7 @@ LOCAL FUNCTION _maSearch {
         FOR directSeed IN directSeeds {
             LOCAL leg IS _maLeg(ctx,directSeed,firstUt+span*(i+0.5)/24).
             IF leg <> 0 {
-                LOCAL cap IS solarCaptureCost(dest,15000,15000,leg["arrival"]:MAG^2).
+                LOCAL cap IS solarCaptureCost(dest,ctx["captureAlt"],ctx["captureAlt"],leg["arrival"]:MAG^2).
                 LOCAL cost IS leg["departure"]:MAG+cap.
                 IF ctx["direct"] = 0 OR cost < ctx["direct"]["cost"] {
                     SET ctx["direct"] TO LEXICON("depart",leg["depart"],"arrival",leg["end"],
@@ -138,7 +138,7 @@ LOCAL FUNCTION _maSearch {
     SET ctx["half"] TO CONSTANT:PI*SQRT(a^3/ctx["center"]:MU).
     LOCAL seeds IS LIST(_maSeed(ctx,via,1.06),_maSeed(ctx,via,1.16),_maSeed(ctx,via,1.4)).
     // Zero excess speed gives a lower bound on capture cost.
-    LOCAL floorDv IS solarCaptureCost(dest,15000,15000,0).
+    LOCAL floorDv IS solarCaptureCost(dest,ctx["captureAlt"],ctx["captureAlt"],0).
     LOCAL epoch IS firstUt.
     LOCAL progressUt IS firstUt+via:ORBIT:PERIOD.
     UNTIL epoch > ctx["last"]+ctx["period"]/2 {
@@ -193,7 +193,7 @@ GLOBAL FUNCTION munSurveyContext {
     LOCAL via IS BODY("Mun").
     LOCAL ctx IS LEXICON("ship",SHIP,"center",SHIP:BODY,"via",via,"dest",BODY("Minmus"),
         "first",nowUt+1200,"last",nowUt+1200+3*via:ORBIT:PERIOD,"deadline",nowUt+240,
-        "period",SHIP:ORBIT:PERIOD,"direct",0,"fit",0,"near",0,"trials",0).
+        "period",SHIP:ORBIT:PERIOD,"captureAlt",15000,"direct",0,"fit",0,"near",0,"trials",0).
     RETURN ctx.
 }
 
@@ -206,7 +206,7 @@ GLOBAL FUNCTION munSurvey {
     diagnosticArchiveLine(report,"STATS munassist advisory=True native=False vehicle="+stateGet("vehicle","")
         +" mission="+mid+" firstUt="+ctx["first"]
         +" lastUt="+ctx["last"]+" parkingPe="+SHIP:PERIAPSIS+" parkingAp="+SHIP:APOAPSIS
-        +" ipu="+CONFIG:IPU+" inc="+SHIP:ORBIT:INCLINATION+" lan="+SHIP:ORBIT:LAN+" captureM=15000").
+        +" ipu="+CONFIG:IPU+" inc="+SHIP:ORBIT:INCLINATION+" lan="+SHIP:ORBIT:LAN+" captureM="+ctx["captureAlt"]).
     LOCAL complete IS _maSearch(ctx).
     IF complete {
         _maReport(ctx,report).

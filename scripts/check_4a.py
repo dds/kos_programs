@@ -47,6 +47,15 @@ def profiles(vehicle):
         assert env["missionExtraLibs"]() == extras
         assert cfg["LAUNCH_STAGE_LIMIT"] == cfg["BURN_STAGE_LIMIT"] == (3 if vehicle == "4A1" else 2)
         assert cfg["PARKING_ALT"] == (90000 if vehicle == "4A1" else 85000)
+        if name != "kerbin_checkout":
+            target = 12000 if vehicle == "4A1" else 15000
+            assert cfg["CAPTURE_PE"] == cfg["TARGET_AP"] == cfg["TARGET_PE"] == target
+            assert cfg["SHAPE_AP"] == cfg["SHAPE_PE"] == target
+            assert cfg["CAPTURE_MIN_PE"] == target - cfg["BPLANE_PE_TOL"] == target - 2000
+            assert cfg["SHAPE_MIN_PE"] == 10000 and cfg["CAPTURE_MAX_PE"] == 20000
+            if "LAND_PREP" in cfg["SEQUENCE"]:
+                assert cfg["LAND_PREP_AP"] == cfg["LAND_PREP_PE"] == target
+                assert cfg["LAND_PREP_MIN_PE"] == cfg["SHAPE_MIN_PE"]
         assert cfg["AUTO_TRANSMIT"] == cfg["COAST_AUTO_WARP"] == 0
     local = settings["kerbin_checkout"]["SEQUENCE"]
     orbit = settings["minmus_orbit"]["SEQUENCE"]
@@ -214,7 +223,6 @@ def moon_return(cfg, body, reserve, parking):
     assert cfg["SEQUENCE"][-6:] == ["LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST",
                                     "SURFACE_SCIENCE","SURFACE_REVIEW","SURFACE_RETURN_SETUP"]
     assert cfg["CAPTURE_INC"] == cfg["SHAPE_INC"] == 90
-    assert cfg["SHAPE_AP"] == cfg["SHAPE_PE"] == 15000
     assert cfg["SCIENCE_SURFACE_DWELL"] == 600 and cfg["SCIENCE_SURFACE_STORE"] == 1
     assert cfg["TARGET_DEORBIT_RESERVE_DV"] > cfg["HOP_RETURN_RESERVE_DV"] == cfg["SURFACE_RETURN_MIN_DV"] == reserve
     values = home.defaults()
@@ -417,7 +425,8 @@ if __name__ == "__main__":
             assert onion[mission].keys() == pea[mission].keys()
         differences = {k for k in common
                        if onion[mission].get(k) != pea[mission].get(k)}
-        assert differences <= {"PARKING_ALT", "LAUNCH_STAGE_LIMIT", "BURN_STAGE_LIMIT", "LANDING_STAGE_LIMIT"}
+        assert differences <= {"PARKING_ALT", "LAUNCH_STAGE_LIMIT", "BURN_STAGE_LIMIT", "LANDING_STAGE_LIMIT",
+                               "CAPTURE_PE", "CAPTURE_MIN_PE", "TARGET_AP", "TARGET_PE", "SHAPE_AP", "SHAPE_PE"}
     for configs in (onion, pea):
         departures(configs["minmus_lander"])
     print("PASS: 4A test routes, offline profiles, stage boundaries and EVA count")

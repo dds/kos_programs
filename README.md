@@ -75,7 +75,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/arrival.ks", "plan").` | Preview an arrival correction and hold for review; does not burn or advance the mission |
 | `RUNPATH("0:/cmd/arrival.ks", "status").` | Show actual arrival Pe, capture fuel estimate, correction spending and interrupted-burn reason without flying |
 | `RUNPATH("0:/cmd/assistsearch.ks").` | Manually search for a missing assist encounter around the existing node using the selected Espoir profile; restores the node and archives the candidate/diagnostics, never burns |
-| `RUNPATH("0:/cmd/earlycapture.ks").` | **Executes** temporary capture for conflicting arrivals. Stop the wait at 1× with the original unflown CAPTURE node, link and Abort clear. Mun 4A1 return needs 140–1,200 s to Pe, Minmus contract return 140–450 s. Both require 13–20 km Pe. Check actual Pe/Ap and wait for `CAPTURE SAFE` before switching. Reboot later for SHAPE. |
+| `RUNPATH("0:/cmd/earlycapture.ks").` | **Executes** temporary capture for conflicting arrivals. Stop the wait at 1× with the original unflown CAPTURE node, link and Abort clear. Mun 4A1 return needs 140–1,200 s to Pe and 10–20 km Pe. Minmus contract return needs 140–450 s and 13–20 km Pe. Check actual Pe/Ap and wait for `CAPTURE SAFE` before switching. Reboot later for SHAPE. |
 | `RUNPATH("0:/cmd/munassist.ks").` | [Compare a Mun flyby to direct Minmus transfer](#mun-flyby-preview) manually. Eligible polar flights show the [XING menu](#minmus-departure-menu) automatically |
 | `RUNPATH("0:/cmd/evecheck.ks").` | Compare direct and Eve-assisted Kerbin returns after Moho exit at an unapproved SOLAR_RETURN hold. Uses temporary nodes only |
 | `RUNPATH("0:/cmd/evereturn.ks").` | Request a fresh Eve return at the same hold. Press **E** to approve a qualifying route and science rack release, then `REBOOT.` to schedule it |
@@ -173,7 +173,7 @@ transmission off.
 | --- | --- | --- |
 | `kerbin_checkout` (4A1) | One Kerbal, 90 × 1,550 km, then KSC return | Keep the craft active at the altitude alarm. Check the contract and the KSC forecast. |
 | `kerbin_checkout` (4A2) | Direct ascent to 85 km equatorial LKO | Check staging, attitude, charging, radio link and remaining Torch fuel after circularization. |
-| `minmus_orbit` | Plane-timed launch, transfer and capture into a 15 km polar orbit | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
+| `minmus_orbit` | Plane-timed launch, transfer and polar capture at 12 km for 4A1 or 15 km for 4A2 | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
 | `minmus_lander` | Same orbit, then `LANDING_REVIEW` | Select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").` and `REBOOT.` to plan descent. |
 
 For the **4A1 checkout**, board the Kerbal named by the contract, if any.
@@ -241,7 +241,8 @@ box and stage 0 chute on the pod, the Science Jr. below its built-in
 stage 1 separator, and the Pug and tagged `lander_decoupler` at stage 2.
 Do not add a second `return_decoupler`.
 
-1. Fly via 90 km Kerbin orbit to a 15 km polar orbit at the selected moon. At
+1. Fly via 90 km Kerbin orbit to a 12 km polar orbit at the selected moon.
+   The capture and shaping periapsis floor is 10 km. At
    `LANDING_REVIEW`, select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").`
    and `REBOOT.` to plan a daylight landing.
    For rough terrain use `RUNPATH("0:/cmd/landsite.ks",500).` instead
@@ -2740,8 +2741,8 @@ actual path before attempting any recovery.
 A **fresh XING** offers a route choice on the 4A1 and 4A2 `minmus_lander`
 and `minmus_orbit` profiles and Espoir `minmus_lander` and
 `minmus_contract_lander_return`. Leave the active craft at 1× with a link,
-Abort clear and the engines idle. The mission targets a 15 km polar
-capture with no specified LAN or argument of periapsis. Keep the patch
+Abort clear and the engines idle. Polar capture targets 12 km on 4A1
+and 15 km on 4A2 and Espoir, with no specified LAN or argument of periapsis. Keep the patch
 limit at 5 so KSP can show the full Kerbin → Mun → Kerbin → Minmus path.
 
 Wait for **MINMUS DEPARTURE** after the temporary comparison nodes disappear.
@@ -2818,7 +2819,7 @@ samples with three outbound arcs per parking revolution, skipping Mun
 departures above 1,100 m/s. It uses the actual parking plane and searches
 onward flight times for a speed match within 1 m/s and a bend consistent
 with Mun Pe of at least 25 km inside its SOI. Both prices include an ideal
-15 km circular capture. A negative `estimatedGainDv` favors direct flight.
+circular capture at the profile altitude. A negative `estimatedGainDv` favors direct flight.
 The estimates exclude midcourse corrections, polar targeting, finite burns
 and the landing and return reserves.
 
@@ -2868,8 +2869,9 @@ to align measurements across physics ticks. Compare `rawShiftM` with
 remains after accounting for rotation of the coordinate frame.
 `backtracks` counts rejected steps. A successful
 `result=encounter` requires KSP to show the Mun flyby above 25 km, a return
-to Kerbin's sphere of influence and a Minmus Pe of 14.5–15 km within
-0.5° of polar. It estimates an impulsive capture to 15 km Ap. Check
+to Kerbin's sphere of influence and a Minmus encounter within 0.5° of polar.
+The trace accepts Pe from 11.5–12 km for 4A1 or 14.5–15 km for the other
+profiles and estimates an impulsive capture to the top of that band. Check
 `nodeFree=True` and the `muntrace_*.log` archive. If the command stops
 with a node, inspect it or reload the quicksave. Never execute a probe node.
 

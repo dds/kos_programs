@@ -97,7 +97,8 @@ def check_preview():
     assert abs(incoming.MAG-outgoing.MAG) < 1
     bend=2*math.asin(1/(1+(ctx['via'].RADIUS+plan['pe'])*incoming.MAG**2/ctx['via'].MU))
     assert abs(math.degrees(bend)-env['VANG'](incoming,outgoing)) < .01
-    vc=math.sqrt(ctx['dest'].MU/75000)
+    assert ctx["captureAlt"] == 12000
+    vc=math.sqrt(ctx["dest"].MU/72000)
     assert abs(dv.MAG+math.sqrt(arrival.MAG**2+2*vc**2)-vc-plan['cost']) < .01
     print('PASS: inclined LKO survey reaches both moon centres under independent Kepler propagation, with a feasible ideal turn and capture cost')
 

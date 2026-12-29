@@ -13,11 +13,12 @@ GLOBAL FUNCTION munTrace {
     SET ctx["viaFloor"] TO 25000.
     SET ctx["epochTol"] TO 12000.
     SET ctx["polar"] TO TRUE.
-    SET ctx["aimPe"] TO 14750.
+    LOCAL parkingAlt IS ctx["captureAlt"].
+    SET ctx["aimPe"] TO parkingAlt-250.
     SET ctx["maxDv"] TO 1100.
     SET ctx["scale"] TO 1.
     SET ctx["route"] TO LIST(LEXICON("BODY","Mun","MIN_PE",25000),
-        LEXICON("BODY","Minmus","MIN_PE",14500,"MAX_PE",15000,"AP",15000,"INC",90)).
+        LEXICON("BODY","Minmus","MIN_PE",parkingAlt-500,"MAX_PE",parkingAlt,"AP",parkingAlt,"INC",90)).
     diagnosticArchiveLine(report,"STATS muntrace previewOnly="+(NOT approved)+" departUt="+depart+" munUt="+meetUt+" arrivalUt="+arrival).
     flybyTrace(ctx,depart,meetUt,arrival,approved,report).
     diagnosticArchiveClose(report,"MUN TRACE").
@@ -40,7 +41,11 @@ GLOBAL FUNCTION munExitCheck {
     LOCAL exitUt IS TIME:SECONDS+fly:NEXTPATCHETA.
     IF NOT (exitUt > peUt AND plan["arrival"] > exitUt+3600) { RETURN FALSE. }
     LOCAL dest IS BODY("Minmus").
-    LOCAL ctx IS LEXICON("via",fly:BODY,"center",first:BODY,"dest",dest,"polar",TRUE,"aimPe",14750,
+    // Older approved assists always targeted 15 km, even across a profile refresh.
+    LOCAL parkingAlt IS 15000.
+    IF plan:HASKEY("captureAlt") { SET parkingAlt TO plan["captureAlt"]. }
+    IF parkingAlt <> 12000 AND parkingAlt <> 15000 { RETURN FALSE. }
+    LOCAL ctx IS LEXICON("via",fly:BODY,"center",first:BODY,"dest",dest,"polar",TRUE,"aimPe",parkingAlt-250,
         "finish",orbitalStateVectors(dest,plan["arrival"],first:BODY)).
     LOCAL start IS flybyExit(ctx,fly,exitUt).
     LOCAL row IS LEXICON().

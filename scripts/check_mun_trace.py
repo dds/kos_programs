@@ -260,7 +260,7 @@ def check_replay(later=False):
     assert 'result=encounter' in rows[-1] and 'nodeFree=True' in rows[-1],rows
     metrics=dict(word.split('=',1) for word in rows[-2].split() if '=' in word)
     assert 289000<float(metrics['viaPe'])<290000
-    assert 14500<=float(metrics['goalPe'])<=15000 and abs(float(metrics['inc'])-90)<.5
+    assert 11500<=float(metrics['goalPe'])<=12000 and abs(float(metrics['inc'])-90)<.5
     assert abs(float(metrics['departureDv'])-(863.91 if later else 863.7))<.1 and 960<float(metrics['totalDv'])<964
     assert 1<len(made)<=37 and all(not n.alive for n in made) and not env['HASNODE']
     print('PASS: 4A1 Lander2 replay reaches a polar Minmus encounter via the Mun and removes all temporary nodes')

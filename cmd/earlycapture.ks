@@ -12,16 +12,18 @@ LOCAL FUNCTION _cmdEarlyCapture {
     LOCAL munFlight IS moon = "Mun" AND stateGet("vehicle","") = "4A1"
         AND stateGet("mission_id","") = "mun_lander_return".
     LOCAL goalAp IS 140000.
+    LOCAL goalPe IS 15000.
     LOCAL latestLead IS 450.
     LOCAL maxCost IS 220.
     LOCAL reserve IS 900.
     LOCAL shapeCost IS 45.
     IF munFlight {
         SET goalAp TO 800000.
+        SET goalPe TO 12000.
         SET latestLead TO 1200.
         SET maxCost TO 300.
         SET reserve TO 1900.
-        // Include the later SHAPE burn and allow for a 13-20km Pe.
+        // Include the later SHAPE burn down to the 4A1 parking orbit.
         SET shapeCost TO 180.
     } ELSE IF moon <> "Minmus" OR stateGet("mission_id","") <> "minmus_contract_lander_return" {
         PRINT "Requires the 4A1 Mun return or Minmus contract lander return.". RETURN.
@@ -60,8 +62,9 @@ LOCAL FUNCTION _cmdEarlyCapture {
     IF NOT (lead > 140) {
         PRINT "Too late for early capture. Original node retained.". RETURN.
     }
-    IF NOT (SHIP:PERIAPSIS >= 13000 AND SHIP:PERIAPSIS <= 20000) {
-        PRINT "Pe outside 13-20 km. Original node retained.". RETURN.
+    LOCAL floorPe IS goalPe-2000.
+    IF NOT (SHIP:PERIAPSIS >= floorPe AND SHIP:PERIAPSIS <= 20000) {
+        PRINT "Pe outside "+(floorPe/1000)+"-20 km. Original node retained.". RETURN.
     }
     LOCAL savedShift IS originalUt-stateGetNum("burn_node_time",-1).
     LOCAL dvShift IS nd:DELTAV:MAG-stateGetNum("burn_dv",-1).
@@ -90,7 +93,7 @@ LOCAL FUNCTION _cmdEarlyCapture {
     }
     LOCAL expH IS 2.718281828459045^low.
     LOCAL radiusAtBurn IS scale*(ecc*(expH+1/expH)/2-1).
-    LOCAL rp IS SHIP:BODY:RADIUS+15000.
+    LOCAL rp IS SHIP:BODY:RADIUS+goalPe.
     LOCAL ra IS SHIP:BODY:RADIUS+goalAp.
     LOCAL r IS radiusAtBurn.
     IF NOT (r > rp AND r < ra AND scale > 0) { PRINT "Outside temporary orbit. Node unchanged.". RETURN. }
@@ -125,7 +128,7 @@ LOCAL FUNCTION _cmdEarlyCapture {
             AND ABS(candidate:PROGRADE-pro) < 0.1 AND ABS(candidate:RADIALOUT-rad) < 0.1
             AND ABS(candidate:NORMAL) < 0.01 AND patch:BODY = SHIP:BODY
             AND patch:ECCENTRICITY < 1 AND NOT patch:HASNEXTPATCH
-            AND ABS(patch:PERIAPSIS-15000) < 500 AND ABS(patch:APOAPSIS-goalAp) < 3000.
+            AND ABS(patch:PERIAPSIS-goalPe) < 500 AND ABS(patch:APOAPSIS-goalAp) < 3000.
     }
     IF NOT valid(nd) OR nd:ETA < 50 {
         IF HASNODE AND NEXTNODE = nd AND ALLNODES:LENGTH = 1 AND ABS(nd:TIME-epoch) < 0.5
@@ -145,11 +148,11 @@ LOCAL FUNCTION _cmdEarlyCapture {
         +ROUND(nd:ORBIT:PERIAPSIS)+"/"+ROUND(nd:ORBIT:APOAPSIS)+" m.".
     LOCAL ok IS executeManeuver(0,ignition@).
     IF NOT thrustCutoffOk() { PRINT "Check throttle now!". RETURN. }
-    IF NOT ok { SET ok TO orbitBurnRecover("CAPTURE",13000,20000). }
+    IF NOT ok { SET ok TO orbitBurnRecover("CAPTURE",floorPe,20000). }
     PRINT "Actual "+moon+" Pe/Ap "+ROUND(SHIP:PERIAPSIS)+"/"+ROUND(SHIP:APOAPSIS)+" m.".
     IF NOT ok OR HASNODE OR ABORT OR SHIP:BODY:NAME <> moon
             OR NOT (SHIP:ORBIT:ECCENTRICITY < 1 AND NOT SHIP:ORBIT:HASNEXTPATCH
-                AND SHIP:PERIAPSIS >= 13000 AND SHIP:PERIAPSIS <= 20000
+                AND SHIP:PERIAPSIS >= floorPe AND SHIP:PERIAPSIS <= 20000
                 AND SHIP:APOAPSIS < goalAp+60000 AND SHIP:DELTAV:VACUUM >= reserve
                 AND (NOT munFlight OR (SHIP:DELTAV:VACUUM >= reserve+shapeCost AND STAGE:NUMBER = stageNum))) {
         PRINT "Check actual orbit and burn report. No further burn scheduled.". RETURN.

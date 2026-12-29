@@ -14,9 +14,10 @@ LOCAL FUNCTION _mxProfile {
     RETURN MUN_ASSIST_REVIEW > 0 AND stateGet("phase","") = "XING"
         AND stateGet("target","") = "MINMUS" AND stateGet("mission_id","") <> ""
         AND transferCorrectionFollows(xferSeq) AND BPLANE_ARRIVAL_MODE = "ORBIT"
-        AND CAPTURE_DIR = "POLAR" AND CAPTURE_INC = 90 AND CAPTURE_PE = 15000
-        AND TARGET_AP = 15000 AND CAPTURE_LAN < 0 AND CAPTURE_AOP < 0
-        AND capturePeriapsisOk(14500) AND capturePeriapsisOk(15000).
+        AND CAPTURE_DIR = "POLAR" AND CAPTURE_INC = 90
+        AND (CAPTURE_PE = 15000 OR CAPTURE_PE = 12000)
+        AND TARGET_AP = CAPTURE_PE AND CAPTURE_LAN < 0 AND CAPTURE_AOP < 0
+        AND capturePeriapsisOk(CAPTURE_PE-500) AND capturePeriapsisOk(CAPTURE_PE).
 }
 
 LOCAL FUNCTION _mxParking {
@@ -183,8 +184,9 @@ GLOBAL FUNCTION munXing {
             OR stateGet("burn_started","false") = "true" { RETURN FALSE. }
     IF NOT sampleIdle() OR phaseShouldYield { RETURN _mxHold("check-controls"). }
     LOCAL ctx IS munSurveyContext().
+    SET ctx["captureAlt"] TO CAPTURE_PE.
     LOCAL plan IS LEXICON("mission",stateGet("mission_id",""),"launch",stateGetNum("launch_time",0),
-        "vehicle",stateGet("vehicle",""),"status","planned","direct",0).
+        "vehicle",stateGet("vehicle",""),"status","planned","direct",0,"captureAlt",CAPTURE_PE).
     LOCAL reason IS "link-unavailable".
     IF HOMECONNECTION:ISCONNECTED {
         PRINT "XING comparing direct and Mun-assisted Minmus routes.".

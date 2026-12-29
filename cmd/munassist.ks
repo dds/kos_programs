@@ -68,6 +68,10 @@ LOCAL FUNCTION _cmdMunassist {
     RUNONCEPATH("0:/lib/mun_survey.ks").
     LOCAL nowUt IS TIME:SECONDS.
     LOCAL ctx IS munSurveyContext().
+    // Manual previews can run after the XING globals have gone out of scope.
+    IF stateGet("vehicle","") = "4A1" AND (mid = "minmus_lander" OR mid = "minmus_orbit") {
+        SET ctx["captureAlt"] TO 12000.
+    }
     LOCAL via IS ctx["via"].
     IF action = "trace" {
         IF NOT (departUt > nowUt+600 AND departUt <= ctx["last"]
