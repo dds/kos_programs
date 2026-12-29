@@ -12,7 +12,7 @@ def profiles(vehicle):
     settings = {}
     names = ["kerbin_checkout", "minmus_orbit", "minmus_lander"]
     if vehicle == "4A1":
-        names.append("mun_lander_return")
+        names.extend(["mun_lander_return", "kerbin_tundra_north"])
     for name in names:
         env, files, events, state = fixture()
         for path in (f"craft/{vehicle}.ks", f"missions/{vehicle}/{name}.ks"):
@@ -32,7 +32,7 @@ def profiles(vehicle):
             if not linked:
                 assert all(e[0] == "run" and e[1].startswith("1:/") for e in events)
         extras = ["crew_lander"]
-        if vehicle == "4A1" and name == "kerbin_checkout":
+        if vehicle == "4A1" and "ALTITUDE_CHECK" in cfg["SEQUENCE"]:
             extras.append("sample_storage")
         if vehicle == "4A1" and name in ("mun_lander_return","minmus_lander"):
             extras.append("sample_storage")
@@ -47,7 +47,7 @@ def profiles(vehicle):
         assert env["missionExtraLibs"]() == extras
         assert cfg["LAUNCH_STAGE_LIMIT"] == cfg["BURN_STAGE_LIMIT"] == (3 if vehicle == "4A1" else 2)
         assert cfg["PARKING_ALT"] == (105000 if vehicle == "4A1" else 85000)
-        if name != "kerbin_checkout":
+        if cfg["TARGET_"] != "KERBIN":
             target = 12000 if vehicle == "4A1" else 15000
             assert cfg["CAPTURE_PE"] == cfg["TARGET_AP"] == cfg["TARGET_PE"] == target
             assert cfg["SHAPE_AP"] == cfg["SHAPE_PE"] == target
@@ -122,9 +122,9 @@ def departures(profile):
     assert "unavailable" in check()
 
 
-def checkout(cfg):
+def checkout(cfg, tundra):
     import math
-    from check_shape_floor_handoff import fixture as shape_fixture, execute
+    from check_shape_floor_handoff import fixture as shape_fixture, execute, Zero
     from check_sample_return import solar_fixture, bind, Record, V
     from check_relay_constellation import invoke
 
@@ -219,6 +219,69 @@ def checkout(cfg):
     pod.ISDECOUPLED=False
     assert not env["checkoutRelease"]() and events.count("fire")==1
     print("PASS: 4A1 crew, active fuel, checkout boost, measured altitude, direct entry coast and one-shot Onion release")
+
+    # Tundra first, then lower Pe and Ap in that order.
+    assert tundra["SEQUENCE"][5:] == ["SHAPE","ALTITUDE_CHECK","SCIENCE_OPS","DEPARTURE_SHAPE",
+                                      "KSC_DEORBIT","DESCENT","DONE"]
+    assert tundra["SCIENCE_OPS_HOLD"] and tundra["LAUNCH_INCLINATION"] == tundra["SHAPE_INC"]
+    for sign in (-1, 1):
+        assert 63 <= tundra["SHAPE_INC"] + sign*tundra["SHAPE_ANG_TOL"] <= 64
+        assert 260 <= tundra["SHAPE_AOP"] + sign*tundra["SHAPE_AOP_TOL"] <= 280
+        axis = kerbin.RADIUS + (tundra["SHAPE_AP"]+tundra["SHAPE_PE"])/2 + sign*tundra["SHAPE_ALT_TOL"]
+        assert 21118 <= 2*math.pi*math.sqrt(axis**3/kerbin.MU) <= 21980
+    saved.clear()
+    saved.update(vehicle="4A1",mission_id="kerbin_tundra_north",launch_time=600)
+    env.update(tundra, SEQUENCE=Items(tundra["SEQUENCE"]), xferSeq=Items(tundra["SEQUENCE"]))
+    pod.ISDECOUPLED=False
+    crew.clear()
+    ship.PARTS=Items([NS(HASMODULE=lambda name:name=="ModuleCommand")])
+    assert "command module" in invoke(gate,"crewLanderCheck",env,"PRELAUNCH")
+    ship.PARTS.append(ship.PARTS[0])
+    assert not invoke(gate,"crewLanderCheck",env,"PRELAUNCH") and env["_checkoutCrew"]()
+    crew.append(NS(NAME="Val"))
+    assert not env["_checkoutCrew"]()
+    assert not invoke(gate,"crewLanderCheck",env,"PRELAUNCH")
+    crew.clear()
+    assert not env["_checkoutCrew"]()
+    crew.append(NS(NAME="Val"))
+    ship.APOAPSIS,ship.PERIAPSIS=tundra["SHAPE_AP"],tundra["SHAPE_PE"]
+    ship.ALTITUDE=ship.PERIAPSIS
+    ship.ORBIT.SEMIMAJORAXIS=kerbin.RADIUS+(ship.APOAPSIS+ship.PERIAPSIS)/2
+    env.update(shapeTargets=lambda:tundra,shapeConverged=lambda _:False)
+    env["STAGE"].DELTAV.VACUUM=1200
+    env["phaseAltitudeCheck"]()
+    assert events[-1]=="hold" and not env["checkoutShapeReady"]()
+    env["shapeConverged"]=lambda _:True
+    env["phaseAltitudeCheck"]()
+    assert events[-1]=="advance" and not env["checkoutReturnReady"]()
+    env["STAGE"].DELTAV.VACUUM=1050
+    assert not env["checkoutShapeReady"]()
+    env["STAGE"].DELTAV.VACUUM=1110
+    assert env["checkoutShapeReady"]()
+    assert env["SHAPE_RESERVE_DV"] == 120
+    # Reboot in the transfer ellipse. Only the circularization remains.
+    ship.PERIAPSIS=tundra["DEPART_PE"]
+    ship.ORBIT.SEMIMAJORAXIS=kerbin.RADIUS+(ship.APOAPSIS+ship.PERIAPSIS)/2
+    env["STAGE"].DELTAV.VACUUM=850
+    assert env["checkoutShapeReady"]()
+    ship.PERIAPSIS=tundra["SHAPE_PE"]
+    sim,goals,steps,burns,call=shape_fixture(kerbin,ship.PERIAPSIS,ship.APOAPSIS)
+    sim.update(tundra,LEXICON=env["LEXICON"],SHAPE_RESERVE_DV=env["SHAPE_RESERVE_DV"],SHAPE_BURN_TOLERANCE=-1,
+               phaseLabel="DEPARTURE_SHAPE",prefix="DEPART_",_shapeCombinedApsides=lambda _:Zero(0))
+    sim["SHIP"].DELTAV.VACUUM=1500
+    goals.update(call("shapeTargetsWithPrefix",prefix="DEPART_"))
+    assert goals==dict(AP=110000,PE=110000)
+    execute("_runShapePhase",sim)
+    assert steps[-1]=="advance" and len(burns)==2 and 975<sum(burns)<985, (steps,burns)
+    ship.PERIAPSIS,ship.APOAPSIS=sim["SHIP"].PERIAPSIS,sim["SHIP"].APOAPSIS
+    assert env["checkoutReturnReady"]()
+    saved.update(phase="DESCENT",atmo_deorbit_plan=Record(phase="KSC_DEORBIT",mission="kerbin_checkout",launch=600))
+    ship.PERIAPSIS=tundra["REENTRY_PE"]
+    ship.ALTITUDE=110000
+    assert not env["_checkoutCanRelease"]()
+    saved["atmo_deorbit_plan"]["mission"]="kerbin_tundra_north"
+    assert env["_checkoutCanRelease"]()
+    print("PASS: Tundra crew continuity, visit, two-burn return, active fuel reserve and release ownership")
 
 
 def moon_return(cfg, body, reserve, parking):
@@ -414,7 +477,7 @@ def mun_touchdown(profile):
 
 if __name__ == "__main__":
     onion, pea = profiles("4A1"), profiles("4A2")
-    checkout(onion["kerbin_checkout"])
+    checkout(onion["kerbin_checkout"],onion["kerbin_tundra_north"])
     moon_return(onion["mun_lander_return"], "Mun", 1100, 10000)
     mun_touchdown(onion["mun_lander_return"])
     moon_return(onion["minmus_lander"], "Minmus", 700, 15000)

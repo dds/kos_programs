@@ -7,6 +7,10 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
+- [ ] **4A1 northern Tundra** — Verify contract credit at the science hold,
+  record active-stage fuel, then compare the 110 km KSC forecast with
+  touchdown after Onion separation and chute deployment.
+
 - [ ] **4A1 Mun Lander 3.7** — Boot 012 used 64 trials on three quarter-orbit
   turns. The best impact led the site by 6,657 m with 8 m cross-track error.
   The shorter same-pass retry reached powered validation on simulated terrain.

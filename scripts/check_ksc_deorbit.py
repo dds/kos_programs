@@ -127,6 +127,20 @@ def check_kerbin():
     print('PASS: 73.5 km point return, retained entry without reburn, wrong phase, foreign nodes, control, Pe, chutes, fuel and cutoff guards')
 
 
+def check_tundra_return():
+    phase,env,ship,state,events,nodes,world=fixture('4A1/kerbin_tundra_north')
+    ship.PERIAPSIS=ship.APOAPSIS=env['DEPART_AP']
+    env['STAGE'].DELTAV.VACUUM=140
+    world['pe']=env['REENTRY_PE']
+    env.update(checkoutReturnReady=lambda:False)
+    phase()
+    assert 'burn' not in events and not nodes
+    env.update(checkoutReturnReady=lambda:True)
+    phase()
+    assert events.count('burn')==1 and state['phase']=='DESCENT' and not nodes,events
+    print('PASS: Tundra KSC return uses the parking pass solver and requires checkout verification')
+
+
 def check_high_return():
     import math
     for fault in ('ok','altitude','no-hit','outside','changed','fuel','retry','slow','skip','stale','takeover'):
@@ -231,4 +245,5 @@ if __name__=='__main__':
     check_binding()
     check_kerbin()
     check_high_return()
+    check_tundra_return()
     check_stays()

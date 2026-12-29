@@ -166,12 +166,13 @@ and leaves the pod's own boot disabled. Check the control point faces
 up the rocket, especially on an empty test flight.
 
 Choose one test per launch. The profile sets the destination even when
-the vessel name says Minmus. All three leave auto-warp and science
+the vessel name says Minmus. These profiles leave auto-warp and science
 transmission off.
 
 | Profile | Flight | Check at the stop |
 | --- | --- | --- |
 | `kerbin_checkout` (4A1) | One Kerbal, 105 × 1,550 km, then KSC return | Keep the craft active at the altitude alarm. Check the contract and the KSC forecast. |
+| `kerbin_tundra_north` (4A1) | 105 km parking, northern Tundra, 110 km return orbit and KSC | Verify contract credit and active-stage fuel at `SCIENCE_OPS`. |
 | `kerbin_checkout` (4A2) | Direct ascent to 85 km equatorial LKO | Check staging, attitude, charging, radio link and remaining Torch fuel after circularization. |
 | `minmus_orbit` | Plane-timed launch, transfer and polar capture at 12 km for 4A1 or 15 km for 4A2 | Check capture, SHAPE and remaining delta-v. Ends in orbit. |
 | `minmus_lander` | Same orbit, then `LANDING_REVIEW` | Select a waypoint, run `RUNPATH("0:/cmd/landsite.ks").` and `REBOOT.` to plan descent. |
@@ -199,6 +200,31 @@ Expect about 2.83 km/s orbital and 2.64 km/s surface-relative at entry.
 Compare `STATS checkout entry` and touchdown coordinates with the forecast.
 Trajectories models the attached stack, so separation and chute drag can
 shift the landing outside the predicted area.
+
+For **4A1 northern Tundra**, use the same Onion hardware and Trajectories
+2.2+. Fly empty with a separate command module if the contract requires
+an uncrewed vessel. The profile also supports one Kerbal and checks the
+same crew on return. The entire vehicle visits the orbit and comes home.
+Use the Espoir profile if a relay must remain on station.
+
+Launch directly into 63.4° at 105 km. Allow about 2,300 m/s after parking,
+including roughly 985 m/s to reach 3,902,334 m Ap and 1,824,334 m Pe at
+AoP 270°. The period is 5h 59m 09s. At the `SCIENCE_OPS` hold check the
+contract and aim for at least 1,150 m/s on the active stage. Automatic
+staging stops at stage 3. If necessary, verify the next engine and stage
+manually while safely in orbit. To leave Tundra, run
+
+```kos
+RUNPATH("0:/cmd/setphase.ks", "DEPARTURE_SHAPE").
+REBOOT.
+```
+
+The return lowers Pe at Ap and then circularizes at 110 km, keeping the
+inclination. This costs about 980 m/s. The planner reserves another
+120 m/s for KSC targeting and margin. It searches up to 64 orbits for a
+pass with a Trajectories prediction within 15 km of KSC and Pe of 37–43 km.
+If none qualifies it holds in orbit. Capsule separation and parachute
+descent can shift the actual landing.
 
 For a 4A1 that already reached `DONE` on Minmus, see [return from the surface](#4a1-moon-science-and-return).
 

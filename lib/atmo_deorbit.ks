@@ -322,7 +322,7 @@ GLOBAL FUNCTION atmoLandingNodeReady {
         "NODE",nd,"LAT",lat,"LNG",lng,"EXPECTED",LIST(plan["ut"],plan["normal"],plan["prograde"])).
     IF NOT _atmoOwns(ctx) OR NOT _atmoOrbitSafe(phase) OR nd:TIME <= TIME:SECONDS+30 { RETURN FALSE. }
     LOCAL budget IS 0.5.
-    IF phase = "KSC_DEORBIT" AND launchSeq:CONTAINS("ALTITUDE_CHECK") {
+    IF _atmoDirectCheckout(phase) {
         SET ctx["DIRECT"] TO TRUE.
         SET budget TO 3.
     }
@@ -332,6 +332,14 @@ GLOBAL FUNCTION atmoLandingNodeReady {
     mLogSummary("STATS atmo-deorbit validation accepted=" + accepted + " distance=" + result["DIST"]
         + " tolerance=" + ATMO_DEORBIT_TOLERANCE).
     RETURN accepted.
+}
+
+// Only the altitude ride returns from high Ap. Tundra first lowers both
+// apsides and needs the ordinary ground-pass search and validation.
+LOCAL FUNCTION _atmoDirectCheckout {
+    PARAMETER phase.
+    RETURN phase = "KSC_DEORBIT" AND launchSeq:CONTAINS("ALTITUDE_CHECK")
+        AND stateGet("mission_id","") = "kerbin_checkout".
 }
 
 LOCAL FUNCTION _atmoOrbitSafe {
@@ -400,7 +408,7 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
         LOCAL ctx IS LEXICON("SHIP",SHIP,"BODY",SHIP:BODY,"MISSION",stateGet("mission_id",""),"PHASE",phase,
             "LAUNCH",stateGetNum("launch_time",0),"LAT",TARGET_LAT,"LNG",TARGET_LNG,
             "TRIALS",0,"GEOMETRY",0,"CANCELLED",FALSE,"NODE",0).
-        LOCAL direct IS phase = "KSC_DEORBIT" AND launchSeq:CONTAINS("ALTITUDE_CHECK").
+        LOCAL direct IS _atmoDirectCheckout(phase).
         LOCAL passes IS LIST().
         IF direct {
             LOCAL first IS TIME:SECONDS+ETA:APOAPSIS.

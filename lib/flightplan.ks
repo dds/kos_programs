@@ -161,7 +161,7 @@ GLOBAL FUNCTION flightPlanConfig {
     IF CAPTURE_PE >= 0 { flightPlanRow("CAPTURE PE", ROUND(CAPTURE_PE/1000,0) + " km"). }
     IF TARGET_PE >= 0 { flightPlanRow("TARGET PE", ROUND(TARGET_PE/1000,0) + " km"). }
     IF TARGET_AP >= 0 { flightPlanRow("TARGET AP", ROUND(TARGET_AP/1000,0) + " km"). }
-    IF DEPART_AP >= 0 { flightPlanRow("OUTBOUND AP", ROUND(DEPART_AP/1000,0) + " km"). }
+    IF DEPART_AP >= 0 { flightPlanRow("DEPART AP", ROUND(DEPART_AP/1000,0) + " km"). }
     IF SHAPE_PE >= 0 { flightPlanRow("SHAPE PE", ROUND(SHAPE_PE/1000,0) + " km"). }
     IF SHAPE_AP >= 0 { flightPlanRow("SHAPE AP", ROUND(SHAPE_AP/1000,0) + " km"). }
 }
