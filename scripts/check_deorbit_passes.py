@@ -16,13 +16,13 @@ class PassList(KList):
     def REMOVE(self,index):self.pop(index)
 
 
-def fixture(mun=True, **orbit):
+def fixture(mun=True, impact_height=0, **orbit):
     oracle=solver.kepler_oracle(mun=mun,inclination=orbit.pop('inclination',90),**orbit)
     now=math.radians(44.593)*oracle.period/(2*math.pi)
     # Start exactly over the chosen latitude. A rotation of all axes puts
     # this synthetic meridian at any desired longitude without changing range.
     oracle.target=oracle.ground(now)
-    env,count,trials=solver.environment(oracle)
+    env,count,trials=solver.environment(lambda ut,retro,normal:oracle(ut,retro,normal,elevation=impact_height))
     env.update(LIST=lambda *xs:PassList(xs),MOD=lambda a,b:a%b,ROUND=round,
                CONSTANT=NS(PI=math.pi),TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS=1)
     env.update(fixture_reset=lambda:setattr(count,'value',0),landingLightActive=lambda:False)
@@ -164,16 +164,12 @@ def check_arch_pass():
     print('PASS: Mun Arch replay tests a closer second-rotation pass and a bounded first-rotation turn, both inside 750 m with 40 m/s normal and 64 trials')
 
 
-def c1_stack(env,orbit,geo,stage_dv,available):
+def staged_mun_stack(env,orbit,geo,stage_dv,available,stack,cfg):
     from check_landing_braking import call
-    cfg=fleet.profile('mun_lander_return')
     env.update(cfg)
     nodes,lead=staged_forecast(env,orbit,geo)
-    stack=dict(VALID=True,MASS=4.147,STAGE=2,RESERVE_ACC=3.77,
-               STAGES=KList([dict(THRUST=55.,EXHAUST=2892.9618,FUEL=1.187,DROP=.83825),
-                             dict(THRUST=8.,EXHAUST=2843.9285,FUEL=1.,DROP=0.)]))
     lead.update(cfg,landingBrakeStack=lambda:stack,vesselLandingBrakeStageDv=lambda:stage_dv,
-                vesselLandingReserveAcc=lambda:3.77,
+                vesselLandingReserveAcc=lambda:stack['RESERVE_ACC'],
                 lmReleaseBrakeEnvelope=lambda *a:call('lmReleaseBrakeEnvelope',lead,*a))
     lead['SHIP'].MASS=stack['MASS']
     lead['SHIP'].DELTAV.VACUUM=env['SHIP'].DELTAV.VACUUM=available
@@ -182,6 +178,60 @@ def c1_stack(env,orbit,geo,stage_dv,available):
     env.update(fixture_geo=geo,landingBrakeStack=lambda:stack,_targetDeorbitCrossAuthority=lambda _:2000,
                landingTerrainGrade=lambda *a:0,TAN=lambda a:math.tan(math.radians(a)))
     return nodes
+
+
+def c1_stack(env,orbit,geo,stage_dv,available):
+    stack=dict(VALID=True,MASS=4.147,STAGE=2,RESERVE_ACC=3.77,
+               STAGES=KList([dict(THRUST=55.,EXHAUST=2892.9618,FUEL=1.187,DROP=.83825),
+                             dict(THRUST=8.,EXHAUST=2843.9285,FUEL=1.,DROP=0.)]))
+    return staged_mun_stack(env,orbit,geo,stage_dv,available,stack,fleet.profile('mun_lander_return'))
+
+
+def check_short_quarter_turn():
+    # 4A1-Mun-Lander3.7 boot 012. Replay the measured quarter-turn result.
+    # For the new arc, circularize at the saved SMA, rotate to a local
+    # meridian and assume level terrain and approximate Torch/Pug performance.
+    cfg=solver.read_settings((ROOT/'missions/4A1/mun_lander_return.ks').read_text(),{})
+    lat=57.65314548
+    for mirror,used in ((1,23),(-1,23),(1,62)):
+        env,orbit,count,trials=fixture(inclination=89.64375,parking_radius=211926.94,
+                                       mirror=mirror,initial_phase=math.radians(lat),impact_height=3900)
+        world=env['SHIP'].BODY
+        up=orbit.ground(0)
+        lng=math.degrees(math.atan2(up[1],up[0])+4498.3/world.RADIUS/math.cos(math.radians(lat)))
+        def geo(la,lo):
+            point=Geo(la,lo,world)
+            point.TERRAINHEIGHT=3900
+            return point
+        orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
+        def contact(ut,retro,normal):
+            return orbit(ut,retro,normal,elevation=3900)
+        contact.postburn=orbit.postburn
+        stack=dict(VALID=True,MASS=5.35,STAGE=3,RESERVE_ACC=18/3.43,
+                   STAGES=KList([dict(THRUST=110.,EXHAUST=2780.,FUEL=.746,DROP=1.1745),
+                                 dict(THRUST=18.,EXHAUST=3100.,FUEL=1.5,DROP=0.)]))
+        nodes=staged_mun_stack(env,contact,geo,419.3,2400,stack,cfg)
+        first=env['_targetGroundAngleAt'](.01)
+        turn=env['_targetDeorbitWideSeed']
+        def measured(ut,*args):
+            if not args[-1]:return turn(ut,*args)
+            assert abs(ut+orbit.period/4)<1 and count.value==0
+            count.value=used
+            return solver.impact(-616.125,7.46,-12.24*mirror,6657-15000,8)
+        env.update(_targetDeorbitFixedPasses=lambda *a:PassList([first]),
+                   _targetDeorbitWideSeed=measured,
+                   landingSurfaceOffsetAt=lambda la,lo,t:geo(la,lo+t*360/world.ROTATIONPERIOD).ALTITUDEPOSITION(0))
+        result=solver.planner_prefix(env,orbit.period,target_lat=lat,target_lng=lng)
+        assert not nodes and count.value<=64
+        if used==62:
+            assert result is False and not env['acceptedSolution']
+            assert all(abs(t['UT']+orbit.period*50/360)>1 for t in trials)
+            continue
+        assert abs(trials[0]['UT']+orbit.period*50/360)<1
+        assert result is None and env['poweredAccepted'] and not env['widePreview']
+        assert env['leadPolicy']['CAPTURE_DIST']<=750 and env['solved']['CROSS']<=2000
+        assert -80<=env['solved']['NORMAL']*mirror<0 and env['windowsTried']==1
+    print('PASS: 4A1 3.7 short quarter turn retries 50 degrees on the same pass with both normal signs and full powered validation, holding without trial room')
 
 
 def check_c1_pass(lat, mirror, miss, elev, descending=False):
@@ -695,6 +745,7 @@ if __name__=='__main__':
     check_minmus_waypoint_horizon()
     check_no_release_tag()
     check_c1_timing()
+    check_short_quarter_turn()
     check_arch_pass()
     check_c112_wide_pass()
     check_arch_alternate_pass()

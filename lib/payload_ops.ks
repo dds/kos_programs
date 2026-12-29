@@ -7,6 +7,54 @@ LOCAL FUNCTION _payloadSeq {
     RETURN launchSeq.
 }
 
+GLOBAL FUNCTION targetedDeorbit {
+    LOCAL targetInfo IS targetResolveDeorbitTarget().
+    IF NOT targetInfo["FOUND"] {
+        mLogError("No deorbit target set. Configure PROBE_TARGET_LAT/LNG or select a waypoint.").
+        RETURN FALSE.
+    }
+
+    mLog("Deorbit target source: " + targetInfo["SOURCE"] + ".").
+    RETURN targetedDeorbitAt(targetInfo["LAT"], targetInfo["LNG"]).
+}
+
+GLOBAL FUNCTION targetResolveDeorbitTarget {
+    LOCAL result IS LEXICON(
+        "FOUND", FALSE,
+        "LAT", 0,
+        "LNG", 0,
+        "SOURCE", "none"
+    ).
+
+    IF PROBE_TARGET_WAYPOINT <> "" {
+        LOCAL namedWp IS waypointNamed(PROBE_TARGET_WAYPOINT).
+        IF namedWp <> 0 {
+            SET result["FOUND"] TO TRUE.
+            SET result["LAT"] TO namedWp:GEOPOSITION:LAT.
+            SET result["LNG"] TO namedWp:GEOPOSITION:LNG.
+            SET result["SOURCE"] TO "waypoint:" + namedWp:NAME.
+            RETURN result.
+        }
+        mLogWarn("Probe waypoint '" + PROBE_TARGET_WAYPOINT
+            + "' not found on " + SHIP:BODY:NAME + ".").
+    }
+
+    LOCAL selectedWp IS selectedWaypoint().
+    IF selectedWp <> 0 {
+        SET result["FOUND"] TO TRUE.
+        SET result["LAT"] TO selectedWp:GEOPOSITION:LAT.
+        SET result["LNG"] TO selectedWp:GEOPOSITION:LNG.
+        SET result["SOURCE"] TO "selected waypoint:" + selectedWp:NAME.
+        RETURN result.
+    }
+
+    SET result["FOUND"] TO TRUE.
+    SET result["LAT"] TO PROBE_TARGET_LAT.
+    SET result["LNG"] TO PROBE_TARGET_LNG.
+    SET result["SOURCE"] TO "PROBE_TARGET_LAT/LNG".
+    RETURN result.
+}
+
 GLOBAL FUNCTION phaseTargetedDeorbit {
     LOCAL targetInfo IS targetResolveDeorbitTarget().
     IF targetInfo["FOUND"] {

@@ -653,7 +653,7 @@ change also moves the required powered lead. Successive checked residuals
 may supply a bounded secant proposal; noisy/reversed slopes or a proposal
 that cannot improve the geometry fall back to the measured model goal.
 Each changed node still needs fresh powered validation, with one trial
-reserved for it. The64-trial cap, landing tolerance and admission limits
+reserved for it. The 64-trial cap, landing tolerance and admission limits
 remain unchanged. Near an already-aligned powered root, one small retrograde
 probe and one native trial replace unnecessary timing/normal probes, still
 reserving the fresh powered forecast. This also avoids a secant extrapolation
@@ -663,11 +663,15 @@ goal and slope; its goal is not an accepted landing forecast.
 
 For powered landings, the preferred ballistic cross-track goal (typically
 250m) does not consume the trials needed for finite-burn validation. A seed
-inside the unchanged hard cross-track limit (typically500m), downfield, fuel
+inside the unchanged hard cross-track limit (typically 500m), downfield, fuel
 and normal-burn limits proceeds directly to powered fitting. Inner geometric
 polishing follows the same rule. Radio checks still precede that handoff;
 fresh powered forecasts and final terrain checks still authorize the burn.
 `STATS deorbit seed` reports the hard and preferred cross-track values and remaining trials.
+If a quarter-orbit turn falls short of the 10 km starting band, the planner
+tries a steeper 50° arc on the same pass while trials remain. It recalculates
+the sideways burn for that shorter arc. Both attempts share the 64 trials.
+
 On a fixed-site powered descent, uneven terrain can make the predicted
 impact jump across the entire 10–20 km starting band. If the quarter-orbit
 turn already meets the preferred cross-track goal, the planner can use the
@@ -5309,7 +5313,7 @@ uses 5, and longer waits cap at 6.
 | `gotoBuildPlan(dest)` / `gotoCommitPlan(plan)` | goto_plan | Hop routing |
 | `planCapture / planCircularize / planAoPChange / planInclinationChange` | maneuver, inclination | Single-burn planners |
 | `lambertSolve(r1, r2, tof, mu, flip)` | lambert | Izzo Lambert solver |
-| `landingExecute()` / `targetedDeorbit()` | landing, deorbit_targeting | Powered descent / precision deorbit |
+| `landingExecute()` / `targetedDeorbit()` | landing, payload_ops (uses deorbit_targeting) | Powered descent / precision deorbit |
 | `droneGoto(geo, agl)` etc. | drone | Drone mode commands |
 
 ### Espoir polar SCANsat relay pairs

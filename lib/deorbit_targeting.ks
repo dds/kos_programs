@@ -46,54 +46,6 @@ GLOBAL FUNCTION _targetDeorbitBudget {
     RETURN MAX(0,MIN(activeDv-1,available-TARGET_DEORBIT_RESERVE_DV)).
 }
 
-GLOBAL FUNCTION targetedDeorbit {
-    LOCAL targetInfo IS targetResolveDeorbitTarget().
-    IF NOT targetInfo["FOUND"] {
-        mLogError("No deorbit target set. Configure PROBE_TARGET_LAT/LNG or select a waypoint.").
-        RETURN FALSE.
-    }
-
-    mLog("Deorbit target source: " + targetInfo["SOURCE"] + ".").
-    RETURN targetedDeorbitAt(targetInfo["LAT"], targetInfo["LNG"]).
-}
-
-GLOBAL FUNCTION targetResolveDeorbitTarget {
-    LOCAL result IS LEXICON(
-        "FOUND", FALSE,
-        "LAT", 0,
-        "LNG", 0,
-        "SOURCE", "none"
-    ).
-
-    IF PROBE_TARGET_WAYPOINT <> "" {
-        LOCAL namedWp IS waypointNamed(PROBE_TARGET_WAYPOINT).
-        IF namedWp <> 0 {
-            SET result["FOUND"] TO TRUE.
-            SET result["LAT"] TO namedWp:GEOPOSITION:LAT.
-            SET result["LNG"] TO namedWp:GEOPOSITION:LNG.
-            SET result["SOURCE"] TO "waypoint:" + namedWp:NAME.
-            RETURN result.
-        }
-        mLogWarn("Probe waypoint '" + PROBE_TARGET_WAYPOINT
-            + "' not found on " + SHIP:BODY:NAME + ".").
-    }
-
-    LOCAL selectedWp IS selectedWaypoint().
-    IF selectedWp <> 0 {
-        SET result["FOUND"] TO TRUE.
-        SET result["LAT"] TO selectedWp:GEOPOSITION:LAT.
-        SET result["LNG"] TO selectedWp:GEOPOSITION:LNG.
-        SET result["SOURCE"] TO "selected waypoint:" + selectedWp:NAME.
-        RETURN result.
-    }
-
-    SET result["FOUND"] TO TRUE.
-    SET result["LAT"] TO PROBE_TARGET_LAT.
-    SET result["LNG"] TO PROBE_TARGET_LNG.
-    SET result["SOURCE"] TO "PROBE_TARGET_LAT/LNG".
-    RETURN result.
-}
-
 LOCAL FUNCTION _targetDeorbitStackHint {
     PARAMETER reason.
     IF reason = "release-tag-unavailable" {
@@ -233,27 +185,9 @@ GLOBAL FUNCTION targetedDeorbitAt {
     }
     LOCAL searchWindows IS scanOrbits.
     IF rankedPasses:LENGTH > 0 { SET searchWindows TO rankedPasses:LENGTH. }
-    LOCAL geometry IS LEXICON(
-        "VALID", FALSE,
-        "UT", nowUt + minLead,
-        "ANGLE", 999999999,
-        "ERR", 999999999,
-        "LAT", 0,
-        "LNG", 0
-    ).
-    LOCAL solved IS LEXICON(
-        "VALID", FALSE,
-        "DV", seedRetroDv,
-        "DIST", 999999999,
-        "DOWNFIELD", -999999999,
-        "ERR", 999999999,
-        "PE", 999999999,
-        "ANGLE", -1,
-        "HAS_IMPACT", FALSE,
-        "LAT", 0,
-        "LNG", 0,
-        "TTI", 0
-    ).
+    // Both are assigned before use on each candidate.
+    LOCAL geometry IS 0.
+    LOCAL solved IS 0.
     LOCAL foundGeometry IS FALSE.
     LOCAL acceptedSolution IS FALSE.
     LOCAL widePreview IS FALSE.
@@ -331,7 +265,21 @@ GLOBAL FUNCTION targetedDeorbitAt {
 
                 IF wide {
                     SET solved TO _targetDeorbitWideSeed(candidateUT,passUT,targetLat,targetLng,
-                        minLead,desiredDownfield,minDownfield,maxDownfield,minRetroDv,maxRetroDv).
+                        minLead,desiredDownfield,minDownfield,maxDownfield,minRetroDv,maxRetroDv,TRUE).
+                    // A grazing quarter turn can run out of downrange even
+                    // with an accurate plane. Try a steeper arc on this pass
+                    // before spending the remaining trials on similar passes.
+                    IF solved["VALID"] AND solved["DOWNFIELD"] < minDownfield AND NOT ABORT
+                            AND _deorbitEvaluations+3 <= TARGET_DEORBIT_MAX_EVALUATIONS {
+                        LOCAL laterUT IS passUT-period*candidateAngle/360.
+                        LOCAL steeper IS _targetDeorbitWideSeed(laterUT,passUT,targetLat,targetLng,
+                            minLead,desiredDownfield,minDownfield,maxDownfield,minRetroDv,maxRetroDv,FALSE).
+                        IF _targetDeorbitImproves(steeper,solved,minDownfield,maxDownfield) {
+                            SET solved TO steeper.
+                            SET wide TO FALSE.
+                            SET geometry TO _targetGroundAngleAt(laterUT,targetLat,targetLng).
+                        }
+                    }
                 } ELSE {
                     SET solved TO _solveGeometricDeorbitDv(candidateUT,
                         targetLat, targetLng,
@@ -1394,6 +1342,7 @@ LOCAL FUNCTION _targetDeorbitWideSeed {
     PARAMETER maxDownfield.
     PARAMETER minDv.
     PARAMETER maxDv.
+    PARAMETER quarterTurn.
     LOCAL best IS LEXICON("VALID",FALSE,"HAS_IMPACT",FALSE).
     LOCAL world IS SHIP:BODY.
     IF ABORT OR SHIP:ORBIT:ECCENTRICITY > 0.03 OR world:ATM:EXISTS
@@ -1433,7 +1382,7 @@ LOCAL FUNCTION _targetDeorbitWideSeed {
             desiredDownfield,minDownfield,maxDownfield,minDv,maxDv).
         IF _targetDeorbitImproves(ranged,best,minDownfield,maxDownfield) { SET best TO ranged. }
     }
-    IF NOT _targetDeorbitRefineDone(best,minDownfield,maxDownfield)
+    IF quarterTurn AND NOT _targetDeorbitRefineDone(best,minDownfield,maxDownfield)
             AND _targetWidePreview(seed,minDownfield,maxDownfield) {
         mLog("STATS deorbit wide-preview normal=" + ROUND(seed["NORMAL"],2)
             + " seedDownM=" + ROUND(seed["DOWNFIELD"]) + " rangedDownM=" + ROUND(best["DOWNFIELD"])

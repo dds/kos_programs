@@ -1,11 +1,17 @@
 # Flight software worklist
 
-Reviewed 2026-12-26. Keep open work and the latest comparison flight here.
+Reviewed 2026-12-29. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
 
 ## Next flight opportunities
+
+- [ ] **4A1 Mun Lander 3.7** — Boot 012 used 64 trials on three quarter-orbit
+  turns. The best impact led the site by 6,657 m with 8 m cross-track error.
+  The shorter same-pass retry reached powered validation on simulated terrain.
+  Check for `leadSec=333.6` after `leadSec=600.5` on the 12 km orbit, then
+  verify the live powered forecast and preburn revalidation.
 
 - [ ] **Early Mun capture** — 4A1-Mun-Lander2.2 boot 011 lost alignment
   twice. Thrust resumed at 61.9° and the independent impulse limit stopped
