@@ -43,6 +43,21 @@ GLOBAL FUNCTION sampleStored {
     RETURN _sampleContains(_sampleBoxCounts(box),stateGet("sample_manifest",LEXICON())).
 }
 
+// After Moho exit the flight cannot acquire any more Moho readings. A
+// missed observation is distinct from losing data already on the vehicle.
+// Recheck this flight's pass on every direct/Eve release validation.
+LOCAL FUNCTION _sampleMohoExit {
+    PARAMETER lowTag.
+    LOCAL phase IS stateGet("phase","").
+    IF lowTag <> "flyby_low" OR stateGet("mission_id","") <> "moho_flyby"
+            OR (phase <> "FLYBY" AND phase <> "SOLAR_RETURN")
+            OR NOT stateGet("sample_return",FALSE) OR SHIP:BODY <> SUN { RETURN FALSE. }
+    LOCAL launched IS stateGetNum("launch_time",0).
+    LOCAL peUt IS stateGetNum("flyby_pe_ut",-1).
+    RETURN launched > 0 AND stateGet("flyby_pass_id","") = "moho_flyby:"+launched+":Moho"
+        AND peUt > launched AND TIME:SECONDS > peUt.
+}
+
 LOCAL FUNCTION _sampleInventory {
     PARAMETER collect.
     PARAMETER lowTag.
@@ -53,8 +68,8 @@ LOCAL FUNCTION _sampleInventory {
     LOCAL inventory IS _sampleBoxCounts(box).
     LOCAL observed IS stateGet("science_flight_samples",LEXICON()).
     LOCAL pending IS stateGet("science_flight_pending",LEXICON()).
-    LOCAL lowOk IS TRUE.
     LOCAL reserved IS 0.
+    LOCAL missed IS 0.
     LOCAL loose IS FALSE.
     // A new crew report can stay in the returning Onion. Only grant
     // this exception at entry, with the actual root and box verified.
@@ -69,7 +84,7 @@ LOCAL FUNCTION _sampleInventory {
                 IF lowTag <> "" AND part:TAG = lowTag {
                     SET reserved TO reserved+1.
                     IF NOT observed:HASKEY(key) OR NOT observed[key]:CONTAINS(":SPACE_LOW") {
-                        SET lowOk TO FALSE.
+                        SET missed TO missed+1.
                     }
                 }
                 IF instrument:HASDATA {
@@ -91,7 +106,9 @@ LOCAL FUNCTION _sampleInventory {
             SET index TO index+1.
         }
     }
-    IF (loose OR surface) AND collect AND NOT ABORT AND TIME:SECONDS >= _sampleRetryAfter {
+    LOCAL afterPass IS NOT surface AND _sampleMohoExit(lowTag).
+    IF afterPass AND (pending:LENGTH > 0 OR NOT sampleStored()) { RETURN FALSE. }
+    IF (loose OR surface OR afterPass) AND collect AND NOT ABORT AND TIME:SECONDS >= _sampleRetryAfter {
         LOCAL expected IS stateGet("sample_manifest",LEXICON()):COPY.
         FOR key IN inventory:KEYS {
             IF NOT expected:HASKEY(key) OR expected[key] < inventory[key] {
@@ -132,7 +149,20 @@ LOCAL FUNCTION _sampleInventory {
         }
         RETURN TRUE.
     }
-    RETURN NOT loose AND pending:LENGTH = 0 AND reserved > 0 AND lowOk AND sampleStored().
+    IF loose OR pending:LENGTH > 0 OR reserved = 0 OR NOT sampleStored() { RETURN FALSE. }
+    IF missed = 0 { RETURN TRUE. }
+    IF NOT afterPass { RETURN FALSE. }
+    LOCAL seen IS FALSE.
+    FOR key IN observed:KEYS {
+        IF observed[key] = "moho_flyby:Moho:SPACE_HIGH" OR observed[key] = "moho_flyby:Moho:SPACE_LOW" {
+            SET seen TO TRUE.
+        }
+    }
+    IF seen AND NOT collect {
+        mLogWarn("STATS flyby partial science missedLow="+missed+"/"+reserved
+            +" boxed="+box:DATA:LENGTH+" verified=True. Review before approving rack release.").
+    }
+    RETURN seen.
 }
 
 GLOBAL FUNCTION sampleInventory {

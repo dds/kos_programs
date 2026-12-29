@@ -17,8 +17,7 @@ LOCAL FUNCTION _flybyRecovery {
         OR SHIP:PARTSNAMED("ScienceBox"):LENGTH > 0 OR stateGet("sample_return",FALSE)).
 }
 
-// The return manifest needs flight-computer evidence of each reserved
-// low-space reading. Missing or ambiguous hardware leaves experiments alone.
+// Missing or ambiguous hardware leaves experiments alone.
 LOCAL FUNCTION _flybyManual {
     RETURN SCIENCE_MANUAL <> 0 AND (FLYBY_RECOVERY_TAG = ""
         OR SHIP:PARTSTAGGED(FLYBY_RECOVERY_TAG):LENGTH <> 1
@@ -207,10 +206,30 @@ GLOBAL FUNCTION phaseFlyby {
 // Replace the outbound sequence so repeated BPLANE/coast names cannot
 // send the vehicle back to Moho. Retain the original mission identity.
 LOCAL FUNCTION _flybyReturn {
-    IF ABORT OR HASNODE OR SHIP:BODY <> SUN OR SHIP <> KUNIVERSE:ACTIVEVESSEL
-            OR SHIP:PARTSTAGGED(FLYBY_RECOVERY_TAG):LENGTH <> 1
+    IF SHIP = KUNIVERSE:ACTIVEVESSEL AND SHIP:BODY = SUN AND NOT ABORT AND NOT HASNODE {
+        SET WARP TO 0.
+        LOCAL settleUt IS TIME:SECONDS+5.
+        UNTIL KUNIVERSE:TIMEWARP:ISSETTLED OR ABORT OR TIME:SECONDS >= settleUt { WAIT 0.1. }
+    }
+    IF NOT sampleIdle() OR SHIP:BODY <> SUN {
+        mLogError("Sample return needs active solar orbit at 1x with idle controls and no maneuver.").
+        yieldToPrompt(). RETURN.
+    }
+    IF SHIP:PARTSTAGGED(FLYBY_RECOVERY_TAG):LENGTH <> 1 OR sampleBox() = 0 {
+        mLogError("Sample return needs one "+FLYBY_RECOVERY_TAG+" and one retained ScienceBox.").
+        yieldToPrompt(). RETURN.
+    }
+    LOCAL pending IS stateGet("science_flight_pending",LEXICON()):LENGTH.
+    IF pending > 0 OR NOT sampleStored() {
+        mLogError("Sample return held. Pending experiments="+pending+" manifest verified="+sampleStored()).
+        yieldToPrompt(). RETURN.
+    }
+    // A reading taken during the outbound coast can still be on the rack.
+    // Collect once without deploying experiments and verify the full ledger.
+    IF NOT sampleInventory(TRUE,FLYBY_SCIENCE_LOW_TAG) { WAIT 1. }
+    IF NOT sampleIdle() OR SHIP:BODY <> SUN OR SHIP:PARTSTAGGED(FLYBY_RECOVERY_TAG):LENGTH <> 1
             OR NOT sampleInventory(FALSE,FLYBY_SCIENCE_LOW_TAG) {
-        mLogError("Sample return held. Check low-space readings, pending experiments, storage and separator.").
+        mLogError("Sample return held. Check loose data and tagged experiments. Manifest verified="+sampleStored()).
         yieldToPrompt(). RETURN.
     }
     LOCAL settings IS LEXICON("TARGET_","KERBIN",

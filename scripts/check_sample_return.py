@@ -362,14 +362,66 @@ def check_approval_and_release():
 
 
 def check_handoff():
-    env,ship,saved,_,_,_,_=flyby_fixture(mission='moho_flyby')
-    ship.PARTS[0].TAG='science_decoupler'
+    from check_espoir_fleet import Number
+    # B1 after Moho exit. Seven boxed records including high-space materials,
+    # one low Goo, and a new Sun observation still on the rack.
+    env,ship,saved,events,_,_,exp=flyby_fixture(mission='moho_flyby')
+    bind(env,STORAGE,invoke)
+    ship.PARTS[0].TAG='flyby_low'
+    ship.PARTS.append(NS(TAG='science_decoupler',MODULES=Items()))
+    lab=NS(ISTYPE=lambda kind:kind=='ScienceExperimentModule',HASDATA=False)
+    ship.PARTS.append(NS(TAG='flyby_low',UID=Text('lab'),MODULES=Items(['science']),GETMODULEBYINDEX=lambda _:lab))
+    box=NS(DATA=Items(NS(TITLE=Text(t)) for t in ('high Goo','high lab','high T','high P','low Goo','low T','low P')))
+    container=NS(DECOUPLEDIN=-1,HASMODULE=lambda name:True,GETMODULE=lambda name:box)
+    ship.PARTSNAMED=lambda name:Items([container]) if name=='ScienceBox' else Items()
+    ship.BODY=NS(NAME='Sun')
+    ship.CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
+    ship.THRUST=0
+    env['KUNIVERSE'].TIMEWARP=NS(ISSETTLED=True)
+    env['TIME'].SECONDS=8721152
+    saved.update(phase='FLYBY',launch_time=Number(6063844),flyby_pass_id='moho_flyby:6063844.0:Moho',
+                 flyby_pe_ut=8718856,sample_return=True,science_flight_samples=Map({'p:0':Text('moho_flyby:Moho:SPACE_LOW')}),
+                 sample_manifest=Record({str(d.TITLE):1 for d in box.DATA}))
     settings={}
-    env.update(SUN=ship.BODY,sampleInventory=lambda *_:True,missionOverrideUpdate=settings.update,
+    env.update(SUN=ship.BODY,CORE=NS(PART=NS(DECOUPLEDIN=-1)),_sampleRetryAfter=0,
+               LEXICON=lambda *xs:Record(zip(xs[::2],xs[1::2])),mLogWarn=events.append,
+               missionOverrideUpdate=settings.update,
                stateSaveReloadState=lambda reason,phase,band:saved.update(phase=phase,band=band),
                fixture_reboot=lambda:saved.update(reboot=True))
     source=(ROOT/'lib/flyby.ks').read_text().replace('REBOOT.', 'fixture_reboot().')
-    invoke(source,'_flybyReturn',env)
+    handoff=lambda:invoke(source,'_flybyReturn',env)
+    def collect():
+        box.DATA.extend(exp.DATA)
+        exp.DATA.clear()
+        exp.HASDATA=False
+        events.append('collect')
+    box.COLLECTALL=collect
+    check=lambda:env['sampleInventory'](False,'flyby_low')
+    for key,bad in [("launch_time",Number(1)),("flyby_pe_ut",8800000),('phase','BPLANE'),
+                    ('science_flight_samples',Map()),('sample_return',False),('mission_id','eeloo_flyby')]:
+        original=saved[key];saved[key]=bad
+        assert not check(),key
+        saved[key]=original
+    assert check()
+    exp.reading()
+    exp.DATA[0].TITLE=Text('sun pressure')
+    assert not check()
+    saved['science_flight_pending']=Map(other='incomplete')
+    handoff()
+    saved['science_flight_pending'].clear()
+    lost=box.DATA.pop()
+    handoff()
+    box.DATA.append(lost)
+    env['HASNODE']=True
+    handoff()
+    env['HASNODE']=False
+    assert 'collect' not in events and not settings and 'reboot' not in saved
+    handoff()
+    assert events.count('collect')==1 and len(saved['sample_manifest'])==8
+    assert len(saved["science_flight_samples"]) == 1
+    assert check() and 'lab:0' not in saved['science_flight_samples']
+    box.DATA.pop()
+    assert not check() and not env['sampleStored']()
     assert saved['reboot'] and saved['phase']==saved['band']=='SOLAR_RETURN'
     assert settings['TARGET_']==saved['target']=='KERBIN'
     seq=settings['SEQUENCE']

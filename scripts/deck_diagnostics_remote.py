@@ -113,20 +113,25 @@ def _mission_state(text):
                                 'mission', 'launch', 'phase', 'body', 'nodeUt', 'targetPe', 'peLow', 'peHigh',
                                 'startAp', 'startInc', 'core', 'capsule', 'firstPass', 'releaseAlt', 'vacuumBrake'):
                             state[field + '_' + k['value']] = v.get('value')
-            elif field in ('sample_manifest', 'science_flight_pending') and 'entries' in value:
+            elif field in ('sample_manifest', 'science_flight_pending', 'science_flight_samples') and 'entries' in value:
                 pairs = value['entries']
                 if isinstance(pairs, list) and len(pairs) % 2 == 0:
                     state[field + '_count'] = len(pairs)//2
                     if field == 'sample_manifest':
                         state['sample_titles'] = ' | '.join(str(k.get('value'))[:160]
                             for k in pairs[:64:2] if isinstance(k, dict))
+                    if field == 'science_flight_samples':
+                        state['sample_observations'] = ' | '.join(
+                            f"{k.get('value')}={v.get('value')}"[:180] for k,v in zip(pairs[:64:2], pairs[1:64:2])
+                            if isinstance(k,dict) and isinstance(v,dict))
             else:
                 state[field] = value.get('value')
     return {key: val for key, val in state.items() if isinstance(val, (str, int, float))
             and (key in ('vehicle', 'vessel_name', 'mission_id', 'mission_name', 'phase', 'target', 'lib_band', 'launch_time',
                          'last_burn_report', 'last_burn_handoff', 'sample_capsule_attempt',
                          'soi_alarm_id', 'soi_alarm_target', 'soi_alarm_ut', 'arrival_review_alarm', 'bplane_budget_spent',
-                         'sample_manifest_count', 'sample_titles', 'science_flight_pending_count', 'lander_launch_crew')
+                         'sample_manifest_count', 'sample_titles', 'science_flight_pending_count', 'lander_launch_crew',
+                         'sample_observations', 'flyby_pass_id', 'flyby_pe_ut', 'sample_return')
                  or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_', 'reentry_pe_intent_', 'sample_plan_')))}
 
 

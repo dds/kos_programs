@@ -1810,7 +1810,14 @@ refreshes the profile and libraries. Keep an active burn running to completion.
   **all** existing nodes and replan from the live orbit in `REFINE_BPLANE`,
   use `RUNPATH("0:/cmd/arrival.ks","replan").` This can execute a burn.
 - Stay active at 1× through sampling. Look for `STATS sample collection`.
-  After Moho SOI exit, `SOLAR_RETURN` searches the outgoing orbit for a
+  After Moho SOI exit, a sample carrier checks the ScienceBox and makes
+  one collection attempt for any readings still on the rack. If it stops
+  in `FLYBY` after exit, leave the rack attached and reboot at 1× with a
+  link, idle controls and no node. A missed low-space experiment produces
+  a `missedLow` warning when this flight has a recorded Moho pass and
+  observations. Pending experiments, loose readings or missing protected
+  records still block release. Review the box before approving a return.
+- `SOLAR_RETURN` searches the outgoing orbit for a
   direct transfer to Kerbin. The cost includes powered capture and 60 m/s
   for corrections and entry. No affordable verified encounter means a hold
   with the science stage still attached.
