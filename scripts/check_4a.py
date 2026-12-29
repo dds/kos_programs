@@ -46,7 +46,7 @@ def profiles(vehicle):
         state["phase"] = "HOP"
         assert env["missionExtraLibs"]() == extras
         assert cfg["LAUNCH_STAGE_LIMIT"] == cfg["BURN_STAGE_LIMIT"] == (3 if vehicle == "4A1" else 2)
-        assert cfg["PARKING_ALT"] == (95000 if vehicle == "4A1" else 85000)
+        assert cfg["PARKING_ALT"] == (100000 if vehicle == "4A1" else 85000)
         if name != "kerbin_checkout":
             target = 12000 if vehicle == "4A1" else 15000
             assert cfg["CAPTURE_PE"] == cfg["TARGET_AP"] == cfg["TARGET_PE"] == target
