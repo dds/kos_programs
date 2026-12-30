@@ -40,6 +40,7 @@ LOCAL FUNCTION _sampleContains {
 GLOBAL FUNCTION sampleStored {
     LOCAL box IS sampleBox().
     IF box = 0 { RETURN FALSE. }
+    IF stateGet("vehicle","") = "4A1" { RETURN box:DATA:LENGTH > 0. }
     RETURN _sampleContains(_sampleBoxCounts(box),stateGet("sample_manifest",LEXICON())).
 }
 
@@ -71,9 +72,11 @@ LOCAL FUNCTION _sampleInventory {
     LOCAL reserved IS 0.
     LOCAL missed IS 0.
     LOCAL loose IS FALSE.
-    // A new crew report can stay in the returning Onion. Only grant
-    // this exception at entry, with the actual root and box verified.
-    LOCAL onionEntry IS entry AND stateGet("vehicle","") = "4A1"
+    // The crew can move or transmit any boxed record between visits. Verify
+    // only the current transfer on 4A1, without persisting a title history.
+    LOCAL onion IS surface AND stateGet("vehicle","") = "4A1".
+    // A new crew report can stay in the returning pod at entry.
+    LOCAL onionEntry IS entry AND onion
         AND stateGet("phase","") = "SAMPLE_ENTRY" AND sampleOnionReady().
     FOR part IN SHIP:PARTS {
         LOCAL index IS 0.
@@ -109,18 +112,20 @@ LOCAL FUNCTION _sampleInventory {
     LOCAL afterPass IS NOT surface AND _sampleMohoExit(lowTag).
     IF afterPass AND (pending:LENGTH > 0 OR NOT sampleStored()) { RETURN FALSE. }
     IF (loose OR surface OR afterPass) AND collect AND NOT ABORT AND TIME:SECONDS >= _sampleRetryAfter {
-        LOCAL expected IS stateGet("sample_manifest",LEXICON()):COPY.
-        FOR key IN inventory:KEYS {
-            IF NOT expected:HASKEY(key) OR expected[key] < inventory[key] {
-                SET expected[key] TO inventory[key].
+        IF NOT onion {
+            LOCAL expected IS stateGet("sample_manifest",LEXICON()):COPY.
+            FOR key IN inventory:KEYS {
+                IF NOT expected:HASKEY(key) OR expected[key] < inventory[key] {
+                    SET expected[key] TO inventory[key].
+                }
             }
+            stateSet("sample_manifest",expected).
         }
-        stateSet("sample_manifest",expected).
         IF loose {
             SET _sampleRetryAfter TO TIME:SECONDS+3.
             box:COLLECTALL().
         }
-        mLog("STATS sample collection records="+box:DATA:LENGTH+" verified="+sampleStored()).
+        mLog("STATS sample collection records="+box:DATA:LENGTH+" stored="+sampleStored()).
     }
     IF surface {
         // A later Collect All can add orbital science to a verified surface
@@ -128,7 +133,8 @@ LOCAL FUNCTION _sampleInventory {
         // experiment. Re-read after collection before protecting additions.
         LOCAL stored IS _sampleBoxCounts(box).
         LOCAL prior IS stateGet("sample_manifest",LEXICON()).
-        IF ABORT OR NOT _sampleContains(stored,prior) { RETURN FALSE. }
+        IF ABORT OR (NOT onion AND NOT _sampleContains(stored,prior)) { RETURN FALSE. }
+        IF onion AND inventory:LENGTH = 0 { RETURN TRUE. }
         IF NOT _sampleContains(stored,inventory) {
             // One bounded transfer of new readings before the rack is lost.
             // Never rewrite the manifest on a failed or incomplete transfer.
@@ -139,11 +145,9 @@ LOCAL FUNCTION _sampleInventory {
             WAIT 1.
             IF NOT sampleIdle() OR NOT sampleOnionReady() { RETURN FALSE. }
             SET stored TO _sampleBoxCounts(box).
-            IF NOT _sampleContains(stored,prior) OR NOT _sampleContains(stored,inventory) {
-                RETURN FALSE.
-            }
+            IF NOT _sampleContains(stored,inventory) { RETURN FALSE. }
         }
-        IF NOT _sampleContains(prior,stored) {
+        IF NOT onion AND NOT _sampleContains(prior,stored) {
             stateSet("sample_manifest",stored).
             mLog("STATS sample manifest extended titles="+stored:LENGTH+" records="+box:DATA:LENGTH).
         }
@@ -274,7 +278,7 @@ GLOBAL FUNCTION sampleCapsuleEquipped {
 }
 
 GLOBAL FUNCTION sampleCapsuleOk {
-    RETURN sampleCapsuleEquipped() AND sampleStored().
+    RETURN sampleCapsuleEquipped() AND (stateGet("vehicle","") = "4A1" OR sampleStored()).
 }
 
 GLOBAL FUNCTION sampleControlsIdle {

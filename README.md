@@ -288,7 +288,11 @@ Do not add a second `return_decoupler`.
    at 50.5 km. Test separation, heating and parachutes uncrewed first.
    At entry a new crew report can stay in the Onion. The computer tries
    Collect All once for new instrument readings before braking and checks
-   the ScienceBox again. All earlier boxed records must still be present.
+   the ScienceBox again. You can transmit EVA reports or move boxed
+   science between stops. The 4A1 checks the current transfer only.
+   An empty box or a missing earlier report won't block the return.
+   The box must remain attached and any new readings on the disposable
+   rack must transfer successfully before separation.
 
 **4A1 return targeting is experimental.** Both moon lander profiles set
 `CAPSULE_KSC_DV` to 20 m/s. Set it to zero before surface return setup

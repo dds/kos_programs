@@ -263,7 +263,7 @@ LOCAL FUNCTION _sampleSeparated {
     IF stateGet("vehicle","") = "4A1" {
         LOCAL pod IS SHIP:ROOTPART.
         RETURN pod:UID = plan["capsule"] AND pod:ISTYPE("Separator") AND pod:ISDECOUPLED
-            AND sampleStored().
+            AND sampleBox() <> 0.
     }
     RETURN SHIP:PARTSTAGGED("return_decoupler"):LENGTH = 0.
 }
@@ -399,7 +399,7 @@ GLOBAL FUNCTION phaseSampleEntry {
     }
     IF plan:HASKEY("releaseAlt") AND ((onion AND NOT sampleOnionEntryStored())
             OR (NOT onion AND NOT sampleSurfaceStored(FALSE))) {
-        mLogError("ScienceBox verification failed. Check prior records and loose experiments before release.").
+        mLogError("ScienceBox verification failed. Check the box and loose experiments before release.").
         yieldToPrompt(). RETURN.
     }
     SET dc TO sampleSeparator("return_decoupler").

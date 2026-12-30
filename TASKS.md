@@ -43,7 +43,9 @@ original investigations, completed changes and superseded plans. Use the
   Record stage 3 Torch delta-v, verify tagged stage 2 separation and Pug
   ignition, then fly [moon science and return](README.md#4a1-moon-science-and-return)
   uncrewed. Minmus Lander1 reached DONE with the original test profile.
-  Verify `cmd/home.ks` starts science there, then check the retained manifest and return.
+  Verify `cmd/home.ks` starts science there, then check collection and return.
+  On 3.2, confirm `RETURN_SETUP` and `SAMPLE_ENTRY` proceed after transmitting
+  the Midlands EVA report and check fresh rack readings reach the capsule.
   Confirm the actual 4A2 Pea layout. Test pod separation, power, heating
   and chute sequencing independently before flying with crew.
 

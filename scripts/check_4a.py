@@ -326,7 +326,7 @@ def onion_entry():
     from check_relay_constellation import invoke
 
     for fault in ("ok", "assisted", "late-moon", "changed-patch", "crew-report", "rack-data", "failed-transfer", "pending",
-                  "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "lost-science"):
+                  "no-rack", "wrong-side", "wrong-core", "no-ablator", "no-chute", "unconfirmed", "transmitted"):
         env, saved, home = solar_fixture()
         ship = env["SHIP"]
         events = []
@@ -368,7 +368,7 @@ def onion_entry():
                                         launch=500,releaseAlt=0,firstPass=False))
         def coast(_):
             events.append("wait")
-            if fault=="lost-science":data.clear()
+            if fault=="transmitted":data.clear()
             if fault=="changed-patch":ship.ORBIT.NEXTPATCHETA=100
         env.update(CORE=NS(PART=cpu),stateGetNum=saved.get,REENTRY_PE=46000,CAPSULE_KSC_DV=0,
                    AEROBRAKE_AP_BURN=0,AEROBRAKE_REENTRY_DIR="RETROGRADE",AEROBRAKE_AP_MAX_Q=.1,
@@ -378,7 +378,19 @@ def onion_entry():
                    aerobrakeEntryOnly=lambda:False,phaseAerobrake=lambda:events.append("entry"),
                    mLogError=lambda *_:None,yieldToPrompt=lambda:events.append("hold"))
         assert bool(env["sampleOnionReady"]()) == (fault not in ("no-rack","wrong-side","wrong-core","no-ablator","no-chute")),fault
-        if fault in ("crew-report","rack-data","failed-transfer","pending","lost-science"):
+        if fault=="transmitted":
+            # 3.2 had 15 boxed titles and one previously transmitted EVA report.
+            from check_surface_return import SETUP
+            saved.update(phase="RETURN_SETUP",sample_manifest=Record({"EVA Report from Minmus' Midlands":1}))
+            data[:]=[NS(TITLE="title "+str(i)) for i in range(15)]
+            env.update(RETURN_SEQUENCE=Items(["SAMPLE_ENTRY","SAMPLE_DESCENT"]),
+                       RETURN_DESCENT_RELEASE_ALT=50500,RETURN_PE_MIN=45500,RETURN_PE=46000,
+                       RETURN_PE_TOLERANCE=500,RETURN_BURN_STAGE_LIMIT=2,STAGE=NS(NUMBER=2),
+                       RETURN_REENTRY_DIR="RETROGRADE")
+            assert invoke(SETUP,"_returnCapsuleReady",env)
+            assert env["sampleSurfaceStored"](False)
+            saved["phase"]="SAMPLE_ENTRY"
+        if fault in ("crew-report","rack-data","failed-transfer","pending"):
             def experiment(part,title):
                 part.MODULES=Items(["ModuleScienceExperiment"])
                 exp=NS(ISTYPE=lambda kind:kind=="ScienceExperimentModule",HASDATA=True,DATA=Items([NS(TITLE=title)]))
@@ -403,7 +415,7 @@ def onion_entry():
             ship.ORBIT.NEXTPATCH=NS(BODY=NS(NAME="Mun",HASBODY=True,BODY=home))
             ship.ORBIT.NEXTPATCHETA=200000
             env["ETA"]=NS(PERIAPSIS=379)
-        if fault in ("assisted","late-moon","changed-patch","crew-report","rack-data","failed-transfer","pending"):
+        if fault in ("assisted","late-moon","changed-patch","crew-report","rack-data","failed-transfer","pending","transmitted"):
             saved["sample_plan"].update(releaseAlt=50500,firstPass=True)
             ship.NAME="4A1"
             ship.AIRSPEED=2780
@@ -419,12 +431,15 @@ def onion_entry():
                        aerobrakeApAssist=assist,_sampleGate=0,_sampleTurning=False,
                        _sampleReleaseOnDescent=lambda:invoke(ENTRY,"_sampleReleaseOnDescent",env))
         env["phaseSampleEntry"]()
-        if fault in ("ok","assisted","late-moon","crew-report","rack-data"):
+        if fault in ("ok","assisted","late-moon","crew-report","rack-data","transmitted"):
             if fault!="ok":
                 expected={"Mun Goo":1}
                 if fault=="rack-data":
                     assert events.pop(2)=="collect"
-                    expected["Mun orbital materials"]=1
+                    assert data[-1].TITLE=="Mun orbital materials"
+                if fault=="transmitted":
+                    assert not data and not env["sampleStored"]()
+                    expected={"EVA Report from Minmus' Midlands":1}
                 assert events.pop(2)=="assist" and saved["sample_manifest"]==expected
 
             assert events==["wait","aim","release","entry"],events
@@ -432,12 +447,12 @@ def onion_entry():
             assert events==["wait","aim","release","entry","entry"]
         else:
             if fault=="changed-patch":assert events==["wait","hold"]
-            if fault in ("pending","failed-transfer","lost-science"):
+            if fault in ("pending","failed-transfer"):
                 assert events.count("collect")==int(fault=="failed-transfer") and "assist" not in events
                 assert saved["sample_manifest"]=={"Mun Goo":1}
             if fault=="unconfirmed":env["phaseSampleEntry"]()
             assert "entry" not in events and events[-1]=="hold" and events.count("release")==int(fault=="unconfirmed"),(fault,events)
-    print("PASS: Onion assisted and vacuum release, retained stack, manifest, failed separation and reboot interlocks")
+    print("PASS: Onion returns after manual transmission, retains hardware, fresh collection, separation and reboot interlocks")
 
 
 def mun_touchdown(profile):

@@ -122,6 +122,10 @@ LOCAL FUNCTION _returnCapsuleReady {
         SET reason TO "release altitude outside limits or overlaps Pe corridor".
     } ELSE IF NOT (dc:STAGE < RETURN_BURN_STAGE_LIMIT AND RETURN_BURN_STAGE_LIMIT <= STAGE:NUMBER) {
         SET reason TO "return_decoupler not protected by stage limit".
+    } ELSE IF stateGet("vehicle","") = "4A1" AND stateGet("phase","") = "RETURN_SETUP" {
+        // The crew may transmit or move reports after ascent. Entry collects
+        // any new readings still on the disposable rack before separation.
+        RETURN TRUE.
     } ELSE IF NOT sampleSurfaceStored(FALSE) {
         // An early surface departure can precede the dwell's Collect All.
         // Reconcile already boxed data or collect loose records while still
