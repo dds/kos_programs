@@ -239,6 +239,60 @@ GLOBAL FUNCTION planTransfer {
     RETURN nd.
 }
 
+// The node's patch starts AFTER the burn. Check the unpowered coast first.
+// A long wait can extend past the game's currently visible conic patches.
+// Only sample moons whose SOIs overlap our radial span. Until the first
+// crossing, the two periapsis speeds bound how fast separation can close.
+LOCAL FUNCTION _moonCoastEnd {
+    PARAMETER moon.
+    PARAMETER endUt.
+    LOCAL center IS SHIP:BODY.
+    LOCAL path IS moon:ORBIT.
+    LOCAL a IS path:SEMIMAJORAXIS.
+    LOCAL rp IS a*(1-path:ECCENTRICITY).
+    LOCAL shipRp IS center:RADIUS+SHIP:PERIAPSIS.
+    IF center:RADIUS+SHIP:APOAPSIS < rp-moon:SOIRADIUS
+            OR shipRp > 2*a-rp+moon:SOIRADIUS { RETURN endUt. }
+    IF NOT (shipRp > 0 AND rp > 0 AND a > 0 AND SHIP:ORBIT:ECCENTRICITY < 1) { RETURN 0. }
+    LOCAL maxSpeed IS SQRT(center:MU*(1+SHIP:ORBIT:ECCENTRICITY)/shipRp)
+        + SQRT(center:MU*(1+path:ECCENTRICITY)/rp).
+    LOCAL epoch IS TIME:SECONDS.
+    LOCAL samples IS 0.
+    UNTIL epoch >= endUt {
+        IF ABORT OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR SHIP:BODY <> center { RETURN 0. }
+        LOCAL gap IS (POSITIONAT(SHIP,epoch)-POSITIONAT(moon,epoch)):MAG-moon:SOIRADIUS.
+        LOCAL stepSec IS gap/maxSpeed.
+        SET samples TO samples+1.
+        IF NOT (stepSec > 1 AND stepSec < 1e30) OR samples >= 512 {
+            mLog("STATS transfer coast-limit moon="+moon:NAME+" ut="+epoch+" gapM="+ROUND(gap)
+                +" samples="+samples+" budget="+(samples >= 512)).
+            RETURN epoch-120.
+        }
+        SET epoch TO epoch+stepSec.
+    }
+    RETURN endUt.
+}
+
+LOCAL FUNCTION _localCoastEnd {
+    PARAMETER endUt.
+    LOCAL coast IS SHIP:ORBIT.
+    IF coast:HASNEXTPATCH AND coast:NEXTPATCH:BODY <> SHIP:BODY {
+        LOCAL boundary IS TIME:SECONDS+coast:NEXTPATCHETA.
+        IF boundary-120 < endUt {
+            mLog("STATS transfer coast-limit body="+coast:NEXTPATCH:BODY:NAME+" entryUt="+boundary).
+            SET endUt TO boundary-120.
+        }
+    }
+    LOCAL bodies IS LIST().
+    LIST BODIES IN bodies.
+    FOR moon IN bodies {
+        IF moon:HASBODY AND moon:BODY = SHIP:BODY {
+            SET endUt TO _moonCoastEnd(moon,endUt).
+        }
+    }
+    RETURN endUt.
+}
+
 // Recheck saved nodes too: an old broad-encounter plan must not bypass the
 // new local departure contract on reboot. Interrupted burns use resume rules.
 GLOBAL FUNCTION transferDepartureReady {
@@ -260,6 +314,12 @@ GLOBAL FUNCTION transferDepartureReady {
                 +" first="+_firstPatchBodyName(nd)+" predictedPeKm="+predicted+" nodeUt="+nd:TIME).
         }
         RETURN valid.
+    }
+    IF nd:ORBIT:BODY <> SHIP:BODY OR (SHIP:ORBIT:HASNEXTPATCH
+            AND SHIP:ORBIT:NEXTPATCH:BODY <> SHIP:BODY
+            AND SHIP:ORBIT:NEXTPATCHETA < nd:TIME-TIME:SECONDS+120) {
+        IF report { mLogError("Departure blocked by a change of SOI before or near the burn."). }
+        RETURN FALSE.
     }
     LOCAL patch IS _getTargetPatch(nd, targetBody).
     LOCAL pe IS -1.
@@ -289,7 +349,9 @@ GLOBAL FUNCTION transferDepartureReady {
             + " impactAimKm=" + (TRANSFER_IMPACT_AIM_PE/1000) + " impactAccepted=" + impactOk
             + " toleranceKm=" + (TRANSFER_PE_TOL / 1000)
             + " dv=" + ROUND(nd:DELTAV:MAG,3)).
-        IF NOT ok {
+        IF patch = 0 {
+            mLogError("Departure blocked: missing encounter with "+targetBody:NAME+". No burn authorized.").
+        } ELSE IF NOT ok {
             mLogError("Departure blocked: predicted arrival is outside the requested Pe corridor. No burn authorized.").
         }
     }
@@ -511,6 +573,21 @@ GLOBAL FUNCTION transferRevalidateUnflown {
     PARAMETER targetBody.
     PARAMETER targetPe.
     IF SHIP <> KUNIVERSE:ACTIVEVESSEL OR NOT HASNODE OR NEXTNODE <> nd { RETURN FALSE. }
+    IF stateGet("burn_pending","false") = "true" AND stateGet("burn_phase","") = "XING"
+            AND stateGet("burn_body",SHIP:BODY:NAME) <> SHIP:BODY:NAME {
+        mLogError("Saved departure belongs to a different SOI.").
+        RETURN FALSE.
+    }
+    IF targetBody:BODY = SHIP:BODY {
+        LOCAL epoch IS nd:TIME.
+        LOCAL limitUt IS _localCoastEnd(epoch).
+        IF SHIP <> KUNIVERSE:ACTIVEVESSEL OR SHIP:BODY <> targetBody:BODY OR ABORT
+                OR NOT HASNODE OR NEXTNODE <> nd OR ABS(nd:TIME-epoch) >= 0.001 { RETURN FALSE. }
+        IF limitUt < epoch {
+            mLogError("Unpowered coast reaches an SOI or prediction limit before departure.").
+            RETURN FALSE.
+        }
+    }
     IF transferDepartureReady(nd,targetBody,targetPe,FALSE) { RETURN TRUE. }
     IF ABORT OR WARP <> 0 OR SHIP <> KUNIVERSE:ACTIVEVESSEL
             OR NOT HASNODE OR ALLNODES:LENGTH <> 1 OR NEXTNODE <> nd
@@ -661,6 +738,7 @@ LOCAL FUNCTION _fitLocalDepartureWindow {
     PARAMETER nd.
     PARAMETER targetBody.
     PARAMETER targetPe.
+    PARAMETER lastUt IS 1e30.
     LOCAL seedPro IS nd:PROGRADE.
     LOCAL seedRad IS nd:RADIALOUT.
     LOCAL seedNrm IS nd:NORMAL.
@@ -686,6 +764,7 @@ LOCAL FUNCTION _fitLocalDepartureWindow {
         UNTIL ABS(shiftSec) >= 60 OR NOT _departurePeCanProbe(nd,stopUt) {
             SET shiftSec TO shiftSec + signUt*6.
             LOCAL trialUt IS startUt+shiftSec.
+            IF trialUt > lastUt { BREAK. }
             LOCAL trialPro IS lastPro+drift.
             LOCAL pe IS 9e15.
             FOR passNum IN LIST(1,2,3,4) {
@@ -735,7 +814,8 @@ LOCAL FUNCTION _refineLocalDepartureCandidates {
     PARAMETER targetPe.
     PARAMETER scanTimes.
     PARAMETER seedDv.
-    IF _fitLocalDepartureWindow(nd, targetBody, targetPe) { RETURN TRUE. }
+    PARAMETER lastUt IS 1e30.
+    IF _fitLocalDepartureWindow(nd, targetBody, targetPe,lastUt) { RETURN TRUE. }
     LOCAL initialTime IS nd:TIME.
     LOCAL bestAxes IS LIST(nd:TIME, nd:PROGRADE, nd:NORMAL, nd:RADIALOUT).
     LOCAL bestError IS 9e15.
@@ -746,7 +826,7 @@ LOCAL FUNCTION _refineLocalDepartureCandidates {
         SET rank TO rank + 1.
         // These coarse seeds were evaluated at the original Hohmann dV
         // with zero normal/radial components, not the failed refined vector.
-        IF candidateTime > TIME:SECONDS + 120 AND ABS(candidateTime - initialTime) > 1 {
+        IF candidateTime <= lastUt AND candidateTime > TIME:SECONDS + 120 AND ABS(candidateTime - initialTime) > 1 {
             SET nd:TIME TO candidateTime.
             SET nd:PROGRADE TO seedDv.
             SET nd:NORMAL TO 0.
@@ -754,7 +834,7 @@ LOCAL FUNCTION _refineLocalDepartureCandidates {
             WAIT 0.1.
             mLog("STATS departure-pe alternate rank=" + rank
                 + " departT=" + ROUND(nd:TIME - TIME:SECONDS,1)).
-            IF _fitLocalDepartureWindow(nd, targetBody, targetPe) { RETURN TRUE. }
+            IF _fitLocalDepartureWindow(nd, targetBody, targetPe,lastUt) { RETURN TRUE. }
             SET patch TO _getTargetPatch(nd, targetBody).
             IF patch <> 0 {
                 LOCAL peError IS ABS(patch:PERIAPSIS - targetPe).
@@ -1059,6 +1139,7 @@ LOCAL FUNCTION _refineLocalSoiIntercept {
     PARAMETER targetBody.
     PARAMETER hohmannTof.
     PARAMETER captureInc IS -1.
+    PARAMETER lastUt IS 1e30.
 
     LOCAL best IS _localInterceptEval(nd, targetBody, hohmannTof, captureInc).
     IF best["PATCH"] AND best["CA"]["distance"] < targetBody:SOIRADIUS * 0.85 {
@@ -1096,7 +1177,7 @@ LOCAL FUNCTION _refineLocalSoiIntercept {
             FOR sgn IN signs {
                 LOCAL trialVal IS oldVal + sgn * steps[axis].
                 LOCAL timeOk IS TRUE.
-                IF axis = "TIME" AND trialVal <= TIME:SECONDS + 30 { SET timeOk TO FALSE. }
+                IF axis = "TIME" AND (trialVal <= TIME:SECONDS + 30 OR trialVal > lastUt) { SET timeOk TO FALSE. }
                 IF timeOk {
                     _nodeAxisSet(nd, axis, trialVal).
                     WAIT 0.02.
@@ -1197,21 +1278,23 @@ LOCAL FUNCTION _planLocalTransfer {
         + "  diff=" + ROUND(phasePlan["DIFF"], 1)
         + "  wait=" + ROUND(waitTime, 0) + "s").
 
-    LOCAL nd IS NODE(departUt, 0, 0, hohmannDv).
-    ADD nd.
-    WAIT 0.1.
-
     LOCAL samplesPerOrbit IS MAX(4, TRANSFER_SCAN_SAMPLES_PER_ORBIT).
     LOCAL scanHours IS MAX(0.25, TRANSFER_SCAN_LOOKAHEAD_HOURS).
     LOCAL maxScanStep IS MAX(60, TRANSFER_SCAN_STEP_MINUTES * 60).
+    LOCAL scanEnd IS _localCoastEnd(TIME:SECONDS + scanHours * 3600).
     LOCAL scanStart IS TIME:SECONDS + 30.
-    LOCAL scanEnd IS TIME:SECONDS + scanHours * 3600.
+    IF ABORT OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR SHIP:BODY <> centralBody OR HASNODE
+            OR NOT (scanEnd > scanStart) {
+        mLogWarn("Local transfer: no clear departure window or planning context changed.").
+        yieldToPrompt(). RETURN 0.
+    }
     LOCAL scanDt IS MIN(shipPeriod / samplesPerOrbit, maxScanStep).
     SET scanDt TO MAX(30, scanDt).
     LOCAL scanSteps IS MAX(1, CEILING((scanEnd - scanStart) / scanDt)).
 
     LOCAL bestTime IS MAX(scanStart, MIN(scanEnd, departUt)).
-    SET nd:TIME TO bestTime.
+    LOCAL nd IS NODE(bestTime, 0, 0, hohmannDv).
+    ADD nd.
     WAIT 0.1.
     LOCAL bestEval IS _localInterceptEval(nd, targetBody, hohmannTof, captureInc).
     LOCAL bestCA IS bestEval["CA"].
@@ -1232,7 +1315,7 @@ LOCAL FUNCTION _planLocalTransfer {
     SET scanSeeds[0] TO bestSeed.
 
     mLog("Raw transfer scan: " + scanSteps
-        + " steps over next " + ROUND(scanHours, 2) + "h"
+        + " steps over next " + ROUND((scanEnd-TIME:SECONDS)/3600, 2) + "h"
         + "  step=" + ROUND(scanDt, 0) + "s"
         + "  phaseSeed T+" + ROUND(departUt - TIME:SECONDS, 0) + "s"
         + "  samples/orbit=" + samplesPerOrbit).
@@ -1415,7 +1498,7 @@ LOCAL FUNCTION _planLocalTransfer {
 
     LOCAL interceptCheck IS _localInterceptEval(nd, targetBody, hohmannTof, captureInc).
     IF (NOT interceptCheck["PATCH"]) OR interceptCheck["CA"]["distance"] > targetBody:SOIRADIUS * 0.85 {
-        SET interceptCheck TO _refineLocalSoiIntercept(nd, targetBody, hohmannTof, captureInc).
+        SET interceptCheck TO _refineLocalSoiIntercept(nd, targetBody, hohmannTof, captureInc,scanEnd).
     }
 
     LOCAL finalSeed IS _localInterceptEval(nd, targetBody, hohmannTof, captureInc).
@@ -1446,11 +1529,11 @@ LOCAL FUNCTION _planLocalTransfer {
         + " radial=" + ROUND(nd:RADIALOUT,1)
         + " departT=" + ROUND(nd:TIME - TIME:SECONDS,0)).
 
-    LOCAL departureSolved IS _refineLocalDepartureCandidates(nd, targetBody, targetPe, scanTimes, hohmannDv).
+    LOCAL departureSolved IS _refineLocalDepartureCandidates(nd, targetBody, targetPe, scanTimes, hohmannDv,scanEnd).
     IF NOT departureSolved AND targetPe < 0 AND safePe > 0 {
         // Preference is optional: use the same shortlist to recover a safe
         // positive arrival if cheap impact polishing cannot validate a node.
-        _refineLocalDepartureCandidates(nd,targetBody,safePe,scanTimes,hohmannDv).
+        _refineLocalDepartureCandidates(nd,targetBody,safePe,scanTimes,hohmannDv,scanEnd).
     }
     RETURN nd.
 }

@@ -119,10 +119,13 @@ original investigations, completed changes and superseded plans. Use the
   still needs confirmation in KSP. After Moho exit decline the direct
   plan and run `RUNPATH("0:/cmd/evecheck.ks").` before authorizing return.
   Save the native patch trace and verify the temporary node is gone.
-- [ ] **Espoir-Ike-Lander2** — Boot 025 applied 0.399 m/s at UT 8859619.
-  The measured B vector implies about 74 km Duna Pe. The 84 km forecast
-  includes a skipped 0.049 m/s correction. Check the actual 80–90 km
-  corridor at the next refinement, scheduled for UT 9083080.
+- [ ] **Espoir-Ike-Lander2** — Duna capture succeeded at 82.7 × 2,882.7 km.
+  A natural Ike flyby changed that orbit before boot 031’s 61.446 m/s
+  departure. Boot 032 blocked the unflown node. Boot 034 planned 12.451 m/s
+  at UT 9296728.5 for a 25.013 km Ike Pe before the coast fix. Verify that
+  XING rechecks the coast and a live Ike Pe near 25 km at ignition.
+  Check that a complete zero-flow
+  scan waits five minutes before retrying with healthy batteries.
 - [ ] **Duna fleet** — Refresh idle probes with a linked reboot. Monitor the
   [first 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
   Treat a small or zero fuel saving as a useful measurement. Keep the
@@ -132,9 +135,9 @@ original investigations, completed changes and superseded plans. Use the
   Compare drag, peak pressure, attitude, Ap and actual trim fuel with direct
   capture before choosing a depth for the next probe. Verify a lander's
   stage, chutes and reserve at LANDING_REVIEW and check the terminal log.
-  On a separate unarmed probe, check the Duna CAPTURE menu at 1x.
-  Save the slot 3 assistmcc log, verify the 30 s direct fallback, then on
-  another flight compare any offered flyby with the actual arrival.
+  Ike Lander2 took the direct fallback after slot 3 found no candidate
+  at UT 9090683. On another flight compare an offered flyby with the
+  actual arrival.
   For an Ike flyby followed by a Duna trial, confirm a fresh approval stop
   after Ike exit. Monitor stage and total reserves through capture.
   Review the archived assistmcc diagnostic and confirm that the existing

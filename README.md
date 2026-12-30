@@ -4724,8 +4724,14 @@ Both are thin wrappers over `cmd/goto.ks`; pass a lexicon to override `pe`,
   scan when `CAPTURE_LAN` is set). Local moon transfers scan the next
   `TRANSFER_SCAN_LOOKAHEAD_HOURS` from the current time, default 6h, so
   a missed-burn rescue can reacquire promptly instead of searching whole
-  high-transfer orbits. The full local scan horizon is evaluated, and safe
-  broad direct encounters rank by departure dV during seed selection.
+  high-transfer orbits. Before placing a node, XING checks the unpowered
+  coast for SOI changes, including moon crossings beyond the visible patches.
+  A predicted crossing or exhausted sampling budget limits departure to
+  120 seconds before that point. Look for `STATS transfer coast-limit`.
+  XING rechecks saved departures and verifies the live encounter at ignition.
+  If it holds an unflown stale departure, confirm no thrust was applied,
+  delete only that node and `REBOOT.` from the current parking orbit.
+  Within the available window, safe direct encounters rank by departure dV.
   The chosen local departure is then refined toward `CAPTURE_PE` using all
   three burn axes, with no forced arrival plane. If the combined correction
   stalls outside tolerance on a new positive-Pe transfer, the planner also
@@ -5148,8 +5154,12 @@ and coast deadlines. Logs include both tolerances, angular rate in radians
 and degrees/second, stable duration, and `readout-reacquire`.
 If warp resumes during a turn, steering requests 1x and restarts the
 quiet interval when warp settles. The original deadline still applies.
-During maintenance, near-zero flow defers aiming only when body geometry
-confirms an eclipse. A panel facing away in daylight triggers recovery.
+Solar maintenance checks shadows from the local body, its parents and
+moons that cover the Sun. Zero flow in apparent daylight triggers recovery.
+If all six axes read zero, a steering hold aims back along the available
+cached axis without changing the learned peak. Automatic scans then wait
+five minutes while charge is at least `SOLAR_HOLD_EC` (75% by default).
+Positive flow clears the delay. A manual search bypasses it.
 The wider angular tolerance lets small drift settle sooner without changing
 the flow threshold. SOI, scanner and relay coasts explicitly retain the solar
 steering lock; `steeringHeld` distinguishes this from an aim-only call that

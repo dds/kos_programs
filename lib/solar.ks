@@ -8,6 +8,9 @@
 @CLOBBERBUILTINS ON.
 @LAZYGLOBAL OFF.
 
+// In-memory only. A manual aim or urgent power recovery can still run.
+LOCAL _solarRetryAfter IS 0.
+
 // --- Config defaults owned by this file ---
 GLOBAL SOLAR_HOLD_RATIO IS 0.92.
 GLOBAL SOLAR_REUSE_RATIO IS 0.90.
@@ -322,15 +325,25 @@ LOCAL FUNCTION _solarFinish {
 LOCAL FUNCTION _solarSunOccluded {
     LOCAL toSun IS SUN:POSITION.
     IF toSun:MAG < 1 { RETURN TRUE. }
-    LOCAL blocker IS SHIP:BODY.
-    UNTIL blocker:NAME = SUN:NAME {
+    LOCAL bodies IS LIST().
+    LIST BODIES IN bodies.
+    FOR blocker IN bodies {
         LOCAL along_ IS VDOT(blocker:POSITION, toSun:NORMALIZED).
-        IF along_ > 0 AND along_ < toSun:MAG {
+        IF blocker:NAME <> SUN:NAME AND along_ > 0 AND along_ < toSun:MAG {
             LOCAL miss IS (blocker:POSITION - along_ * toSun:NORMALIZED):MAG.
-            IF miss <= blocker:RADIUS + SUN:RADIUS * along_ / toSun:MAG { RETURN TRUE. }
+            LOCAL disc IS SUN:RADIUS * along_ / toSun:MAG.
+            // Keep the existing penumbra margin for our primary and its
+            // ancestors. An intervening moon must cover the whole Sun.
+            IF miss <= blocker:RADIUS - disc { RETURN TRUE. }
+            IF miss <= blocker:RADIUS + disc {
+                LOCAL ancestor IS SHIP:BODY.
+                UNTIL ancestor:NAME = SUN:NAME {
+                    IF ancestor = blocker { RETURN TRUE. }
+                    IF NOT ancestor:HASBODY { BREAK. }
+                    SET ancestor TO ancestor:BODY.
+                }
+            }
         }
-        IF NOT blocker:HASBODY { BREAK. }
-        SET blocker TO blocker:BODY.
     }
     RETURN FALSE.
 }
@@ -464,12 +477,14 @@ LOCAL FUNCTION _solarOrient {
         SET subset TO referenceFlow > 0.
     }
 
+    LOCAL fallbackAxis IS V(0,0,0).
     LOCAL cached IS stateGet("solar_axis", LIST()).
     IF NOT forceSearch AND referenceFlow > 0 AND cached:ISTYPE("List") AND cached:LENGTH >= 3 {
         LOCAL aShip IS V(cached[0], cached[1], cached[2]).
         IF aShip:MAG > 0.5 {
             SET aShip TO aShip:NORMALIZED.
             IF NOT _solarAimSettle(aShip,deadlineUt,lockSteering,"cache",SOLAR_HOLD_TOLERANCE) { RETURN FALSE. }
+            SET fallbackAxis TO aShip.
             LOCAL cachedFlow IS shipSolarFlow().
             IF cachedFlow < 0 OR _solarSunOccluded() {
                 IF NOT lockSteering { UNLOCK STEERING. }
@@ -553,10 +568,12 @@ LOCAL FUNCTION _solarOrient {
 
     IF bestFlow <= 0 {
         mLogWarn("Solar search: all axes zero flow — likely night.").
+        SET _solarRetryAfter TO TIME:SECONDS+300.
         mLog("STATS solar orient status=night charge="
-            + ROUND(shipPowerFraction() * 100, 1) + "pct").
-        UNLOCK STEERING.
-        IF lockSteering { SET SAS TO FALSE. }
+            + ROUND(shipPowerFraction() * 100, 1) + "pct retryUt="+_solarRetryAfter).
+        IF lockSteering AND NOT ABORT AND fallbackAxis:MAG > 0.5 AND TIME:SECONDS < deadlineUt {
+            _solarAim(fallbackAxis).
+        } ELSE { UNLOCK STEERING. }
         RETURN FALSE.
     }
 
@@ -585,6 +602,10 @@ GLOBAL FUNCTION solarHoldTick {
     SET ratio TO SOLAR_HOLD_RATIO.
     LOCAL flow IS shipSolarFlow().
     IF flow < 0 { RETURN refFlow. }
+    IF flow > 0 { SET _solarRetryAfter TO 0. }
+    ELSE IF TIME:SECONDS < _solarRetryAfter AND shipPowerFraction() >= SOLAR_HOLD_EC {
+        RETURN refFlow.
+    }
     IF refFlow <= 0 {
         IF flow > 0 { RETURN flow. }
         IF _solarSunOccluded() { RETURN flow. }

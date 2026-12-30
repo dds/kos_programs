@@ -34,6 +34,7 @@ class Node:
 def fixture(response, cap=100, first='Mun'):
     nd = Node()
     primary = NS(NAME='Kerbin', MU=3.5316e12, BODY=0)
+    nd.ORBIT.BODY=primary
     target = NS(NAME='Mun', BODY=primary,RADIUS=200000,ATM=NS(EXISTS=False))
 
     class LivePatch:
@@ -45,7 +46,7 @@ def fixture(response, cap=100, first='Mun'):
     env = dict(BODY=primary, TIME=NS(SECONDS=0), TRANSFER_PE_TOL=2000, TRANSFER_PE_REFINE_DV_CAP=cap,
                TRANSFER_IMPACT_TARGET=0,TRANSFER_IMPACT_AIM_PE=-5000,TRANSFER_IMPACT_REFINE_DV_CAP=5,
                TRANSFER_IMPACT_MIN_LEAD=1800,SEQUENCE=KList(('XING','BPLANE')),
-               SHIP=NS(MASS=1,AVAILABLETHRUST=10),
+               SHIP=NS(MASS=1,AVAILABLETHRUST=10,BODY=primary,ORBIT=NS(HASNEXTPATCH=False)),
                LIST=lambda *xs: KList(xs), SQRT=math.sqrt, ROUND=round,
                fixture_wait=lambda _: None,
                _getTargetPatch=lambda *_: 0 if response(nd) is None else patch,
@@ -233,7 +234,7 @@ def check_plan_gate():
         result = ks.call('planTransfer', env, target, 15000)
         assert (result is nd) == accepted
     phase = body((ks.ROOT/'lib/xfer_plan.ks').read_text(), 'phaseTransfer')
-    assert phase.index('transferRevalidateUnflown(existing') < phase.index('executeManeuver()')
+    assert phase.index('transferRevalidateUnflown(existing') < phase.index('executeManeuver(0,beforeBurn,TRUE)')
     assert 'IF NOT maneuverBurnInterrupted() AND NOT maneuverDepartureFlown()' in phase
     print('PASS: bad/absent/impact/wrong-body plans rejected; valid corridor accepted; saved-node gate precedes burn')
 

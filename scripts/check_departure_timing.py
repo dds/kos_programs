@@ -171,7 +171,7 @@ def check_turn_limits():
 
 
 def check_limits():
-    for case in ('later', 'flat', 'budget', 'lost', 'wrong', 'abort', 'deadline', 'imminent'):
+    for case in ('later', 'coast-limit', 'flat', 'budget', 'lost', 'wrong', 'abort', 'deadline', 'imminent'):
         def response(n):
             if case == 'lost' and n.TIME != 1000:
                 return None
@@ -187,7 +187,7 @@ def check_limits():
             env['fixture_wait'] = lambda dt: env.update(ABORT=True)
         if case in ('deadline', 'imminent'):
             env['TIME'].SECONDS = 819.95 if case == 'deadline' else 830
-        assert env['_fitLocalDepartureWindow'](node, target, 15000) == (case == 'later'), case
+        assert env['_fitLocalDepartureWindow'](node, target, 15000,1005 if case=='coast-limit' else 1e30) == (case == 'later'), case
         assert node.TIME == (1012 if case == 'later' else 1000)
         assert (node.PROGRADE, node.NORMAL, node.RADIALOUT) == (860, 1, -2)
     print('PASS: later departure, failed timing rollback, budget, direct patch, abort and lead guards')

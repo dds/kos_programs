@@ -96,6 +96,7 @@ LOCAL FUNCTION _burnWaitAbort {
 GLOBAL FUNCTION executeManeuver {
     PARAMETER parkingTrimLimit IS 0.
     PARAMETER ignitionCheck IS "".
+    PARAMETER retainVetoedNode IS FALSE.
     LOCAL resumeRequested IS BURN_RESUME_REQUESTED.
     SET BURN_RESUME_REQUESTED TO FALSE.
     // A throttle lock does not clear the pilot setting it overrides.
@@ -291,7 +292,7 @@ GLOBAL FUNCTION executeManeuver {
         LOCAL stopped IS thrustCutoffOk().
         LOCAL restored IS burnThrustRestore().
         IF aid <> "" { DELETEALARM(aid). }
-        IF stopped AND restored AND NOT resuming AND NOT ABORT AND HASNODE
+        IF stopped AND restored AND NOT retainVetoedNode AND NOT resuming AND NOT ABORT AND HASNODE
                 AND NEXTNODE = nd AND ALLNODES:LENGTH = 1 AND ABS(nd:TIME-ntm) < 0.000001
                 AND (V(nd:RADIALOUT,nd:NORMAL,nd:PROGRADE)-originalAxes):MAG < 0.000001 {
             _ren(ntm).

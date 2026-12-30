@@ -11,6 +11,7 @@ from check_deorbit_geometry import Vec, evaluate
 from check_runtime_contracts import KList
 
 SOURCE = (ROOT / 'lib/solar.ks').read_text() + (ROOT / 'lib/solar_readout.ks').read_text()
+SOURCE = SOURCE.replace('LIST BODIES IN bodies.', 'SET bodies TO fixtureBodies().')
 SOURCE = SOURCE.replace('SAS OFF.', 'SET SAS TO FALSE.').replace('UNLOCK STEERING.', 'unlock().')
 # KerboScript concatenates scalar values into strings; Python does not.
 SOURCE = SOURCE.replace('"fixed-" + axisId', 'fixedLabel(axisId)')
@@ -47,7 +48,7 @@ def environment():
     saved = dict(solar_axis=Items((1, 0, 0)), solar_axis_peak=10., solar_axis_distance=1e10,
                  solar_axis_panels=1, solar_axis_scaled=1,solar_axis_tolerance=1)
     attempts, finishes, unlocked, reading = [], [], [], [10.]
-    env = dict(SHIP=NS(STATUS='ORBITING', PARTS=Items([panel]), FACING=NS(INVERSE=Identity()),ANGULARVEL=Vec((0,0,0))),
+    env = dict(_solarRetryAfter=0,SHIP=NS(STATUS='ORBITING', PARTS=Items([panel]), FACING=NS(INVERSE=Identity()),ANGULARVEL=Vec((0,0,0))),
                SUN=NS(POSITION=Vec((1e10, 0, 0))), forceSearch=False, lockSteering=False,
                TIME=NS(SECONDS=0), WARP=0, ABORT=False,
                CONFIG=NS(IPU=150),LOG_ARCHIVE_DEFERRED=0,
@@ -214,6 +215,7 @@ def check_occultation():
     star = NS(NAME='Sun', POSITION=Vec((1e10, 0, 0)), RADIUS=1e5, HASBODY=False)
     parent = NS(NAME='Kerbin', POSITION=Vec((-1e7, 3e6, 0)), RADIUS=600000, HASBODY=True, BODY=star)
     moon = NS(NAME='Mun', POSITION=Vec((300000, 0, 0)), RADIUS=200000, HASBODY=True, BODY=parent)
+    env['fixtureBodies']=lambda:Items([star,parent,moon])
     env['SUN'], env['SHIP'].BODY = star, moon
     assert ks.call('_solarSunOccluded', env)
     moon.POSITION = Vec((-300000, 0, 0))
@@ -222,7 +224,38 @@ def check_occultation():
     assert not ks.call('_solarSunOccluded', env)
     parent.POSITION = Vec((1e7, 0, 0))
     assert ks.call('_solarSunOccluded', env)
-    print('PASS: measured-flow cache can distinguish daylight from own-body and ancestor-body eclipses')
+    env['SHIP'].BODY=parent
+    parent.POSITION=Vec((-1e7,0,0))
+    moon.POSITION=Vec((1e7,0,0))
+    assert ks.call('_solarSunOccluded',env)
+    moon.RADIUS=10  # A tiny transit cannot account for all panels going dark.
+    assert not ks.call('_solarSunOccluded',env)
+    print('PASS: primary, parent and moon shadows defer searches while a small transit stays usable')
+
+
+def check_dark_retry():
+    env,saved,attempts,finishes,_,reading=environment()
+    reading[0]=0
+    held=[]
+    env.update(lockSteering=True,deadlineUt=0,refFlow=10,shipHasSolarPanels=lambda:True,
+               _solarAimSettle=lambda axis,*_:attempts.append(axis) or True,
+               _solarAim=held.append,fixture_wait=lambda *_:None,
+               orientForSolar=lambda *_:attempts.append('retry') or False)
+    assert not run_solar_body('_solarOrient',env)
+    assert len(attempts)==7 and len(held)==1 and held[0][0]==1
+    assert not finishes and saved['solar_axis_peak']==10
+    attempts.clear()
+    env['deadlineUt']=0
+    for ut in (10,20,299,300):
+        env['TIME'].SECONDS=ut
+        assert run_solar_body('solarHoldTick',env)==10
+        assert len(attempts)==(ut==300)
+    env['_solarRetryAfter']=600
+    env['shipPowerFraction']=lambda:.5
+    assert run_solar_body('solarHoldTick',env)==10 and len(attempts)==2
+    reading[0]=10
+    assert run_solar_body('solarHoldTick',env)==10 and env['_solarRetryAfter']==0
+    print('PASS: all-zero scan reacquires cached direction, waits five minutes, allows power recovery and resets on light')
 
 
 def check_transfer_burn_coast():
@@ -927,6 +960,7 @@ if __name__ == '__main__':
     check_staged_cache()
     check_reference_and_persistence()
     check_occultation()
+    check_dark_retry()
     check_transfer_burn_coast()
     for args in ((True,True),(True,False),(False,True),(True,False,True)):check_aerobrake_coast_entry(*args)
     check_settle_deadline()

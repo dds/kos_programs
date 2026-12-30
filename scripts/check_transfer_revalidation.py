@@ -8,7 +8,7 @@ import check_relay_constellation as harness
 from check_codebase import ROOT,function_body
 from check_espoir_fleet import Text,Items,native
 
-SOURCE=departure.SOURCE
+SOURCE=departure.SOURCE.replace('LIST BODIES IN bodies.', 'SET bodies TO fixtureBodies().')
 CONTROL=(ROOT/'lib/xfer_plan.ks').read_text()
 harness.SHARED.add('TRANSFER_PE_REFINE_DV_CAP')
 
@@ -36,9 +36,11 @@ def fixture(response=None):
         maneuverBurnInterrupted=lambda:saved['burn_started']=='true',maneuverDepartureFlown=lambda:False,
         _advanceTransfer=lambda _:events.append('advance'),
         _recordXingArrivalUt=lambda _:events.append('record'),
-        yieldToPrompt=lambda:events.append('hold'))
+        fixtureBodies=lambda:Items([]),fixture_delegate=lambda cb:cb,
+        _localXingIgnition=lambda node:harness.invoke(CONTROL,'_localXingIgnition',env,node),
+        yieldToPrompt=lambda *_:events.append('hold'))
     env['fixture_wait']=lambda dt:setattr(env['TIME'],'SECONDS',env['TIME'].SECONDS+dt)
-    for name in ('transferCorrectionFollows','transferImpactTargetEnabled','transferDepartureAim',
+    for name in ('_localCoastEnd','_moonCoastEnd','transferCorrectionFollows','transferImpactTargetEnabled','transferDepartureAim',
                  'transferDepartureReady','_departurePeCanProbe','_refineLocalDeparturePe','_flybyDeparturePath',
                  '_repairFlybyDeparture','transferRevalidateUnflown'):
         env[name]=lambda *args,name=name:harness.invoke(SOURCE,name,env,*args)
@@ -144,7 +146,8 @@ def check_moho_saved_departure():
         if case=='late':env['TIME'].SECONDS=nd.TIME-90
         before=saved.copy()
         if case in ('missing','impact','settles'):
-            def burn():
+            def burn(limit,check,retain):
+                assert not check
                 assert env['transferDepartureReady'](nd,target,25000,False)
                 events.append('burn');return True
             env['executeManeuver']=burn
@@ -162,13 +165,79 @@ def check_moho_saved_departure():
 
 def check_real_saved_node_phase():
     env,nd,target,saved,events=fixture()
-    def burn():
+    def burn(limit,check,retain):
+        assert retain and check(nd)
         assert env['transferDepartureReady'](nd,target,15000,False)
         events.append('burn');return True
     env['executeManeuver']=burn
     harness.invoke(CONTROL,'phaseTransfer',env)
     assert events==['burn','record','advance'] and saved['burn_started']=='false'
     print('PASS: real XING saved-node phase polishes before exactly one executor call and preserves normal phase handoff; no full departure replanning or tolerance widening')
+
+
+def check_ike_coast():
+    from check_deorbit_geometry import Vec
+    env,nd,ike,saved,events=fixture(lambda _:15000)
+    ship=env['SHIP']
+    primary=ship.BODY
+    primary.NAME=saved['burn_body']=Text('Duna')
+    primary.MU,primary.RADIUS=3.0136e11,320000
+    ship.PERIAPSIS,ship.APOAPSIS=82700,2882600
+    ship.ORBIT.ECCENTRICITY=.777
+    ike.HASBODY,ike.NAME,ike.SOIRADIUS=True,Text('Ike'),1049598
+    ike.ORBIT=NS(SEMIMAJORAXIS=3200000,ECCENTRICITY=.03)
+    nd.TIME=saved['burn_node_time']=38121
+    samples=[]
+    def position(obj,epoch):
+        if obj is ship:return Vec((0,0,0))
+        samples.append(epoch)
+        # A brief crossing well before the node with clear endpoints.
+        return Vec((ike.SOIRADIUS+abs(9000-epoch)*750-75000,0,0))
+    env.update(fixtureBodies=lambda:Items([ike]),POSITIONAT=position)
+    limit=env['_localCoastEnd'](nd.TIME)
+    assert 8750<limit<=8780 and 0<len(samples)<512,limit
+    before=vector(nd),saved.copy()
+    assert not env['transferRevalidateUnflown'](nd,ike,15000)
+    assert before==(vector(nd),saved) and env['HASNODE']
+    # A low circular orbit is radially clear. Its own maneuver is not an SOI change.
+    samples.clear()
+    ship.APOAPSIS=ship.PERIAPSIS
+    ship.ORBIT.HASNEXTPATCH=True
+    ship.ORBIT.NEXTPATCH=NS(BODY=primary)
+    assert env['_localCoastEnd'](nd.TIME)==nd.TIME and not samples
+    assert env['_localXingIgnition'](nd)
+    ship.ORBIT.NEXTPATCH.BODY=ike
+    ship.ORBIT.NEXTPATCHETA=9000
+    assert env['_localCoastEnd'](nd.TIME)==8880
+    assert not env['_localXingIgnition'](nd)
+    ship.ORBIT.HASNEXTPATCH=False
+    ship.BODY=ike
+    assert not env['transferRevalidateUnflown'](nd,ike,15000)
+    ship.BODY=primary
+    env['_getTargetPatch']=lambda *_:0
+    assert not env['_localXingIgnition'](nd)
+    assert events==['hold','hold'] and before==(vector(nd),saved)
+    print('PASS: Duna coast capped before a hidden Ike crossing, low orbit pruned, changed patch or lost encounter vetoed at ignition')
+
+
+def check_ignition_veto():
+    for planned in (False,True):
+        env,nd,target,saved,events=fixture(lambda _:15000)
+        if planned:
+            saved.pop('burn_pending')
+            env.update(HASNODE=False,CAPTURE_LAN=-1,CAPTURE_AOP=-1,
+                       planTransfer=lambda *_:env.update(HASNODE=True) or nd,
+                       _postBurnTransferHandoffOk=lambda *_:False)
+        def burn(limit,check,retain):
+            assert retain and check(nd)
+            env['_getTargetPatch']=lambda *_:0
+            return check(nd)
+        env.update(executeManeuver=burn,
+                   yieldToPrompt=lambda msg:events.append(msg) or env.update(phaseShouldYield=True))
+        harness.invoke(CONTROL,'phaseTransfer',env)
+        assert len(events)==1 and 'unflown' in events[0]
+        assert env['HASNODE'] and env['NEXTNODE'] is nd and saved['burn_started']=='false'
+    print('PASS: lost local encounter holds both fresh and resumed XING without removing the node or retrying')
 
 
 def check_preignition_abort():
@@ -192,7 +261,8 @@ def check_preignition_abort():
                        _postBurnTransferHandoffOk=lambda *_:False)
         before=saved.copy()
         messages=[]
-        def abort():
+        def abort(limit,check,retain):
+            assert bool(check)==(case!="resuming")
             env.update(HASNODE=True,ABORT=True,WARP=2)
             return harness.invoke(source.replace('UNLOCK STEERING.','fixture_unlock().'),
                                   '_burnWaitAbort',env,Text('alarm'),Text('approach'))
@@ -209,6 +279,8 @@ def check_preignition_abort():
 
 
 if __name__=='__main__':
+    check_ike_coast()
+    check_ignition_veto()
     check_preignition_abort()
     check_reported_boundary_drift()
     check_failed_probe_restores_and_guards()

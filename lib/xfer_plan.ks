@@ -263,6 +263,22 @@ LOCAL FUNCTION _postBurnTransferHandoffOk {
     RETURN FALSE.
 }
 
+// A moon encounter can appear as the prediction horizon advances. Recheck
+// direct local departures after the wait, without retargeting at ignition.
+LOCAL FUNCTION _localXingIgnition {
+    PARAMETER nd.
+    LOCAL dest IS missionTargetBody().
+    IF NOT ABORT AND WARP = 0 AND SHIP = KUNIVERSE:ACTIVEVESSEL
+            AND HASNODE AND NEXTNODE = nd AND ALLNODES:LENGTH = 1
+            AND stateGet("phase","") = "XING" AND NOT maneuverDepartureFlown()
+            AND SHIP:BODY:NAME = stateGet("burn_body","") AND dest:BODY = SHIP:BODY
+            AND ABS(nd:TIME-stateGetNum("burn_node_time",-1)) < 0.5
+            AND transferDepartureReady(nd,dest,CAPTURE_PE,FALSE) { RETURN TRUE. }
+    mLogError("STATS transfer decision=hold reason=local-departure-changed target="+dest:NAME).
+    yieldToPrompt("XING coast or encounter changed. Review the unflown node before replanning.").
+    RETURN FALSE.
+}
+
 GLOBAL FUNCTION phaseTransfer {
     LOCAL target IS missionTargetBody().
     orbitSummary().
@@ -280,6 +296,10 @@ GLOBAL FUNCTION phaseTransfer {
         _holdInterruptedTransfer().
         RETURN.
     }
+    LOCAL beforeBurn IS "".
+    IF target:BODY = SHIP:BODY AND NOT maneuverDepartureFlown() {
+        SET beforeBurn TO _localXingIgnition@.
+    }
 
     IF HASNODE {
         LOCAL existing IS NEXTNODE.
@@ -295,21 +315,24 @@ GLOBAL FUNCTION phaseTransfer {
                 IF HASNODE AND NEXTNODE = existing { transferDepartureReady(existing,target,CAPTURE_PE). }
                 mLogError("Existing node is not a validated departure. No burn authorized.").
                 IF pending = "true" AND stateGet("burn_started","") = "false" AND stateGet("burn_phase","") = "XING" {
-                    PRINT "Unflown XING. To replan from low Kerbin orbit, verify no thrust was applied,".
-                    PRINT "delete only the stale departure, run cmd/transferretry.ks, then REBOOT.".
+                    PRINT "Unflown XING. Verify no thrust was applied and delete only the stale departure.".
+                    IF SHIP:BODY:NAME = "Kerbin" AND SHIP:APOAPSIS <= 500000 {
+                        PRINT "From low Kerbin orbit run cmd/transferretry.ks, then REBOOT.".
+                    } ELSE { PRINT "REBOOT. XING will check the live orbit and replan.". }
                 } ELSE { PRINT "Check for an old parking node or a changed transfer before replanning.". }
                 yieldToPrompt().
                 RETURN.
             }
         }
-        SET success TO executeManeuver().
+        SET success TO executeManeuver(0,beforeBurn,TRUE).
         IF success {
             _recordXingArrivalUt(target).
             orbitSummary().
             _advanceTransfer(target).
             RETURN.
         }
-        IF ABORT OR phaseShouldYield { yieldToPrompt(). RETURN. }
+        IF phaseShouldYield { RETURN. }
+        IF ABORT { yieldToPrompt(). RETURN. }
         IF _postBurnTransferHandoffOk(target, "existing-node-failed") {
             orbitSummary().
             _advanceTransfer(target).
@@ -338,7 +361,8 @@ GLOBAL FUNCTION phaseTransfer {
         SET xLan TO CAPTURE_LAN.
         SET xAoP TO CAPTURE_AOP.
         LOCAL transferNode IS planTransfer(target, CAPTURE_PE, xLan, xAoP).
-        IF ABORT OR phaseShouldYield { yieldToPrompt(). RETURN. }
+        IF phaseShouldYield { RETURN. }
+        IF ABORT { yieldToPrompt(). RETURN. }
         IF transferNode = 0 OR NOT transferNode:ISTYPE("Node") {
             SET retries TO retries + 1.
             mLogError("Transfer planning failed; yielding for manual control.").
@@ -350,9 +374,10 @@ GLOBAL FUNCTION phaseTransfer {
             RETURN.
         } ELSE {
             mLog("Transfer planned.").
-            SET success TO executeManeuver().
+            SET success TO executeManeuver(0,beforeBurn,TRUE).
             IF NOT success {
-                IF ABORT OR phaseShouldYield { yieldToPrompt(). RETURN. }
+                IF phaseShouldYield { RETURN. }
+                IF ABORT { yieldToPrompt(). RETURN. }
                 IF _postBurnTransferHandoffOk(target, "planned-node-failed") {
                     orbitSummary().
                     _advanceTransfer(target).

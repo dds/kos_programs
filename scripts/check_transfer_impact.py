@@ -236,7 +236,7 @@ def check_cheap_impact_preference():
     code=code[code.index('LOCAL departureSolved IS'):code.index('RETURN nd.',code.index('LOCAL departureSolved IS'))]
     calls=[]
     from check_burn_completion import execute
-    execute(code,dict(nd=nd,targetBody=target,targetPe=-5000,safePe=15000,scanTimes=[],hohmannDv=860,
+    execute(code,dict(nd=nd,targetBody=target,targetPe=-5000,safePe=15000,scanTimes=[],hohmannDv=860,scanEnd=1e30,
         _refineLocalDepartureCandidates=lambda node,body,pe,*_:calls.append(pe) or pe>0))
     assert calls==[-5000,15000]
     print('PASS: opt-in local airless impact band is bounded to5m/s polish and sufficient burn/SOI lead; capture15km remains unchanged/accepted fallback, while atmosphere, absent BPLANE, wrong-body and insufficient budgets reject impact authorization')

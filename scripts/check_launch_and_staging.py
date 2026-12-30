@@ -326,7 +326,7 @@ def integration():
     # Aborted/partial departures must hold before either replan/delete path.
     transfer = body(xfer, 'phaseTransfer')
     assert transfer.count('_holdInterruptedTransfer()') == 4
-    assert transfer.index('_postBurnTransferHandoffOk(target, "phase-entry")') < transfer.index('executeManeuver()')
+    assert transfer.index('_postBurnTransferHandoffOk(target, "phase-entry")') < transfer.index('executeManeuver(0,beforeBurn,TRUE)')
     assert 'IF maneuverDepartureFlown() AND NOT BURN_RESUME_REQUESTED' in transfer
     for removal in re.finditer(r'UNTIL NOT HASNODE \{ REMOVE NEXTNODE', transfer):
         preceding = transfer[:removal.start()]
