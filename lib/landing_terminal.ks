@@ -370,7 +370,8 @@ GLOBAL FUNCTION _landingApproachTick {
         SET throttle TO MIN(1,throttle/MAX(0.1,VDOT(steeringTarget,ctx["UP_VEC"]))).
     }
     _landingSetThrottle(ctx,throttle).
-    landingDiagnosticApproach(ctx,distToTarget,alongSpeed,crossSpeed,desiredSpeed,horizontalAcc).
+    landingDiagnosticApproach(ctx,distToTarget,alongSpeed,crossSpeed,desiredSpeed,horizontalAcc,
+        stopHeight,recoveryTime).
 
     _landingHudText(ctx, "APPROACH d=" + ROUND(distToTarget,0)
         + " bottom=" + ROUND(bottomAlt,0)

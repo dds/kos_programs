@@ -13,7 +13,7 @@ from check_launch_and_staging import body
 
 def fixture(gravity=1.63, twr=8, horizontal=400, down=80, height=5000):
     env = environment()
-    ctx = dict(HAS_TARGET=True, STATE='COAST', UP_VEC=Vec((0, 0, 1)),
+    ctx = dict(HAS_TARGET=True, HOP=False, STATE='COAST', UP_VEC=Vec((0, 0, 1)),
                H_VEL=Vec((horizontal, 0, 0)), H_SPEED=horizontal,
                SURFACE_VEL=Vec((horizontal,0,-down)),
                V_SPEED=-down, DOWN_SPEED=down, MAX_ACC=gravity*twr,

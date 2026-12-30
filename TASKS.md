@@ -1,11 +1,18 @@
 # Flight software worklist
 
-Reviewed 2026-12-29. Keep open work and the latest comparison flight here.
+Reviewed 2026-12-30. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
 
 ## Next flight opportunities
+
+- [ ] **Minmus hop approach** — 4A1 Lander 3.2 boot 021 finished braking
+  668 m short at 215 m clearance. Refinement and approach took 192 s and
+  97 m/s before final descent. Touchdown missed by 11 m. On the next
+  comparable hop, check for `hop closing within stopping limits`, compare
+  `stopH` with clearance and `tLat` with actual transit, then compare total
+  impulse through touchdown. The shorter approach starts final descent higher.
 
 - [ ] **4A1 northern Tundra** — Verify contract credit at the science hold,
   record active-stage fuel, then compare the 110 km KSC forecast with

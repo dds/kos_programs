@@ -151,12 +151,13 @@ def check_retained_approach_history():
     capture=ctx['DIAGNOSTIC'];record=env['landingDiagnosticApproach']
     for now in range(300):
         env['TIME'].SECONDS=now
-        record(ctx,105,9,-2,4,.083)
+        record(ctx,105,9,-2,4,.083,100,43)
         env['landingDiagnosticRecord'](ctx,Text('late-control '+str(now)),True)
     assert len(capture['APPROACH_ROWS'])==8 and capture['APPROACH_BYTES']<=2000
     assert capture['APPROACH_BYTES']==sum(map(len,capture['APPROACH_ROWS']))
     assert 'ut=0' in capture['APPROACH_ROWS'][0] and 'ut=285' in capture['APPROACH_ROWS'][-1]
     assert 'along=9' in capture['APPROACH_ROWS'][0] and 'lateralAcc=0.083' in capture['APPROACH_ROWS'][0]
+    assert 'stopH=100' in capture['APPROACH_ROWS'][0] and 'tLat=43' in capture['APPROACH_ROWS'][0]
     assert not capture['BRAKE_ROWS'] and not ops
     ctx.update(STATE='TOUCHDOWN',TARGET_THROTTLE=0)
     assert env['landingDiagnosticTick'](ctx,True)

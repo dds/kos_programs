@@ -142,7 +142,7 @@ def check_hop_handoff():
     # delivered9m/s to APPROACH only106m from the target at72m altitude.
     env,ctx=fixture(gravity=.49,twr=2.69/.49,horizontal=15.3,down=15,height=247)
     env.update(LANDING_POWERED_LEAD=1,LANDING_ECONOMY_BRAKE=1,MAX_TILT=12)
-    ctx.update(STATE='BRAKING_BURN',downrange=321)
+    ctx.update(STATE='BRAKING_BURN',downrange=321,HOP=True)
     assert call('_landingApproachNeedsBrake',env,ctx)
     info=call('_landingBrakeSteeringInfo',env,ctx)
     assert info['HARD']  # Report full braking even below the old18m/s threshold.
@@ -163,46 +163,86 @@ def check_hop_handoff():
     print('PASS: native15.3m/s/321m hop keeps braking instead of handing excessive momentum to upright refinement; existing attitude guards and flexible/legacy/high/search paths retained')
 
 
-def simulate_hop_capture(cross=0,lag=0,start='BRAKING_BURN',distance=321,height=247,speed=15.3):
-    env,ctx=fixture(gravity=.49,twr=2.69/.49,horizontal=speed,down=15,height=height)
-    env.update(LANDING_POWERED_LEAD=1,LANDING_ECONOMY_BRAKE=1,MAX_TILT=12,
+def check_closing_hop():
+    # Target along +X. Vary only closure and clearance at the 3.2 handoff.
+    for along,cross,height,hop,expected in (
+            (7.4,0,215,True,'APPROACH'), (7.4,0,215,False,'TARGET_REFINE'),
+            (-7.4,0,215,True,'TARGET_REFINE'), (0,7.4,215,True,'TARGET_REFINE'),
+            (7.4,0,155,True,'TARGET_REFINE')):
+        env,ctx=fixture(gravity=.416,twr=7.22/.416,horizontal=math.hypot(along,cross),
+                        down=13.5,height=height)
+        env.update(LANDING_POWERED_LEAD=1,LANDING_ECONOMY_BRAKE=1)
+        ctx.update(STATE='BRAKING_BURN',HOP=hop,BRAKE_GRAV=.49,downrange=668,H_VEL=Vec((along,cross,0)))
+        call('_landingBrakingTick',env,ctx)
+        assert ctx['STATE']==expected,(along,cross,height,hop,ctx['STATE'])
+
+
+def simulate_hop_capture(cross=0,lag=0,start='BRAKING_BURN',distance=321,height=247,speed=15.3,
+                         *,gravity=.49,acc=2.69,tilt=12,down=None,hop=True,scale=1,lean=0,
+                         to_surface=False):
+    if down is None:down=15 if start=='BRAKING_BURN' else 5.9
+    env,ctx=fixture(gravity=gravity,twr=acc/gravity,horizontal=speed,down=down,height=height)
+    env.update(LANDING_POWERED_LEAD=1,LANDING_ECONOMY_BRAKE=1,MAX_TILT=tilt,
         LATLNG=lambda *_:NS(POSITION=Vec((0,0,0)),ALTITUDEPOSITION=lambda _:Vec((0,0,0))),
-        lmGravity=lambda:.49,_landingFinalTerrainCheck=lambda *_:None)
-    ctx.update(STATE=start,HOVER_HOLD_BOTTOM=0,HOVER_REFINED=False,
+        lmGravity=lambda:gravity,_landingFinalTerrainCheck=lambda *_:None,
+        lmHoverSteering=lambda *args:call('lmHoverSteering',env,*args))
+    env['SHIP'].UP=NS(VECTOR=ctx['UP_VEC'])
+    ctx.update(STATE=start,HOP=hop,BRAKE_GRAV=.49,SOLAR_MODE='off',HOVER_HOLD_BOTTOM=0,HOVER_REFINED=False,
         TARGET_REFINE_LOGGED=False,TARGET_REFINE_CLIMB_SINCE=0)
-    env['_landingSetState']=lambda c,state,reason:c.update(STATE=state,STATE_ENTERED=env['TIME'].SECONDS)
+    env['_landingSetState']=lambda c,state,reason:c.update(STATE=state,TARGET_THROTTLE=0,STATE_ENTERED=env['TIME'].SECONDS)
     env['_landingTargetRefineSteering']=lambda c:call('_landingTargetRefineSteering',env,c)
-    pos=Vec((distance,0,height));vel=Vec((-speed,cross,-15 if start=='BRAKING_BURN' else -5.9))
-    facing=Vec((0,0,1));elapsed=0.;impulse=0.;min_x=distance
+    pos=Vec((distance*scale,0,height));vel=Vec((-speed,cross,-down))
+    facing=Vec((lean,0,1)).NORMALIZED;elapsed=0.;impulse=0.;min_x=distance
     ticks={'BRAKING_BURN':'_landingBrakingTick','TARGET_REFINE':'_landingTargetRefineTick',
         'APPROACH':'_landingApproachTick','HOVER_REFINE':'_landingHoverRefineTick'}
     dt=.2
     for _ in range(2000):
         horizontal=Vec((vel[0],vel[1],0))
         ctx.update(POSITION=pos,H_VEL=horizontal,H_SPEED=horizontal.MAG,V_SPEED=vel[2],
-            DOWN_SPEED=max(0,-vel[2]),height=pos[2],downrange=math.hypot(pos[0],pos[1]))
+            DOWN_SPEED=max(0,-vel[2]),height=pos[2],downrange=math.hypot(pos[0],pos[1])/scale)
         env['TIME'].SECONDS=elapsed;env['SHIP'].FACING.FOREVECTOR=facing
-        env['lmDistanceToTarget']=lambda *_:math.hypot(pos[0],pos[1])
         state=ctx['STATE']
         if state not in ticks:
             assert state=='VERTICAL_DESCENT' and ctx['downrange']<=env['LANDING_HOVER_REFINE_ACCEPT_RADIUS']
             assert horizontal.MAG<=env['LANDING_HOVER_REFINE_ACCEPT_HSPEED']
-            return elapsed,impulse,min_x
+            if not to_surface:return elapsed,impulse,min_x
+            captured_at=elapsed
+            ticks[state]='_landingVerticalTick'
         call(ticks[state],env,ctx)
         direction=ctx['steering']
         if state!='BRAKING_BURN':
-            assert direction[2]>=math.cos(math.radians(12))-1e-8
+            assert direction[2]>=math.cos(math.radians(tilt))-1e-8
         elif ctx['TARGET_THROTTLE']>0:
             assert facing[2]>=0 and env['VANG'](facing,direction)<=15
         # Prescribed first-order steering lag, not a SteeringManager model.
         facing=(facing+(direction-facing)*min(1,dt/max(.01,lag))).NORMALIZED
-        thrust=facing*(2.69*ctx['TARGET_THROTTLE'])
-        assert 0<=ctx['TARGET_THROTTLE']<=1 and thrust.MAG<=2.690001
-        acceleration=thrust-Vec((0,0,.49))
+        thrust=facing*(acc*ctx['TARGET_THROTTLE'])
+        assert 0<=ctx['TARGET_THROTTLE']<=1 and thrust.MAG<=acc+1e-6
+        acceleration=thrust-Vec((0,0,gravity))
         pos=pos+vel*dt+acceleration*dt**2/2;vel=vel+acceleration*dt
         impulse+=thrust.MAG*dt;elapsed+=dt;min_x=min(min_x,pos[0])
+        if to_surface and pos[2]<=1:
+            assert state=='VERTICAL_DESCENT' and horizontal.MAG<=env['LANDING_TOUCHDOWN_HSPEED']
+            assert -env['TOUCHDOWN_SPEED']-.1 <= vel[2] <= 0
+            return captured_at,elapsed,impulse,math.hypot(pos[0],pos[1])/scale
         assert pos[2]>0,('ground contact before capture',cross,lag,elapsed,pos,vel)
     raise AssertionError(('hop capture timeout',cross,lag,pos,vel))
+
+
+def check_minmus_highlands():
+    # 4A1-Minmus-Lander3.2, boot 021. The 668 m surface arc spans ~720 m
+    # at the target's 4873 m elevation. Vary the unrecorded drift and lag.
+    handoff=dict(distance=668,height=215.35,speed=7.43,down=14.04,gravity=.416,
+                 acc=7.22,tilt=30,scale=64873/60000,lean=.55,to_surface=True)
+    baseline=simulate_hop_capture(**handoff,lag=.7,cross=1,hop=False)
+    assert baseline[0]>160,baseline
+    for lag,cross in ((.7,1),(3,-2)):
+        result=simulate_hop_capture(**handoff,lag=lag,cross=cross)
+        capture,elapsed,impulse,miss=result
+        assert capture<110 and elapsed<140 and impulse<75 and miss<15,result
+        print('PASS: 3.2 highland hop with %.1fs lag reaches vertical descent in %.1fs, '
+              '1m altitude in %.1fs using %.1fm/s impulse, miss %.1fm (flat point mass)'%
+              (lag,capture,elapsed,impulse,miss))
 
 
 def check_hop_capture():
@@ -234,4 +274,6 @@ if __name__=='__main__':
     check_transit_and_stopping_reserve()
     check_descending_handoff()
     check_hop_handoff()
+    check_closing_hop()
+    check_minmus_highlands()
     check_hop_capture()

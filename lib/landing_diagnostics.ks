@@ -210,6 +210,8 @@ GLOBAL FUNCTION landingDiagnosticApproach {
     PARAMETER crossSpeed.
     PARAMETER desiredSpeed.
     PARAMETER lateralAcc.
+    PARAMETER stopHeight.
+    PARAMETER transit.
     LOCAL capture IS ctx["DIAGNOSTIC"].
     IF TIME:SECONDS-capture["APPROACH_AT"] < 15 { RETURN. }
     SET capture["APPROACH_AT"] TO TIME:SECONDS.
@@ -217,6 +219,7 @@ GLOBAL FUNCTION landingDiagnosticApproach {
         + " distance=" + ROUND(distance,1) + " bottom=" + ROUND(_landingBottomRadar(),1)
         + " along=" + ROUND(alongSpeed,2) + " cross=" + ROUND(crossSpeed,2)
         + " command=" + ROUND(desiredSpeed,2) + " lateralAcc=" + ROUND(lateralAcc,3)
+        + " stopH=" + ROUND(stopHeight,1) + " tLat=" + ROUND(transit,1)
         + " vs=" + ROUND(ctx["V_SPEED"],2) + " throttle=" + ROUND(ctx["TARGET_THROTTLE"],3).
     capture["APPROACH_ROWS"]:ADD(row).
     SET capture["APPROACH_BYTES"] TO capture["APPROACH_BYTES"]+row:LENGTH.

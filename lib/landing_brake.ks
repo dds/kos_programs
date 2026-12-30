@@ -310,15 +310,20 @@ GLOBAL FUNCTION _landingBrakingTick {
 
     // Once vertical arrest is secure, retain useful lateral motion for a
     // fixed-site correction instead of first demanding <1m/s in both axes.
-    LOCAL earlyApproach IS LANDING_POWERED_LEAD > 0 AND LANDING_ECONOMY_BRAKE > 0
-        AND LANDING_FLEXIBLE_SITE <= 0 AND distToTarget > APPROACH_RADIUS
-        AND horizontalSpeed <= APPROACH_HSPEED.
     LOCAL lateralCaptured IS NOT _landingApproachNeedsBrake(ctx,distToTarget).
-    IF ctx["HAS_TARGET"]
-            AND terminalReady
-            AND verticalCaptured
-            AND lateralCaptured
-            AND (horizontalSpeed <= TERMINAL_HSPEED OR earlyApproach) {
+    LOCAL captured IS ctx["HAS_TARGET"] AND terminalReady AND verticalCaptured AND lateralCaptured.
+    LOCAL poweredApproach IS captured AND LANDING_POWERED_LEAD > 0 AND LANDING_ECONOMY_BRAKE > 0
+        AND LANDING_FLEXIBLE_SITE <= 0 AND horizontalSpeed <= APPROACH_HSPEED.
+    // A short hop can already be closing safely inside the approach radius.
+    // Slowing to refinement speed first spends the height needed for transit.
+    IF poweredApproach AND ctx["HOP"] AND distToTarget > VERTICAL_RADIUS
+            AND distToTarget <= APPROACH_RADIUS AND burnHeight > coastEnvelope["V"]
+            AND VDOT(ctx["H_VEL"],lmDirectionToTarget(ctx["TARGET_LAT"],ctx["TARGET_LNG"],
+                ctx["UP_VEC"],ctx["POSITION"])) > MAX(LANDING_TARGET_REFINE_HSPEED,0.9*horizontalSpeed) {
+        _landingLogBrakeComplete(ctx, "APPROACH", steerInfo).
+        _landingSetState(ctx, "APPROACH", "hop closing within stopping limits").
+    } ELSE IF captured AND (horizontalSpeed <= TERMINAL_HSPEED
+            OR (poweredApproach AND distToTarget > APPROACH_RADIUS)) {
         IF distToTarget <= VERTICAL_RADIUS {
             _landingLogBrakeComplete(ctx, "VERTICAL_DESCENT", steerInfo).
             _landingSetState(ctx, "VERTICAL_DESCENT",
@@ -337,12 +342,7 @@ GLOBAL FUNCTION _landingBrakingTick {
             AND (NOT ctx["HAS_TARGET"]
                 OR horizontalSpeed <= LANDING_LOW_ALT_HSPEED) {
         _landingSetState(ctx, "VERTICAL_DESCENT", "low vertical gate").
-    } ELSE IF ctx["HAS_TARGET"]
-            AND terminalReady
-            AND verticalCaptured
-            AND lateralCaptured
-            AND horizontalSpeed <= APPROACH_HSPEED
-            AND distToTarget <= APPROACH_RADIUS {
+    } ELSE IF captured AND horizontalSpeed <= APPROACH_HSPEED AND distToTarget <= APPROACH_RADIUS {
         _landingLogBrakeComplete(ctx, "TARGET_REFINE", steerInfo).
         _landingSetState(ctx, "TARGET_REFINE",
             "approach corridor captured for target refinement").
