@@ -5652,6 +5652,18 @@ state converter.
   It reports saved UT, mission, phase and attached separator tags. The JSON
   includes orbit, parts, resources, selected kOS state and mission overrides.
   This reads a saved snapshot and cannot verify live staging or crossfeed.
+  Use these read-only subcommands for follow-up analysis under the same
+  approved prefix. Run each directly from the repository root.
+
+  | Command | Local report |
+  | --- | --- |
+  | `scripts/deck-diagnostics save` | Private copy of the newest career's complete `persistent.sfs` (128 MiB limit). Reuse it locally for science, contracts and fleet comparisons. |
+  | `scripts/deck-diagnostics craft` | VAB and SPH design names from that career |
+  | `scripts/deck-diagnostics craft --craft Espoir-Duna-Surveyor1` | Matching editor designs by filename without the extension |
+  | `scripts/deck-diagnostics flights --craft Espoir-Ike --count 3` | Last 64 KiB of each of three recent boot logs per matching flight. Accepts 1–10 logs per flight and up to 24 flights. |
+  | `scripts/deck-diagnostics part restock-engine-torch` | Installed part definition from the ModuleManager cache, including engine curves |
+
+  The full save may contain private mission data. Keep it out of Git.
   Each run saves a new private report
   directory under `/tmp/ksp-deck-*`; stdout prints its path. Crash journals
   keep up to20,000 kernel lines; game logs keep256KiB tails and fetched flight

@@ -14,17 +14,25 @@ CORE_FILE_LIMIT = 256 * 1024
 
 
 def validate(request):
-    if not isinstance(request, dict) or set(request) - {'action', 'boot', 'count', 'craft', 'path'}:
+    if not isinstance(request, dict) or set(request) - {'action', 'boot', 'count', 'craft', 'path', 'part'}:
         raise ValueError('Unknown diagnostic request fields')
-    if request.get('action') not in ('status', 'crash', 'logs', 'fetch', 'vessel', 'entries'):
+    if request.get('action') not in ('status', 'crash', 'logs', 'fetch', 'vessel', 'entries', 'save', 'craft', 'flights', 'part'):
         raise ValueError('Unknown diagnostic action')
+    if request['action'] == 'part' and not re.fullmatch(r'[A-Za-z0-9_.-]{1,120}', request.get('part','')):
+        raise ValueError('Expected an internal part name')
     if request.get('boot', 'previous') not in ('previous', 'current'):
         raise ValueError('Boot must be previous or current')
     count = request.get('count', 12)
     if type(count) is not int or not 1 <= count <= 50:
         raise ValueError('Log count must be between 1 and 50')
-    if not re.fullmatch(r'[A-Za-z0-9_.-]{0,80}', request.get('craft', '')):
+    craft = request.get('craft', '')
+    if request['action'] == 'craft':
+        if len(craft) > 160 or any(c in '/\\' or not c.isprintable() for c in craft):
+            raise ValueError('Expected an editor design name')
+    elif not re.fullmatch(r'[A-Za-z0-9_.-]{0,80}', craft):
         raise ValueError('Craft filter must be a filename slug')
+    if request['action'] == 'flights' and (not craft or request.get('count', 3) > 10):
+        raise ValueError('Expected a flight prefix and up to 10 logs per flight')
     if request['action'] == 'vessel' and not request.get('craft'):
         raise ValueError('Vessel diagnostics require an exact craft name')
     path = request.get('path', '')
@@ -254,20 +262,88 @@ def _saved_vessels(path, craft, deadline):
     return records
 
 
-def saved_vessel_report(home, craft):
-    root = (home / 'Kerbal Space Program/saves').resolve()
-    report = dict(vessels=[], warnings=['Saved snapshots only; in-flight changes since the last save are not visible.'])
+def _persistent_saves(root):
     # Persistent saves only: don't accidentally diagnose an old quicksave as
     # the current flight. No user-provided remote path is accepted.
     candidates = []
     for path in root.glob('*/persistent.sfs'):
         try:
-            if path.resolve().is_relative_to(root) and path.is_file():
+            if path.resolve() == path and path.is_file():
                 candidates.append((path.stat().st_mtime, path))
         except OSError:
             continue
+    return [path for _, path in sorted(candidates, reverse=True)]
+
+
+def _snapshot(home, request, result):
+    saves = _persistent_saves((home / 'Kerbal Space Program/saves').resolve())
+    if not saves:
+        raise ValueError('No persistent save found')
+    path = saves[0]
+    result['career'] = path.parent.name
+    if request['action'] == 'craft':
+        designs = {}
+        for editor in ('VAB', 'SPH'):
+            for design in (path.parent / 'Ships' / editor).glob('*.craft'):
+                if design.resolve() == design and design.is_file():
+                    designs[editor+'/'+design.name] = design
+        result['designs'] = sorted(designs)
+        name = request.get('craft', '')
+        if name:
+            for relative, design in designs.items():
+                if design.stem.casefold() == name.casefold():
+                    if design.stat().st_size > TEXT_LIMIT:
+                        raise ValueError('Design exceeds diagnostic byte limit')
+                    result['files'][relative] = read_tail(design, TEXT_LIMIT)
+            if not result['files']:
+                raise ValueError('Design not found in newest career')
+        return
+    before = path.stat()
+    if before.st_size > SAVE_LIMIT:
+        raise ValueError('Save exceeds diagnostic byte limit')
+    with path.open('rb') as stream:
+        data = stream.read(SAVE_LIMIT+1)
+    after = path.stat()
+    if (before.st_ino != after.st_ino or before.st_mtime_ns != after.st_mtime_ns
+            or before.st_size != after.st_size or len(data) != before.st_size):
+        raise ValueError('Save changed during capture, retry after saving finishes')
+    if not data.strip().endswith(b'}'):
+        raise ValueError('Incomplete save')
+    result.update(bytes=len(data), save_mtime=before.st_mtime,
+                  save_data=base64.b64encode(zlib.compress(data, 1)).decode('ascii'))
+
+
+def _part_config(home, name):
+    path = (home / 'Kerbal Space Program/GameData').resolve() / 'ModuleManager.ConfigCache'
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Missing ModuleManager cache')
+    if path.stat().st_size > SAVE_LIMIT:
+        raise ValueError('Oversized ModuleManager cache')
+    with path.open(errors='replace') as source:
+        block, size = [], 0
+        for line in source:
+            if line.strip() == 'PART' and not block:
+                end = line.split('PART')[0] + '}'
+                block.append(line)
+            elif block:
+                size += len(line)
+                if size > LOG_LIMIT:
+                    raise ValueError('Oversized part definition')
+                block.append(line)
+                if line.rstrip() == end:
+                    text = ''.join(block)
+                    match = re.search(r'^\s*name\s*=\s*(\S+)', text, re.M)
+                    if match and match[1].replace('_', '.') == name.replace('_', '.'):
+                        return dict(text=text)
+                    block, size = [], 0
+    raise ValueError('Part not found in ModuleManager cache')
+
+
+def saved_vessel_report(home, craft):
+    root = (home / 'Kerbal Space Program/saves').resolve()
+    report = dict(vessels=[], warnings=['Saved snapshots only; in-flight changes since the last save are not visible.'])
     deadline = time.monotonic() + 20
-    for _, path in sorted(candidates, key=lambda item: item[0], reverse=True)[:8]:
+    for path in _persistent_saves(root)[:8]:
         try:
             before = path.stat()
             if before.st_size > SAVE_LIMIT:
@@ -325,6 +401,10 @@ def collect(request, home=None, run=run_command):
         }
         for name, path in paths.items():
             files[name] = read_tail(path, 256 * 1024)
+    elif action == 'part':
+        files['part.cfg'] = _part_config(home, request['part'])
+    elif action in ('save', 'craft'):
+        _snapshot(home, request, result)
     elif action == 'vessel':
         result.update(saved_vessel_report(home, request['craft']))
     else:
@@ -335,7 +415,11 @@ def collect(request, home=None, run=run_command):
         else:
             logs = []
             for path in root.glob('*/*.log'):
-                if request.get('craft', '') not in path.as_posix():
+                if action == 'flights':
+                    if (not path.parent.name.casefold().startswith(request['craft'].casefold())
+                            or not path.name.startswith('boot_')):
+                        continue
+                elif request.get('craft', '') not in path.as_posix():
                     continue
                 try:
                     checked = archive_log(root, path.relative_to(root).as_posix())
@@ -345,7 +429,18 @@ def collect(request, home=None, run=run_command):
                 except (OSError, ValueError):
                     continue
             recent = sorted(logs, key=lambda item: item['mtime'], reverse=True)
-            if action == 'entries':
+            if action == 'flights':
+                counts = {}
+                for item in recent:
+                    relative = item['path']
+                    flight = relative.split('/')[0]
+                    if flight not in counts and len(counts) >= 24:
+                        result['warnings'] = ['Only the 24 most recent matching flights are included.']
+                        continue
+                    if counts.get(flight, 0) < request.get('count', 3):
+                        files['logs/'+relative] = read_tail(archive_log(root, relative), 64*1024)
+                        counts[flight] = counts.get(flight, 0)+1
+            elif action == 'entries':
                 # Pull only tagged footprint records from a bounded number
                 # of recent boot logs plus the current game's debug mirror.
                 boots = [item['path'] for item in recent if '/boot_' in item['path']]

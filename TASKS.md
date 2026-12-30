@@ -108,10 +108,10 @@ original investigations, completed changes and superseded plans. Use the
   still needs confirmation in KSP. After Moho exit decline the direct
   plan and run `RUNPATH("0:/cmd/evecheck.ks").` before authorizing return.
   Save the native patch trace and verify the temporary node is gone.
-- [ ] **Espoir-Ike-Lander2** — Boot 024 stopped during assist preview at
-  UT 8693814. Confirm a linked arrival replan completes the search and
-  restores the direct node. The skipped 0.2757 m/s correction predicted
-  Duna Pe 84.26 km. Verify a later burn raises the actual 0.35 km Pe.
+- [ ] **Espoir-Ike-Lander2** — Boot 025 applied 0.399 m/s at UT 8859619.
+  The measured B vector implies about 74 km Duna Pe. The 84 km forecast
+  includes a skipped 0.049 m/s correction. Check the actual 80–90 km
+  corridor at the next refinement, scheduled for UT 9083080.
 - [ ] **Duna fleet** — Refresh idle probes with a linked reboot. Monitor the
   [first 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
   Treat a small or zero fuel saving as a useful measurement. Keep the

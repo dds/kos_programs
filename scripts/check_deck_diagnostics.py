@@ -18,6 +18,9 @@ def check_rejected_requests():
                dict(action='crash', boot='-1; reboot'), dict(action='logs', count=0),
                dict(action='logs', count=51), dict(action='logs', count=True),
                dict(action='logs', craft='$(reboot)'), dict(action='vessel'),
+               dict(action='flights', craft=''), dict(action='flights', craft='A', count=11),
+               dict(action='craft', craft='../elsewhere'), dict(action='part', part='../elsewhere'),
+               dict(action='save', path='elsewhere'),
                dict(action='vessel', craft='RO9', path='career/persistent.sfs')]
     for path in ('../../etc/passwd', '/etc/passwd', 'flight/../../etc/passwd',
                  'flight/state.json', 'flight/file.log;reboot', 'flight/../a.log', 'file.log'):
@@ -66,6 +69,15 @@ def check_archive_reads():
         report = remote.collect(WRAPPER['arguments'](['entries']), home)
         rows = report['files']['entries.log']['text'].splitlines()
         assert len(rows) == 3 and all('flight=4 core=X' in line for line in rows)
+        second = root / 'RO9_456'
+        second.mkdir()
+        (second / 'boot_001_core.log').write_text('first')
+        (second / 'boot_002_core.log').write_text('second')
+        (second / 'boot_001_core.log').touch()
+        (second / 'other.log').write_text('skip')
+        report = remote.collect(WRAPPER['arguments'](['flights','--craft','ro9','--count','1']),home)
+        assert len(report['files'])==2 and 'logs/RO9_123/boot_001_core.log' in report['files']
+        assert all('/boot_' in key for key in report['files'])
         # sysfs/procfs report zero or page-sized stat lengths for tiny values.
         class Virtual:
             def stat(self):
@@ -221,6 +233,52 @@ def save_file(home, text):
     return path
 
 
+def check_career_files():
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder)
+        save = save_file(home, saved_craft())
+        original = save.read_bytes()
+        (save.parent/'quicksave.sfs').write_text('wrong file')
+        ships = save.parent/'Ships/VAB'
+        ships.mkdir(parents=True)
+        (ships/'Probe B.craft').write_text('test design')
+        (ships/'leak.craft').symlink_to(save)
+        cache = home/'Kerbal Space Program/GameData/ModuleManager.ConfigCache'
+        cache.parent.mkdir()
+        cache.write_text('PART\n{\n name = other\n}\n\tPART\n\t{\n\t\tname = eng_v2\n\t\tMODULE\n\t\t{\n\t\t}\n\t}\n')
+        def get(*args):
+            return remote.collect(WRAPPER['arguments'](args), home,
+                                  lambda _: (_ for _ in ()).throw(AssertionError('executed')))
+        with patch('tempfile.mkdtemp',return_value=folder):
+            report = get('save')
+            WRAPPER['save_report'](report)
+            assert (home/'persistent.sfs').read_bytes() == original == save.read_bytes()
+            assert 'save_data' not in report
+        assert get('craft')['designs'] == ['VAB/Probe B.craft']
+        assert get('craft','--craft','Probe B')['files']['VAB/Probe B.craft']['text']=='test design'
+        part = get('part','eng.v2')['files']['part.cfg']['text']
+        assert 'name = eng_v2' in part and 'other' not in part and part.endswith('\t}\n')
+        with patch.object(remote, 'SAVE_LIMIT', 1):
+            try:
+                get('save')
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('oversized save returned')
+        save.unlink()
+        save.symlink_to(home/'persistent.sfs')
+        cache.unlink()
+        cache.symlink_to(home/'persistent.sfs')
+        for action in [('save',),('part','eng.v2')]:
+            try:
+                get(*action)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('symlink followed')
+    print('PASS: private save copy, exact editor designs and patched parts stay inside allowed locations')
+
+
 def check_saved_vessel_capture():
     with tempfile.TemporaryDirectory() as folder:
         home=Path(folder)
@@ -297,3 +355,4 @@ if __name__ == '__main__':
     check_fixed_collectors_and_transport()
     check_saved_vessel_capture()
     check_saved_vessel_limits()
+    check_career_files()

@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Read-only Steam Deck diagnostics with a stable, narrowly scoped approval prefix."""
 import argparse
+import base64
 import json
 import subprocess
 import sys
 import tempfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from deck_diagnostics_remote import validate
+from deck_diagnostics_remote import SAVE_LIMIT, validate
 
 HOST = 'deck@steamdeck.typo.army'
 REMOTE = Path(__file__).with_name('deck_diagnostics_remote.py')
@@ -19,6 +21,14 @@ def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('status', help='Memory, GPU counters and process states; no process arguments')
+    commands.add_parser('save', help='Copy the newest persistent.sfs into a private local report')
+    craft = commands.add_parser('craft', help='List saved VAB/SPH designs or copy one by exact name')
+    craft.add_argument('--craft', default='', help='Filename without .craft')
+    part = commands.add_parser('part', help='Read a patched PART from the ModuleManager cache')
+    part.add_argument('part', help='Internal part name as saved by KSP')
+    flights = commands.add_parser('flights', help='Fetch recent boot logs per matching flight (up to 24 flights)')
+    flights.add_argument('--craft', required=True, help='Flight directory prefix, e.g. Espoir-Ike')
+    flights.add_argument('--count', type=int, default=3, help='Boot logs per flight, 1–10')
     commands.add_parser('entries', help='Measure recent capsule footprints from the last 50 boot logs and KSP.log')
     crash = commands.add_parser('crash', help='Kernel/session journal and bounded KSP/Player log tails')
     crash.add_argument('--boot', choices=('previous', 'current'), default='previous')
@@ -51,11 +61,19 @@ def ssh_command():
 def save_report(report):
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     directory = Path(tempfile.mkdtemp(prefix='ksp-deck-' + stamp + '-' + report['action'] + '-'))
+    if 'save_data' in report:
+        reader = zlib.decompressobj()
+        data = reader.decompress(base64.b64decode(report.pop('save_data'), validate=True), SAVE_LIMIT+1)
+        if not reader.eof or reader.unused_data or len(data) != report['bytes'] or len(data) > SAVE_LIMIT:
+            raise ValueError('Invalid save snapshot')
+        (directory / 'persistent.sfs').write_bytes(data)
     (directory / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
     for name, record in report['commands'].items():
         (directory / (name + '.log')).write_text(record.get('stdout', '') + record.get('stderr', ''))
     for name, record in report['files'].items():
         destination = directory / name
+        if not destination.resolve().is_relative_to(directory.resolve()):
+            raise ValueError('Invalid report path')
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(record.get('text', record.get('error', '')))
     return directory
@@ -63,6 +81,12 @@ def save_report(report):
 
 def summary(report, directory):
     print('Saved diagnostics: ' + str(directory))
+    if 'career' in report:
+        print('Career: ' + report['career'])
+    if 'designs' in report:
+        print('\n'.join(report['files'] or report['designs']) or 'No designs found.')
+    if report['action'] == 'flights':
+        print(f"Fetched {len(report['files'])} boot logs")
     if report['action'] == 'entries':
         from entry_footprint import measurements
         rows = report['files']['entries.log']['text'].splitlines()
@@ -104,8 +128,12 @@ def main(argv=None):
     request = arguments(argv)
     # The remote shell sees one constant command. Validated data travels
     # as a Python string literal on stdin, never as interpolated shell code.
-    payload = REMOTE.read_text() + '\nimport json\nprint(json.dumps(collect(json.loads('
-    payload += repr(json.dumps(request)) + '))))\n'
+    payload = REMOTE.read_text() + f"""
+try:
+    print(json.dumps(collect(json.loads({json.dumps(request)!r}))))
+except (ValueError, OSError) as error:
+    raise SystemExit(str(error))
+"""
     try:
         done = subprocess.run(ssh_command(), input=payload, text=True, capture_output=True, timeout=100)
         if done.returncode:
@@ -113,7 +141,7 @@ def main(argv=None):
             return 1
         report = json.loads(done.stdout)
         summary(report, save_report(report))
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, zlib.error, subprocess.TimeoutExpired) as error:
         print('Diagnostics failed: ' + str(error), file=sys.stderr)
         return 1
     return 0
