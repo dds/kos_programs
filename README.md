@@ -320,6 +320,15 @@ short and long KSC distances and compare against
 body. Run it while landed, idle and linked. Reboot to launch. `cmd/hop` is
 the one-site form. These rocket hops are separate from FDR1's RCS drone missions.
 
+Both commands inherit the mission's site tolerance (100 m for 4A1 landers)
+unless you specify one. Already within that radius, the craft skips the hop.
+Once airborne, the launch burn aims for a Trajectories impact within **100 m**
+or the tighter site tolerance, including on older routes saved with 750 m.
+This is a ballistic prediction. Braking changes the touchdown point. Check
+`impactTolerance` in the setup log and the cutoff reason, `bestDist` and
+`lastDist` afterward. Fuel, altitude, burn time and worsening predictions
+can still stop the burn earlier.
+
 For a steep waypoint, run `RUNPATH("0:/cmd/hop.ks",1000).` while landed
 at 1× with a link. Choose a positive radius up to 2,000 m. The search
 checks the pin first, then picks the flattest in-range sample on the

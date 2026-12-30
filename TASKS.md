@@ -7,12 +7,14 @@ original investigations, completed changes and superseded plans. Use the
 
 ## Next flight opportunities
 
-- [ ] **Minmus hop approach** — 4A1 Lander 3.2 boot 021 finished braking
-  668 m short at 215 m clearance. Refinement and approach took 192 s and
-  97 m/s before final descent. Touchdown missed by 11 m. On the next
-  comparable hop, check for `hop closing within stopping limits`, compare
-  `stopH` with clearance and `tLat` with actual transit, then compare total
-  impulse through touchdown. The shorter approach starts final descent higher.
+- [ ] **Minmus hop approach** — 4A1 Lander 3.2 boots 025 and 030 accepted
+  predicted misses of 712 and 732 m on downhill hops. Boot 031 went
+  straight to approach 898 m short and spent 117 s and 71.5 m/s there,
+  touching down 2.4 m from the waypoint. On the next comparable leg,
+  verify `impactTolerance=100`, cutoff reason, `bestDist`, `lastDist`,
+  post-brake distance and total fuel through touchdown. Check whether
+  the apex limit binds first. For a safe closing handoff inside 750 m
+  look for `hop closing within stopping limits` (boot 021 baseline).
 
 - [ ] **4A1 northern Tundra** — Verify contract credit at the science hold,
   record active-stage fuel, then compare the 110 km KSC forecast with

@@ -5,7 +5,7 @@
 @LAZYGLOBAL OFF.
 PARAMETER targetLat IS "waypoint".
 PARAMETER targetLng IS "".
-PARAMETER toleranceM IS 750.
+PARAMETER toleranceM IS -1.
 PARAMETER pitchDeg IS 45.
 PARAMETER maxBurnSeconds IS 90.
 PARAMETER maxApKm IS 6.5.

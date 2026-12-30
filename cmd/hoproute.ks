@@ -4,7 +4,7 @@
 @LAZYGLOBAL OFF.
 PARAMETER sites.
 PARAMETER returnReserveDv IS 700.
-PARAMETER toleranceM IS 750.
+PARAMETER toleranceM IS -1.
 PARAMETER pitchDeg IS 45.
 PARAMETER maxBurnSeconds IS 90.
 PARAMETER maxApKm IS 6.5.
@@ -20,7 +20,7 @@ LOCAL FUNCTION _cmdHoproute {
         RETURN.
     }
     IF sites:LENGTH = 0 OR sites:LENGTH > 16 OR returnReserveDv < 0
-            OR toleranceM < 50 OR pitchDeg < 20 OR pitchDeg > 80
+            OR pitchDeg < 20 OR pitchDeg > 80
             OR maxBurnSeconds <= 0 OR maxApKm <= 0 OR hopTwr <= 1 {
         PRINT "Invalid route or limits; use 1-16 sites, positive limits, pitch 20-80 and vertical TWR >1.".
         RETURN.
@@ -38,6 +38,9 @@ LOCAL FUNCTION _cmdHoproute {
     IF stateGet("hop_route_active",FALSE) {
         PRINT "A route is already active; use the printed local hop commands at surface review.". RETURN.
     }
+    // Resolve omitted arguments only after loading the mission's site tolerance.
+    IF toleranceM = -1 { SET toleranceM TO HOP_TOLERANCE. }
+    IF NOT (toleranceM >= 50) { PRINT "Hop tolerance must be at least 50 m.". RETURN. }
     IF SEQUENCE:LENGTH = 0 { PRINT "Current mission has no return/finish sequence to preserve.". RETURN. }
     IF NOT vesselLandingPrepareRoles() { PRINT "Invalid landing/return stage roles.". RETURN. }
     SET HOP_PITCH TO pitchDeg.

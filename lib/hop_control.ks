@@ -248,8 +248,9 @@ GLOBAL FUNCTION phaseHop {
     LOCAL minAp IS SHIP:ALTITUDE+arc["FLOOR"].
     IF NOT hopRouteFuelOk(startDist,arc["DV"]) { yieldToPrompt(). RETURN. }
     SET HOP_PITCH TO arc["PITCH"].
-    LOCAL impactTolerance IS HOP_TOLERANCE.
-    IF arc["FLOOR"] > 0 { SET impactTolerance TO MIN(150,HOP_TOLERANCE). }
+    // The radius for skipping a nearby site is too loose for launch cutoff.
+    // A downhill hop still loses downrange travel during powered braking.
+    LOCAL impactTolerance IS MIN(100,HOP_TOLERANCE).
 
     PRINT " ".
     PRINT "  BALLISTIC HOP".
@@ -302,6 +303,7 @@ GLOBAL FUNCTION phaseHop {
 
     LOCAL burnStart IS TIME:SECONDS.
     LOCAL nextLog IS TIME:SECONDS.
+    LOCAL impactDist IS 999999.
     LOCAL bestDist IS 999999.
     LOCAL bestLat IS 0.
     LOCAL bestLng IS 0.
@@ -346,7 +348,7 @@ GLOBAL FUNCTION phaseHop {
             SET done TO TRUE.
         }
 
-        LOCAL impactDist IS 999999.
+        SET impactDist TO 999999.
         IF ADDONS:TR:HASIMPACT {
             LOCAL impactPos IS ADDONS:TR:IMPACTPOS.
             SET impactDist TO geoDistance(impactPos:LAT, impactPos:LNG,
@@ -363,7 +365,7 @@ GLOBAL FUNCTION phaseHop {
                 SET reason TO "impact within tolerance".
                 SET done TO TRUE.
             } ELSE IF bestDist < startDist
-                    AND impactDist > bestDist + MAX(250, HOP_TOLERANCE)
+                    AND impactDist > bestDist + 250
                     AND TIME:SECONDS - bestTime > 0.5
                     AND TIME:SECONDS - burnStart > 2 {
                 SET reason TO "impact diverging after best".
@@ -408,6 +410,7 @@ GLOBAL FUNCTION phaseHop {
         + " burn=" + ROUND(TIME:SECONDS - burnStart, 1)
         + " bestDist=" + ROUND(bestDist, 0)
         + " best=" + ROUND(bestLat, 5) + "," + ROUND(bestLng, 5)
+        + " lastDist=" + ROUND(impactDist, 0)
         + " ApKm=" + ROUND(SHIP:APOAPSIS / 1000, 1)
         + " PeKm=" + ROUND(SHIP:PERIAPSIS / 1000, 1)).
 

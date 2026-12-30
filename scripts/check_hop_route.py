@@ -62,7 +62,7 @@ def fixture():
                      BODY=NS(NAME='Minmus',ATM=NS(EXISTS=False),RADIUS=60000,MU=.491*60000**2),DELTAV=NS(VACUUM=2000),
                      VELOCITY=NS(SURFACE=NS(MAG=0))),
              STAGE=NS(DELTAV=NS(VACUUM=1300)),MIN=min,MAX=max,SQRT=math.sqrt,FLOOR=math.floor,
-             SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,HOP_MAX_AP_KM=5,
+             SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,HOP_MAX_AP_KM=5,HOP_TOLERANCE=100,
              HOP_RETURN_RESERVE_DV=700,HOP_LANDING_RESERVE_DV=180,SURFACE_RETURN_MIN_DV=0,
              ABORT=False,HASNODE=False,TIME=NS(SECONDS=0),ABS=abs,CHAR=chr,TAN=lambda value:math.tan(math.radians(value)),
              LANDING_TERRAIN_MAX_SLOPE=5,landingTerrainGrade=lambda *args:0,
@@ -262,10 +262,11 @@ def check_command_and_offline_band():
 
 def check_route_command_execution():
     cmd=(ROOT/'cmd/hoproute.ks').read_text()
+    assert 'PARAMETER toleranceM IS -1.' in cmd
     source=function_body(cmd,'_cmdHoproute')
     source=source.replace('RUNPATH("1:/lib/boot_lib").','')
     for failure in ('valid','abort','node','not-landed','atmosphere','raw','pilot','physical','stage-budget',
-                    'terrain','unknown-terrain','long-leg','second-leg','lower-ceiling'):
+                    'terrain','unknown-terrain','long-leg','second-leg','lower-ceiling','bad-tolerance'):
         env,state,updates,events,keys=fixture()
         state['hop_route_active']=False
         env['SHIP'].BODY.ATM=NS(EXISTS=False)
@@ -292,11 +293,13 @@ def check_route_command_execution():
         if failure=='long-leg':env['geoDistance']=lambda *args:20000
         if failure=='second-leg':env['geoDistance']=lambda *args:20000 if args[3]==2 else 1000
         if failure=='lower-ceiling':env.update(geoDistance=lambda *args:18224,maxApKm=4)
+        if failure=='bad-tolerance':env['toleranceM']=49
         try:ks.run(without_prints(ks.parse(source)),env)
         except ks.Returned:pass
         assert bool(updates)==(failure=='valid'),failure
         assert state['hop_route_active']==(failure=='valid'),failure
         if failure=='valid':
+            assert updates['HOP_TOLERANCE']==750 and state['hop_route_restore']['HOP_TOLERANCE']==100
             assert state['phase']=='HOP' and state['hop_route_restore']['SEQUENCE']==['LAND_ASSIST','SURFACE_RETURN_SETUP']
             assert 'mission_id' not in state and updates['HOP_RETURN_RESERVE_DV']==700
     print('PASS: actual command configures without launching, retains restore intent, and rejects Abort/nodes/non-surface/atmosphere/throttle/terrain/range/insufficient permitted-stage fuel before saving a route')
@@ -307,6 +310,7 @@ def check_selected_waypoint_command():
     nearby_source=(ROOT/'lib/landing_nearby.ks').read_text()
     from check_entry_landing import call
     cmd=(ROOT/'cmd/hop.ks').read_text()
+    assert 'PARAMETER toleranceM IS -1.' in cmd
     assert not command_entrypoint_errors(cmd)
     assert 'PARAMETER targetLat IS "waypoint".' in cmd and 'PARAMETER targetLng IS "".' in cmd
     assert 'PARAMETER maxApKm IS 6.5.' in cmd and 'PARAMETER maxApKm IS 6.5.' in (ROOT/'cmd/hoproute.ks').read_text()
@@ -330,7 +334,7 @@ def check_selected_waypoint_command():
         wp=waypoint(1.214,-45.200)
         waypoints=KList([wp]);runs=[]
         env['SHIP'].THRUST=0;env['SHIP'].CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
-        env.update(targetLat='waypoint',targetLng='',toleranceM=750,pitchDeg=45,
+        env.update(targetLat='waypoint',targetLng='',toleranceM=-1,pitchDeg=45,
                    maxBurnSeconds=90,maxApKm=6.5,hopTwr=2.5,bootPreamble=lambda:None,
                    bootLibLoad=lambda *_:None,bootApplyMissionConfig=lambda *_:fault!='profile',
                    HOMECONNECTION=NS(ISCONNECTED=True),ALLWAYPOINTS=lambda:waypoints,
@@ -409,6 +413,7 @@ def check_selected_waypoint_command():
                 assert state['hop_route_restore']['SEQUENCE']==env['SEQUENCE']
                 assert updates['HOP_RETURN_RESERVE_DV']==700 and state['hop_route_sites']==[dest]
                 assert updates['HOP_MAX_AP_KM']==6.5
+                assert updates['HOP_TOLERANCE']==100
         if fault in ('radius-zero','radius-huge','radius-invalid'):
             assert not runs
     print('PASS: nearby hop checks actual range, slope, waypoint and vessel, protects fuel and arms without launch even during an active review')
@@ -437,6 +442,36 @@ def check_limits_and_finish():
     assert phase.index('IF NOT stopped')<phase.rindex('_hopRestoreSavedLimits()')
     assert 'SHIP:ALTITUDE+MIN(configMaxAp' in phase
     print('PASS: saved limiter values identify engines by UID across reordered parts; restoration follows physical cutoff, elevated launch terrain does not trip the Ap cap, and finishing an already-generated ascent leg resumes PRELAUNCH')
+
+
+def check_downhill_cutoff():
+    # Boots 025 and 030 accepted 712/732 m errors. Replay the actual cutoff
+    # branches with those samples and synthetic post-cutoff predictions.
+    phase=function_body(HOP,'phaseHop')
+    setup=phase[phase.index('LOCAL impactTolerance IS'):phase.index('PRINT "  BALLISTIC HOP"')]
+    loop=phase[phase.index('SET impactDist TO 999999.'):phase.index('IF done { SET hopThrottle')]
+    def replay(tolerance,misses,ap=4600,floor=3611):
+        env,*_=fixture()
+        tr=NS(HASIMPACT=True)
+        env.update(HOP_TOLERANCE=tolerance,arc={'FLOOR':floor-3611},minAp=floor,maxAp=4800,
+                   HOP_TARGET_LAT=0,HOP_TARGET_LNG=0,startDist=4784,bestDist=999999,
+                   ADDONS=NS(TR=tr),geoDistance=lambda lat,*args:lat,burnStart=0,
+                   HOP_MAX_BURN_SECONDS=90,done=False)
+        env['SHIP'].APOAPSIS=ap
+        ks.run(without_prints(ks.parse(setup)),env)
+        for index,miss in enumerate(misses):
+            tr.IMPACTPOS=NS(LAT=miss,LNG=0)
+            env['TIME'].SECONDS=37+index
+            ks.run(ks.parse(loop),env)
+            if env['done']:return env['reason'],env['impactDist']
+    for miss in (712,732):
+        assert replay(750,[miss,320,120,85])==('impact within tolerance',85)
+    assert replay(50,[85,45])==('impact within tolerance',45)
+    assert replay(100,[85],floor=4700) is None
+    assert replay(750,[732],ap=4801)==('max apoapsis',732)
+    assert replay(750,[732,180,230])==('passed best impact',230)
+    assert replay(750,[2000,2260])==('impact diverging after best',2260)
+    print('PASS: saved 750m downhill routes reject both premature cutoffs, retain tighter targets, terrain floor, divergence and apoapsis stops')
 
 
 def check_terrain_arc():
@@ -606,6 +641,7 @@ def check_uphill_handoff():
 
 
 if __name__=='__main__':
+    check_downhill_cutoff()
     check_terrain_arc()
     check_extended_hop()
     check_uphill_handoff()
