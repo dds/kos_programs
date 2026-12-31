@@ -145,6 +145,12 @@ def trial_fixture(name='duna_lander'):
 
 
 def check_approval():
+    env,state=trial_fixture('duna_orbital_surveyor')
+    patch=env['SHIP'].ORBIT
+    patch.PERIAPSIS=env['SHIP'].PERIAPSIS=78720
+    patch.INCLINATION,patch.ECCENTRICITY=90.74,3.11001
+    assert abs(env['dunaDirectCaptureDv']()-887)<1
+    assert not env['dunaTrialQuote'](40000) and 'duna_trial' not in state
     for name in ('duna_lander','duna_orbital_surveyor','ike_lander','ike_orbital_surveyor'):
         env,state=trial_fixture(name)
         quote=env['dunaTrialQuote']

@@ -20,7 +20,9 @@ SET TRANSFER_SCAN_SAMPLES_PER_ORBIT TO 16.
 // Baseline altitude is editable to suit the actual scanner payload.
 SET CAPTURE_PE TO 70000.
 SET CAPTURE_MIN_PE TO 68000.
-SET CAPTURE_MAX_PE TO 72000.
+// An upper miss still leaves at least 10 km to the 90 km capture Ap.
+// SHAPE can lower Pe from Ap after capture. Keep the low-side floor.
+SET CAPTURE_MAX_PE TO 80000.
 SET CAPTURE_INC TO 90.
 SET CAPTURE_LAN TO -1.
 SET CAPTURE_AOP TO -1.
@@ -31,6 +33,7 @@ SET BPLANE_REQUIRE_PLANE TO 1.
 SET BPLANE_ANG_TOL TO 0.2.
 // SHAPE can finish a small polar trim after capture if the node is too small to fly.
 SET BPLANE_MINIMUM_ANG_TOL TO 1.
+SET BPLANE_MINIMUM_PE_TOL TO 10000.
 SET BPLANE_PE_TOL TO 2000.
 SET BPLANE_DV_CAP TO 150.
 SET REFINE_BPLANE_DV_CAP TO 50.

@@ -3647,8 +3647,10 @@ alarm is retained/refreshed. `BPLANE_MINIMUM_PE_TOL` optionally sets a coarser
 Pe corridor for this case. `BPLANE_MINIMUM_ANG_TOL` sets the corresponding
 plane tolerance in degrees. Both default to the normal solver tolerances.
 For Espoir polar Duna landers and surveyors, a skipped trim may leave
-up to 1° of plane error. The live Pe must still be 68–72 km. SHAPE keeps
-its 0.5° tolerance after capture. This does not authorize an atmospheric pass.
+up to 1° of plane error. The live Pe must be 68–72 km for landers or
+68–80 km for surveyors. Surveyors still aim for 70 km and can lower Pe
+from the 90 km apoapsis after capture. SHAPE keeps its 0.5° tolerance.
+This does not authorize an atmospheric pass.
 RO9 Kolniya
 and Tundra profiles allow1500m and use matching7.8–10.8km capture limits.
 Their required1deg arrival-plane limit and final100m/0.1deg SHAPE objective
