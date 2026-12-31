@@ -126,12 +126,11 @@ original investigations, completed changes and superseded plans. Use the
   still needs confirmation in KSP. After Moho exit decline the direct
   plan and run `RUNPATH("0:/cmd/evecheck.ks").` before authorizing return.
   Save the native patch trace and verify the temporary node is gone.
-- [ ] **Espoir-Ike-Surveyor1 and 2** — Surveyor1 boot 023 rejected the
-  unflown 612.68 m/s capture. The map showed an Ike encounter and ejection.
-  Check both old nodes with `RUNPATH("0:/cmd/ikeparking.ks").` before a
-  linked reboot. Expect 653.39 and 644.65 m/s respectively. Verify the
-  Duna Ap near 1,600 km, no encounter, KAC timing, actual orbit and
-  subsequent IKE_SETUP transfer. Check Lander3 uses the new Ap on first plan.
+- [ ] **Espoir-Ike-Surveyor1 and 2** — Surveyor1 captured at 83.0 ×
+  1,600.7 km and planned a 154.95 m/s Ike transfer. Surveyor2 boot 028
+  held the old 2,880 km Ap node with no onward encounter. Verify the
+  short-notice `ikeparking` fly option at 644.65 m/s, actual orbit and
+  IKE_SETUP handoff. Check Lander3 uses the new Ap on first plan.
 - [ ] **Espoir-Ike-Lander2** — Duna capture succeeded at 82.7 × 2,882.7 km.
   A natural Ike flyby changed that orbit before boot 031’s 61.446 m/s
   departure. Boot 032 blocked the unflown node. Boot 034 planned 12.451 m/s

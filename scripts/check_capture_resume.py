@@ -196,7 +196,7 @@ def check_ike_parking():
             def lost(_):node.forced=True
             env['fixture_wait']=lost
         before=state.copy()
-        entry.call(COMMAND,'_cmdIkeParking',env)
+        entry.call(COMMAND,'_cmdIkeParking',dict(env,action='plan'))
         if fault not in ('','second','late'):
             assert state==before and env['NEXTNODE'].PROGRADE==-before['burn_dv'],fault
             continue
@@ -213,7 +213,34 @@ def check_ike_parking():
     print('PASS: Ike Surveyor1 high capture held, 653.39 m/s same-UT clear parking resumes to IKE_SETUP, unsafe edits and late encounter vetoed')
 
 
+def check_ike_timed_capture():
+    for fault in ('','plan','late','library','warp','changed','encounter'):
+        env,ship,state,node,events,world=fixture(2)
+        lead=59 if fault=='late' else 76
+        env['TIME'].SECONDS=node.TIME-lead
+        env['ETA'].PERIAPSIS=lead
+        libs=Items()
+        def load(roots):
+            if fault!='library':libs.extend(roots)
+            if fault=='changed':node.NORMAL=1
+            if fault=='warp':env['WARP']=1
+        env.update(BOOT_LIB_RAN=libs,bootLibLoadList=load,LIST=lambda *args:Items(args),
+                   getTarget=lambda:Text('DUNA'),phaseCapture=lambda:run(env))
+        world['late']=fault=='encounter'
+        before=state.copy()
+        env['action']='plan' if fault=='plan' else 'fly'
+        harness.invoke(COMMAND,'_cmdIkeParking',env)
+        if not fault:
+            assert events[-2:]==['execute','advance'] and state['phase']=='IKE_SETUP'
+            assert abs(state['burn_dv']-644.647)<.01 and state['burn_node_time']==before['burn_node_time']
+        else:
+            assert not world['executed'] and node.alive and state['phase']=='CAPTURE',fault
+            if fault!='encounter':assert state==before and node.PROGRADE==-before['burn_dv'],fault
+    print('PASS: Surveyor2 at T-76 retargets and flies via CAPTURE only on explicit fly. Late, changed, missing library, warp and encounter hold')
+
+
 if __name__=='__main__':
+    check_ike_timed_capture()
     check_ike_parking()
     check_native_scheduled_capture()
     check_saved_capture_guards()

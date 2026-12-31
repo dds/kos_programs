@@ -68,6 +68,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/kerbinrecover.ks").` | Inspect the live current/predicted Kerbin orbit and stage fuel; archive a report without changing the mission. Pass `"apply"` to configure shallow recovery with optional KSC targeting and reboot into MCC |
 | `RUNPATH("0:/cmd/resumeburn.ks").` | After inspection, continue an interrupted XING burn now using its retained node |
 | `RUNPATH("0:/cmd/ikeparking.ks").` | Update an unflown Espoir Ike mission's old 2,880 km Duna capture at the stopped CAPTURE prompt. Keep the node. Use a link, idle controls and 1× with over 600 s to the node. Verify the new 1,600 km Ap and no Ike encounter, then `REBOOT.` with the link. |
+| `RUNPATH("0:/cmd/ikeparking.ks","fly").` | **Authorizes timed capture** on the same old node. Requires over 60 s to the node through validation. At 1× it retargets, aligns and executes through CAPTURE. Wait for success before rebooting into IKE_SETUP. |
 | `RUNPATH("0:/cmd/shaperetry.ks").` | Clear an interrupted SHAPE attempt in stable orbit, retaining mission/targets/budget; then reboot to replan from the achieved orbit. Preserves unrelated nodes |
 | `RUNPATH("0:/cmd/shapebudget.ks",1500).` | Allow1500 m/s further SHAPE corrections; preserves recorded spending, per-burn cap and fuel reserve. Reboot to replan |
 | `RUNPATH("0:/cmd/enginelimits.ks").` | Inspect every remaining engine's thrust limit; pass `100` to explicitly reset positive limits while idle. Preserves zero-limit engines |
