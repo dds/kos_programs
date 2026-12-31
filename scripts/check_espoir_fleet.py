@@ -94,7 +94,9 @@ def check_profiles_and_dependencies():
         assert cfg['LAUNCH_INCLINATION'] == 0 and cfg['LAUNCH_PLANE_MODE'] == 'INTERPLANETARY'
         legs = [cfg]
         if name.startswith('ike_'):
-            assert cfg['CAPTURE_PE'] > 50000 and cfg['TARGET_AP'] == 2880000
+            assert cfg['CAPTURE_PE'] > 50000 and cfg['TARGET_AP'] == 1600000
+            # Duna-centred radii at closest possible alignment, with 100 km clearance.
+            assert 320000 + cfg['TARGET_AP'] + 100000 < 3200000*(1-.03) - 1049598
             assert cfg['SEQUENCE'][-2:] == ['CAPTURE','IKE_SETUP']
             leg = cfg['IKE_MISSION_SETTINGS']
             assert leg['MISSION_ID'] != name

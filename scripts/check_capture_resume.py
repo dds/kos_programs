@@ -6,26 +6,38 @@ import check_entry_landing as entry
 import check_survey_orbit as physics
 import check_relay_constellation as harness
 from check_codebase import ROOT
-from check_espoir_fleet import Items, Text, native, profile
+from check_espoir_fleet import Items, Map, Text, native, profile
 
 SOURCE=(ROOT/'lib/capture.ks').read_text().replace('REMOVE nd.','fixture_remove(nd).')
 
 
-def fixture():
+COMMAND=(ROOT/'cmd/ikeparking.ks').read_text().replace('RUNPATH("1:/lib/boot_lib").','').replace('RUNPATH(path_).','')
+
+
+def fixture(ike=False):
     body=NS(NAME=Text('Minmus'),RADIUS=60000,MU=1.7658e9,SOIRADIUS=2247428,ATM=NS(EXISTS=False))
-    pe=468300;ap=1041045;rp=body.RADIUS+pe;ra=body.RADIUS+ap
-    inc=math.radians(21.51);lan=math.radians(40)
+    pe=468300;ap=1041045;required=187.8846;mission='minmus_orbital_surveyor'
+    if ike:
+        body=NS(NAME=Text('Duna'),RADIUS=320000,MU=3.0136321e11,SOIRADIUS=47921949,ATM=NS(EXISTS=True,HEIGHT=50000))
+        pe=83057.97057;ap=2880000;required=612.6786588363;mission='ike_orbital_surveyor'
+    if ike==2:pe=82680.299327;required=603.9489696898
+    rp=body.RADIUS+pe;ra=body.RADIUS+ap
+    inclination=(21.51,.4396107,7.1084895)[ike]
+    inc=math.radians(inclination);lan=math.radians(40)
     pos=(rp*math.cos(lan),rp*math.sin(lan),0)
     tangent=(-math.sin(lan)*math.cos(inc),math.cos(lan)*math.cos(inc),math.sin(inc))
     normal=physics.unit(physics.cross(pos,tangent));radial=physics.unit(pos)
-    required=187.8846;incoming=math.sqrt(body.MU*(2/rp-2/(rp+ra)))+required
+    incoming=math.sqrt(body.MU*(2/rp-2/(rp+ra)))+required
     sma=1/(2/rp-incoming**2/body.MU)
     ship=physics.Ship();ship.BODY=body;ship.THRUST=0;ship.DELTAV=NS(VACUUM=3312.75)
     ship.CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
     ship.ORBIT=NS(ECCENTRICITY=1-rp/sma,SEMIMAJORAXIS=sma,PERIAPSIS=pe,APOAPSIS=-648700,
-        HASNEXTPATCH=True,NEXTPATCHETA=20000,INCLINATION=21.51,LAN=40)
+        HASNEXTPATCH=True,NEXTPATCHETA=20000,INCLINATION=inclination,LAN=40)
     clock=NS(SECONDS=5291303.5);epoch=5292633.3
+    if ike:clock.SECONDS=9490298.5;epoch=9508776.710388564
+    if ike==2:epoch=9527262.329254195
     class Node:
+        encounter=ike==1;forced=False
         TIME=epoch;PROGRADE=-required;NORMAL=0;RADIALOUT=0;alive=True
         ETA=property(lambda self:self.TIME-clock.SECONDS)
         DELTAV=property(lambda self:NS(MAG=math.sqrt(self.PROGRADE**2+self.NORMAL**2+self.RADIALOUT**2)))
@@ -34,13 +46,16 @@ def fixture():
             assert self.alive,'detached capture node inspected'
             vel=physics.add(physics.mul(tangent,incoming+self.PROGRADE),
                 physics.add(physics.mul(normal,self.NORMAL),physics.mul(radial,self.RADIALOUT)))
-            return physics.Orbit(body,pos,vel,self.TIME)
-    node=Node();state=native(dict(phase='CAPTURE',mission_id='minmus_orbital_surveyor',launch_time=5143320,
-        burn_pending='true',burn_started='false',burn_phase='CAPTURE',burn_body='Minmus',
-        burn_mission_id='minmus_orbital_surveyor',burn_launch_time=5143320,burn_node_time=epoch,
+            patch=physics.Orbit(body,pos,vel,self.TIME)
+            patch.HASNEXTPATCH=self.forced or (self.encounter and patch.APOAPSIS>1700000)
+            patch.NEXTPATCH=NS(BODY=NS(NAME='Ike'))
+            return patch
+    node=Node();state=native(dict(phase='CAPTURE',mission_id=mission,launch_time=5143320,
+        burn_pending='true',burn_started='false',burn_phase='CAPTURE',burn_body=body.NAME,
+        burn_mission_id=mission,burn_launch_time=5143320,burn_node_time=epoch,
         burn_start_time=epoch-5.3,burn_dv=required))
     events=[];world=dict(executed=False,late=None)
-    env=dict(profile('minmus_orbital_surveyor'),SHIP=ship,TIME=clock,ETA=NS(PERIAPSIS=epoch-clock.SECONDS),
+    env=dict(profile(mission),SHIP=ship,TIME=clock,ETA=NS(PERIAPSIS=epoch-clock.SECONDS),
         KUNIVERSE=NS(ACTIVEVESSEL=ship),WARP=0,ABORT=False,HASNODE=True,NEXTNODE=node,ALLNODES=Items([node]),
         phaseShouldYield=False,MAX_RETRIES=5,MAX=max,ABS=abs,CAPTURE_ACCEPT_BOUND=0,
         COS=lambda angle:math.cos(math.radians(angle)),SIN=lambda angle:math.sin(math.radians(angle)),
@@ -50,14 +65,31 @@ def fixture():
         orbitSummary=lambda:None,fixture_wait=lambda dt:events.append(('wait',dt)),
         yieldToPrompt=lambda:events.append('hold'),fixture_log=lambda:None,fixture_text=Text,
         mLog=lambda _:None,mLogWarn=lambda _:None,mLogError=lambda _:None)
+    if ike:
+        state['vehicle']='Espoir'
+        ship.VERTICALSPEED=-1200;ship.DELTAV.VACUUM=2801.11
+        env['KUNIVERSE'].TIMEWARP=NS(ISSETTLED=True)
+        env.update(LEXICON=Map,CHAR=chr,bootPreamble=lambda:None,bootArchivePath=str,EXISTS=lambda _:True,
+                   applyMissionOverrides=lambda:None,HOMECONNECTION=NS(ISCONNECTED=True),SQRT=math.sqrt,
+                   stateSet=lambda key,val:state.update({key:val}),fixture_delegate=lambda f:f,
+                   capturePeriapsisOk=lambda p:env['CAPTURE_MIN_PE']<=p<=env['CAPTURE_MAX_PE'])
+        env['_ikeParkingOwned']=lambda *args:entry.call(COMMAND,'_ikeParkingOwned',env,*args)
+        env['_ikeParkingClear']=lambda nd:entry.call(SOURCE,'_ikeParkingClear',env,nd)
     def forbidden(*_):raise AssertionError('scheduled capture was replanned')
     def remove(nd):assert nd is node;node.alive=False;env['HASNODE']=False;events.append('remove')
-    def execute():
+    def execute(*args):
+        if ike:
+            _,guard,retain=args
+            assert retain and guard(node)
+            if world['late']:
+                node.forced=True
+                assert not guard(node)
+                return False
         assert node.alive and env['NEXTNODE'] is node and state['burn_started']=='false'
-        assert node.TIME==epoch and abs(node.DELTAV.MAG-required)<1e-10
+        assert node.TIME==epoch and abs(node.DELTAV.MAG-state['burn_dv'])<1e-10
         world['executed']=True;ship.ORBIT=node.ORBIT;env['HASNODE']=False;node.alive=False
         events.append('execute');return True
-    def advance(_):state['phase']=Text('SHAPE');events.append('advance')
+    def advance(_):state['phase']=Text('IKE_SETUP' if ike else 'SHAPE');events.append('advance')
     env.update(planCapture=forbidden,fixture_remove=remove,executeManeuver=execute,nextPhase=advance,
         xferSeq=env['SEQUENCE'])
     env['_captureUnflownNode']=lambda target:entry.call(SOURCE,'_captureUnflownNode',env,target)
@@ -142,7 +174,47 @@ def check_revalidation_after_budget_io():
     print('PASS: scheduled capture is revalidated again after budget/log I/O; changed/replaced node, reserve or Abort retains the plan and never reaches the executor')
 
 
+def check_ike_parking():
+    for fault in ('','second','late','started','foreign','edited','fuel','trial','warp','abort','replacement','bad-patch'):
+        env,ship,state,node,events,world=fixture(2 if fault=='second' else 1)
+        run(env)
+        assert events==['hold'] and node.alive and not world['executed']
+        events.clear()
+        if fault=='started':state['burn_started']='true'
+        if fault=='foreign':state['burn_launch_time']=1
+        if fault=='edited':node.NORMAL=1
+        if fault=='fuel':ship.DELTAV.VACUUM=1290
+        if fault=='trial':state['duna_trial']=Map(step='approved')
+        if fault=='warp':env['WARP']=1
+        if fault=='abort':env['ABORT']=True
+        if fault=='replacement':
+            def replace(_):
+                node.alive=False
+                env['NEXTNODE']=type(node)()
+            env['fixture_wait']=replace
+        if fault=='bad-patch':
+            def lost(_):node.forced=True
+            env['fixture_wait']=lost
+        before=state.copy()
+        entry.call(COMMAND,'_cmdIkeParking',env)
+        if fault not in ('','second','late'):
+            assert state==before and env['NEXTNODE'].PROGRADE==-before['burn_dv'],fault
+            continue
+        expected=644.647 if fault=='second' else 653.388
+        assert abs(node.PROGRADE+expected)<.01 and node.TIME==before['burn_node_time']
+        assert state==dict(before,burn_dv=node.DELTAV.MAG)
+        assert not node.ORBIT.HASNEXTPATCH and abs(node.ORBIT.APOAPSIS-1600000)<1
+        events.clear();world['late']=fault=='late'
+        run(env)
+        if fault=='late':
+            assert not world['executed'] and events==['hold'] and node.alive
+        else:
+            assert events==['execute','advance'] and state['phase']=='IKE_SETUP'
+    print('PASS: Ike Surveyor1 high capture held, 653.39 m/s same-UT clear parking resumes to IKE_SETUP, unsafe edits and late encounter vetoed')
+
+
 if __name__=='__main__':
+    check_ike_parking()
     check_native_scheduled_capture()
     check_saved_capture_guards()
     check_revalidation_after_budget_io()

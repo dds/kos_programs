@@ -161,7 +161,7 @@ def check_capture_recovery_and_separation():
             _captureContinueFlyby=lambda _:False,
             _captureRecoverResidual=lambda _:False,
             _captureUnflownNode=lambda _:False, # No saved capture provenance in these foreign-node cases.
-            TARGET_AP=2880000,planCapture=lambda *_:events.append('plan') or node,
+            xferSeq=Items(['CAPTURE','SHAPE']),TARGET_AP=2880000,planCapture=lambda *_:events.append('plan') or node,
             fixture_remove=lambda _:events.append('remove'))
         if fault=='fuel':node.DELTAV.MAG=600
         if fault=='nan-fuel':env['SHIP'].DELTAV.VACUUM=float('nan')

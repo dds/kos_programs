@@ -67,6 +67,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/returnmcc.ks",52000,0).` | Retarget a held Kerbin-return MCC to52km and explicitly release its50m/s reserve; reboot to plan within live fuel. Keeps the mission, staging and entry policy |
 | `RUNPATH("0:/cmd/kerbinrecover.ks").` | Inspect the live current/predicted Kerbin orbit and stage fuel; archive a report without changing the mission. Pass `"apply"` to configure shallow recovery with optional KSC targeting and reboot into MCC |
 | `RUNPATH("0:/cmd/resumeburn.ks").` | After inspection, continue an interrupted XING burn now using its retained node |
+| `RUNPATH("0:/cmd/ikeparking.ks").` | Update an unflown Espoir Ike mission's old 2,880 km Duna capture at the stopped CAPTURE prompt. Keep the node. Use a link, idle controls and 1× with over 600 s to the node. Verify the new 1,600 km Ap and no Ike encounter, then `REBOOT.` with the link. |
 | `RUNPATH("0:/cmd/shaperetry.ks").` | Clear an interrupted SHAPE attempt in stable orbit, retaining mission/targets/budget; then reboot to replan from the achieved orbit. Preserves unrelated nodes |
 | `RUNPATH("0:/cmd/shapebudget.ks",1500).` | Allow1500 m/s further SHAPE corrections; preserves recorded spending, per-burn cap and fuel reserve. Reboot to replan |
 | `RUNPATH("0:/cmd/enginelimits.ks").` | Inspect every remaining engine's thrust limit; pass `100` to explicitly reset positive limits while idle. Preserves zero-limit engines |
@@ -2526,8 +2527,14 @@ uses that same deadline. `STATS burn solar` records the aim result. This does
 not enable automatic warp. A linked reboot loads solar into the XING band;
 no installed bootstrap replacement is needed.
 
-Ike launch profiles normally target an 85 km Pe / 2,880 km Ap powered Duna
-capture orbit. An approved [pass trial](#espoir-duna-pass-trials) can change the exit Ap. `IKE_SETUP` then writes a local
+Espoir Ike launch profiles target an 85 km Pe / 1,600 km Ap powered Duna
+capture orbit. This puts Ap about 134 km inside the nearest edge of Ike's
+sphere of influence. A higher capture could lead directly to an unplanned
+Ike flyby and ejection. CAPTURE checks for an onward encounter before
+waiting and again at ignition. For a previously scheduled 2,880 km Ap node,
+`RUNPATH("0:/cmd/ikeparking.ks").` revises only the retrograde component
+and saved delta-v. Check the orbit before rebooting to resume the timed burn.
+An approved [pass trial](#espoir-duna-pass-trials) can change the exit Ap. `IKE_SETUP` then writes a local
 `ike_orbital_surveyor_ops` or `ike_lander_ops` profile and reboots into its own
 Ike transfer. Payload identity, polar/capture targets, scan or landing settings,
 fuel reserves and coast automation survive fresh boots. The generated ids have

@@ -222,16 +222,36 @@ LOCAL FUNCTION _captureUnflownNode {
     LOCAL wantAp IS MAX(35000,SHIP:PERIAPSIS).
     IF TARGET_AP >= 0 { SET wantAp TO MAX(TARGET_AP,SHIP:PERIAPSIS). }
     LOCAL obt_ IS nd:ORBIT.
+    IF obt_:HASNEXTPATCH OR NOT (ABS(obt_:APOAPSIS-wantAp) <= MAX(1000,wantAp*0.01)) {
+        mLogError("STATS capture resume rejected=parking-orbit onwardEncounter="+obt_:HASNEXTPATCH
+            +" plannedApKm="+ROUND(obt_:APOAPSIS/1000,1)+" targetApKm="+ROUND(wantAp/1000,1)).
+        IF target:NAME = "Duna" AND xferSeq:CONTAINS("IKE_SETUP") AND ABS(obt_:APOAPSIS-2880000) < 3000 {
+            PRINT "Old Duna capture. Run RUNPATH("+CHAR(34)+"0:/cmd/ikeparking.ks"+CHAR(34)+").".
+        }
+        RETURN FALSE.
+    }
     LOCAL cosPlane IS COS(SHIP:ORBIT:INCLINATION)*COS(obt_:INCLINATION)
         + SIN(SHIP:ORBIT:INCLINATION)*SIN(obt_:INCLINATION)*COS(SHIP:ORBIT:LAN-obt_:LAN).
-    RETURN obt_:BODY = target AND NOT obt_:HASNEXTPATCH
+    RETURN obt_:BODY = target
         AND obt_:ECCENTRICITY >= 0 AND obt_:ECCENTRICITY < 1
         AND SHIP:PERIAPSIS >= floorAlt AND obt_:PERIAPSIS >= floorAlt
         AND (CAPTURE_MAX_PE < 0 OR (SHIP:PERIAPSIS <= CAPTURE_MAX_PE AND obt_:PERIAPSIS <= CAPTURE_MAX_PE))
         AND obt_:APOAPSIS >= obt_:PERIAPSIS AND obt_:APOAPSIS+target:RADIUS < target:SOIRADIUS
-        AND ABS(obt_:APOAPSIS-wantAp) <= MAX(1000,wantAp*0.01)
         AND cosPlane >= COS(0.1)
         AND SHIP:DELTAV:VACUUM >= dv+MAX(0,CAPTURE_RESERVE_DV) AND SHIP:DELTAV:VACUUM < 1e30.
+}
+
+// IKE_SETUP needs a stable parking ellipse. The first patch alone can
+// look bound even when the ensuing flyby ejects the probe from Duna.
+LOCAL FUNCTION _ikeParkingClear {
+    PARAMETER nd.
+    IF NOT HASNODE OR ALLNODES:LENGTH <> 1 OR NEXTNODE <> nd OR ABORT
+            OR SHIP <> KUNIVERSE:ACTIVEVESSEL OR SHIP:BODY:NAME <> "Duna" { RETURN FALSE. }
+    LOCAL path_ IS nd:ORBIT.
+    RETURN path_:BODY = SHIP:BODY AND NOT path_:HASNEXTPATCH
+        AND path_:ECCENTRICITY >= 0 AND path_:ECCENTRICITY < 1
+        AND capturePeriapsisOk(path_:PERIAPSIS) AND path_:PERIAPSIS > SHIP:BODY:ATM:HEIGHT
+        AND ABS(path_:APOAPSIS-TARGET_AP) <= MAX(1000,TARGET_AP*0.01).
 }
 
 GLOBAL FUNCTION phaseCapture {
@@ -260,7 +280,7 @@ GLOBAL FUNCTION phaseCapture {
     LOCAL scheduled IS FALSE.
     IF NOT success AND HASNODE { SET scheduled TO _captureUnflownNode(target). }
     IF NOT success AND NOT scheduled AND (HASNODE OR maneuverBurnInterrupted()) {
-        mLogError("CAPTURE: existing/interrupted maneuver retained; inspect or explicitly resume it before replanning.").
+        mLogError("CAPTURE: maneuver retained. Check burnreport, orbit and controls before retrying at 1x.").
         yieldToPrompt(). RETURN.
     }
     IF NOT success AND NOT scheduled {
@@ -356,7 +376,15 @@ GLOBAL FUNCTION phaseCapture {
             mLogError("CAPTURE: scheduled node or fuel/context changed; maneuver retained.").
             yieldToPrompt(). RETURN.
         }
-        SET success TO executeManeuver().
+        IF target:NAME = "Duna" AND xferSeq:CONTAINS("IKE_SETUP") AND stateGet("vehicle","") = "Espoir" {
+            IF NOT _ikeParkingClear(nd) {
+                mLogError("CAPTURE: unsafe Duna parking orbit or intervening encounter. Node retained.").
+                yieldToPrompt(). RETURN.
+            }
+            SET success TO executeManeuver(0,_ikeParkingClear@,TRUE).
+        } ELSE {
+            SET success TO executeManeuver().
+        }
         SET scheduled TO FALSE.
         IF NOT success { SET success TO _captureRecoverResidual(target). }
         IF phaseShouldYield OR ABORT { yieldToPrompt(). RETURN. }
