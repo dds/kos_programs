@@ -7,26 +7,18 @@ import check_landing_guidance as ks
 from check_runtime_contracts import run
 
 ROOT = Path(__file__).resolve().parents[1]
-ASCENT = (ROOT / 'lib/ascent.ks').read_text()
+ASCENT = (ROOT / 'lib/ascent.ks').read_text() + (ROOT / 'lib/launch_circ.ks').read_text()
 PHASES = (ROOT / 'lib/phases.ks').read_text()
 ks.SOURCES=ASCENT+'\n'+PHASES+'\n'+ks.SOURCES
 
 
 def safe_throttle(control, pe=9000, now=20, abort=False, command=.7):
-    src = body(ASCENT, '_circSafeThrottle')
-    env = dict(control=control, SHIP=NS(PERIAPSIS=pe), TIME=NS(SECONDS=now),
-               ABORT=abort, command=command)
-    for cond, action in re.findall(r'IF (.*?) \{(.*?)\}', src, re.S):
-        if evaluate(cond, **env):
-            if 'RETURN 0.' in action:
-                return 0
-            reason = re.search(r'SET control\["REASON"\] TO "(.*?)"', action)[1]
-            control['REASON'] = reason
-    return evaluate(src[src.rindex('RETURN ')+7:].strip().removesuffix('.'), **env)
+    return ks.call('_circSafeThrottle',dict(SHIP=NS(PERIAPSIS=pe),TIME=NS(SECONDS=now),
+                                             ABORT=abort),command,control)
 
 
 def check_cutoffs():
-    fresh = lambda: dict(REASON='', TARGET_PE=9900, DEADLINE=90, APPLIED_DV=0, DV_CAP=100)
+    fresh = lambda: dict(REASON='', KERBIN=False, TARGET_PE=9900, DEADLINE=90, APPLIED_DV=0, DV_CAP=100)
     for condition, reason in ((dict(pe=9900), 'parking-periapsis'),
                               (dict(now=90), 'time-limit'), (dict(abort=True), 'abort')):
         control = fresh()
@@ -40,14 +32,12 @@ def check_cutoffs():
     assert safe_throttle(fresh(), command=2) == 1
     assert safe_throttle(fresh(), command=-1) == 0
     assert safe_throttle(fresh(), command=.03) == .03
-    stop = body(ASCENT, '_ascentStopThrottle')
-    assert 'RETURN thrustCutoffOk(releaseLock).' in stop
-    circ = body(ASCENT, '_ascentCircularize')
+    circ = body(ASCENT, 'ascentCircularize')
     assert 'LOCK THROTTLE TO _circSafeThrottle(throt, control).' in circ
     loop = circ[circ.index('UNTIL ABORT OR appliedDv'):circ.index('IF control["REASON"] = ""')]
     assert 'mLog(' not in loop and 'mLogWarn(' not in loop
     assert 'LOCK THROTTLE TO throt.' not in circ
-    assert circ.index('IF NOT _ascentStopThrottle()', circ.index('SET throt TO 0.')) < circ.index('FOR traceLine IN burnTrace')
+    assert circ.index('IF NOT thrustCutoffOk()', circ.index('SET throt TO 0.')) < circ.index('FOR traceLine IN burnTrace')
     taper = re.search(r'SET throt TO (MIN\(1, remDv.*?\))\.', circ)[1]
     for acceleration in (.2, 4, 100):
         for dt in (.02, .2, 2):
@@ -94,7 +84,8 @@ def check_circularize_wait():
         start=1000;ignite=start+(30 if kind=='imminent' else -1 if kind=='past' else 1000)
         ship=NS(NAME='RO9',PERIAPSIS=8103,VERTICALSPEED=40,THRUST=int(kind=='thrust'),
                 BODY=NS(ATM=NS(EXISTS=kind=='atmosphere')),CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0))
-        env=dict(TIME=NS(SECONDS=start),SHIP=ship,ABORT=False,WARP=0,
+        env=dict(TIME=NS(SECONDS=start),SHIP=ship,ABORT=False,WARP=0,plan=0,mode='direct',
+                 launchParkingMatches=lambda plan:True,
                  ADDONS=NS(KAC=NS(AVAILABLE=kind!='no-kac')),igniteUt=ignite,dv=1.7,targetPe=9900,
                  YELLOW=0,HUDTEXT=lambda *_:None,ROUND=lambda value,*args:str(round(value,*args)))
         # An unrelated alarm is deliberately present; the coast must own its
@@ -149,8 +140,8 @@ def check_circularize_wait():
             assert len(turns)==1 and ignite-60<=turns[0]<ignite-55,(kind,events)
         if kind not in ('abort','already-raised','past'):assert ignite<=env['TIME'].SECONDS<ignite+.51
         assert events[-1][0]==('delete' if long else 'settle')
-    circ=body(ASCENT,'_ascentCircularize')
-    assert circ.index('_ascentWaitForCircularize(igniteUt,dv,targetPe)')<circ.index('LOCK THROTTLE TO _circSafeThrottle')
+    circ=body(ASCENT,'ascentCircularize')
+    assert circ.index('_ascentWaitForCircularize(igniteUt,dv,targetPe,plan,mode)')<circ.index('LOCK THROTTLE TO _circSafeThrottle')
     assert 'coastAutoWarp(igniteUt, "Circularize coast", "")' not in circ
     print('PASS: direct circularization owns a reusable T-60 KillWarp alarm, leaves unrelated alarms intact, keeps a clock fallback without KAC, and settles warp on ignition/Abort/early target completion before any burn lock')
 
@@ -179,7 +170,7 @@ def check_ascent_stage_trace():
     assert len(env['trace']['ROWS'])==2 and 'stage=1' in env['trace']['ROWS'][1]
     assert 'acc=3.0' in env['trace']['ROWS'][0] and 'acc=8.0' in env['trace']['ROWS'][1]
     climb=body(ASCENT,'ascentAirlessToOrbit')
-    assert climb.index('IF NOT _ascentStopThrottle(FALSE)')<climb.index('FOR row IN ascentTrace["ROWS"]')
+    assert climb.index('IF NOT thrustCutoffOk(FALSE)')<climb.index('FOR row IN ascentTrace["ROWS"]')
     assert 'trace["ROWS"]:ADD("STATS ascent stage " + row)' in sample
     assert 'mLog("STATS ' not in sample
     print('PASS: stage observations measure changing live acceleration/TWR and fuel, retain one sample per observed stage and persist only after verified ascent cutoff; pitch control remains unchanged')

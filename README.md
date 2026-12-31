@@ -1399,9 +1399,10 @@ leg's log, rewinds `phase` to the start of the sequence, stamps a fresh
 
 ### Launch and return storage
 
-Atmospheric LAUNCH uses MechJeb. On airless bodies the loader selects
-`ascent` for climb and circularization. Both paths use `launch_core` for
-staging, abort, thrust cutoff and parking. Direct surface returns keep
+Atmospheric LAUNCH uses MechJeb for the climb. On airless bodies the
+loader selects `ascent` for the climb. Both paths share `launch_circ`
+for kOS circularization and `launch_core` for staging, abort, thrust
+cutoff and parking. Direct surface returns keep
 the launch confirmation and skip the plane and transfer planner. Rendezvous
 and configured plane launches retain their window checks. Reboot with
 an archive link once to refresh the split libraries before going offline.
@@ -1568,12 +1569,32 @@ COAST_1HALF, REFINE_BPLANE, COAST_2HALF, CAPTURE, SHAPE, <payload phases>,
 DONE`. Older profiles may still use `MCC` or a single `COAST`. Payload tokens
 (`RELAY`, `SCANSAT`, `SCISAT`, `PROBE`, `CRASHPROBE`, `LANDER`,
 `ASSISTLANDER`, `ROVER`, `ASSISTROVER`) come from the profile or the legacy
-ship name and append their phases automatically. MechJeb flies the ascent.
-PARK waits for MechJeb ascent to finish its circularization, then
-verifies zero thrust/throttle before handing control to the next phase.
-The broad parking-altitude gate alone is insufficient while circularization
-is still running. A controller still active after 120 seconds is stopped and
-the mission holds in PARK with its nodes retained for review.
+ship name and append their phases automatically.
+
+On new standard Kerbin launches, including 4A1 and Espoir, look for
+`STATS launch kosCircularization=True`. MechJeb flies the climb with
+circularization disabled. PARK takes control in vacuum after FAIR and
+ANTS, checks for zero thrust and plans a prograde maneuver at apoapsis.
+The node is visible in the map. kOS aims along the burn vector, starts
+about half a burn duration early, and uses live velocity and periapsis
+to finish the burn. Ascent staging still respects `LAUNCH_STAGE_LIMIT`.
+For waits over a minute it requests a KAC alarm 60 seconds before
+ignition. Keep the ship active and the script running through insertion.
+Without maneuver-node access in career mode, kOS flies the burn directly.
+
+PARK checks the predicted orbit again before ignition. A reboot can reuse
+a matching unflown node. A changed, missing or interrupted plan holds for
+review. Check periapsis immediately if PARK stops on a suborbital path.
+After verifying cutoff and orbit, kOS removes its own completed node.
+Look for `STATS ascent circularize result` and
+`STATS launch parking-handoff status=complete`.
+
+To select MechJeb circularization, set `SET LAUNCH_KOS_CIRC TO 0.` in the
+mission profile before liftoff. The launch stores its choice across reboots.
+Earlier launches, suborbital flights, recovery profiles and parking targets
+below 78 km or at/below a deployment altitude retain their previous behavior.
+For MechJeb insertion, PARK allows 120 seconds for the controller to finish
+after reaching the parking corridor, then stops it and holds on timeout.
 
 If an older launch reaches XING with an expired small circularization node,
 the departure corridor check rejects it. Inspect and delete that stale node

@@ -1,11 +1,18 @@
 # Flight software worklist
 
-Reviewed 2026-12-30. Keep open work and the latest comparison flight here.
+Reviewed 2026-12-31. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
 
 ## Next flight opportunities
+
+- [ ] **Kerbin launch circularization** — Test uncrewed with a linked boot.
+  Verify `kosCircularization=True`, fairing clearance, one visible prograde
+  node at Ap, the T−60 ignition alarm when there is time, and no MechJeb
+  restart on staging. Check actual Pe/Ap and zero throttle before XING.
+  Compare 85 km Espoir and 105 km 4A1 flights. On a separate test, reboot
+  during coast and verify PARK reuses the unflown node.
 
 - [ ] **Minmus hop approach** — 4A1 Lander 3.2 boots 025 and 030 accepted
   predicted misses of 712 and 732 m on downhill hops. Boot 031 went

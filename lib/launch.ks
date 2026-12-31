@@ -1,4 +1,16 @@
 // Atmospheric launch and MechJeb control. Never needed by a vacuum return.
+GLOBAL LAUNCH_KOS_CIRC IS 1.
+LOCAL _parkOwnsThrust IS FALSE.
+
+// Save the controller choice before liftoff. A linked reboot of a launch
+// already in progress must not change the owner of its insertion burn.
+LOCAL FUNCTION _useKosParking {
+    RETURN LAUNCH_KOS_CIRC > 0 AND SHIP:BODY:NAME = "Kerbin"
+        AND launchSeq:CONTAINS("PARK") AND NOT launchSeq:CONTAINS("SUBORBIT")
+        AND RECOVERY_PE < 0 AND PARKING_ALT >= SHIP:BODY:ATM:HEIGHT+8000
+        AND PARKING_ALT > MAX(EXTEND_ALT,MAX(FAIRING_ALT,FAIRING_COAST_ALT)).
+}
+
 LOCAL FUNCTION _launchAge {
     RETURN TIME:SECONDS - stateGetNum("launch_time", 0).
 }
@@ -70,7 +82,12 @@ GLOBAL FUNCTION launchAtmospheric {
     SET asc:AUTODEPLOYANTENNAS    TO FALSE.
     SET asc:AUTODEPLOYSOLARPANELS TO FALSE.
     SET asc:AUTOWARP              TO FALSE.
-    SET asc:SKIPCIRCULARIZATION   TO FALSE.
+    IF _launchOnSurface() {
+        stateRemove("launch_circ_plan").
+        stateSet("launch_kos_circ",_useKosParking()).
+    }
+    SET asc:SKIPCIRCULARIZATION TO stateGet("launch_kos_circ",FALSE).
+    mLog("STATS launch kosCircularization="+stateGet("launch_kos_circ",FALSE)).
 
     mLog("MechJeb ascent armed. Alt=" + ROUND(PARKING_ALT/1000,0)
         + "km  inc=" + LAUNCH_INCLINATION
@@ -173,10 +190,13 @@ GLOBAL FUNCTION atmosphericStagePending {
 }
 
 GLOBAL FUNCTION resumeAtmosphericAscent {
-    // The booster flameout can disable MJ during circularization.
+    // Don't let an upper-stage ignition return throttle control to MJ.
+    IF _parkOwnsThrust { RETURN. }
+    IF stateGet("launch_kos_circ",FALSE) AND SHIP:APOAPSIS >= PARKING_ALT*0.99
+            AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT { RETURN. }
     IF ADDONS:MJ:AVAILABLE AND NOT ADDONS:MJ:ASCENT:ENABLED {
         SET ADDONS:MJ:ASCENT:ENABLED TO TRUE.
-        mLog("MJ2 ascent re-enabled after mid-circ staging.").
+        mLog("MJ ascent re-enabled after staging.").
     }
 }
 
@@ -200,6 +220,104 @@ GLOBAL FUNCTION armRecoveryStaging {
         orbitSummary().
         stateSet("phase", "PARK").
     }
+}
+
+// Match the original node settings, never the shrinking live burn vector.
+// Test attachment first because deleting a node invalidates its suffixes.
+GLOBAL FUNCTION launchParkingMatches {
+    PARAMETER plan.
+    IF SHIP <> KUNIVERSE:ACTIVEVESSEL { RETURN FALSE. }
+    IF plan = 0 { RETURN NOT HASNODE. }
+    IF NOT HASNODE OR NEXTNODE <> plan["NODE"] OR ALLNODES:LENGTH <> 1 { RETURN FALSE. }
+    LOCAL nd IS plan["NODE"].
+    RETURN ABS(nd:TIME-plan["UT"]) < 0.001 AND ABS(nd:PROGRADE-plan["DV"]) < 0.001
+        AND ABS(nd:NORMAL) < 0.001 AND ABS(nd:RADIALOUT) < 0.001.
+}
+
+GLOBAL FUNCTION launchParkingForecast {
+    PARAMETER plan.
+    IF NOT launchParkingMatches(plan) { RETURN FALSE. }
+    IF plan = 0 { RETURN NOT SHIP:ORBIT:HASNEXTPATCH. }
+    LOCAL nd IS plan["NODE"].
+    RETURN nd:ORBIT:BODY = SHIP:BODY AND NOT nd:ORBIT:HASNEXTPATCH
+        AND nd:ORBIT:PERIAPSIS > SHIP:BODY:ATM:HEIGHT
+        AND ABS(nd:ORBIT:PERIAPSIS-SHIP:APOAPSIS) < 2000
+        AND ABS(nd:ORBIT:APOAPSIS-SHIP:APOAPSIS) < 2000.
+}
+
+// Only reuse a saved node if it is still this launch's unflown Ap burn.
+LOCAL FUNCTION _parkingResume {
+    LOCAL saved IS stateGet("launch_circ_plan",0).
+    IF saved = 0 OR NOT HASNODE OR saved["STARTED"] OR saved["LAUNCH"] <> stateGetNum("launch_time",0)
+            OR saved["ALT"] <> PARKING_ALT OR saved["UT"] <= TIME:SECONDS { RETURN FALSE. }
+    RETURN launchParkingMatches(LEXICON("NODE",NEXTNODE,"UT",saved["UT"],"DV",saved["DV"])).
+}
+
+GLOBAL FUNCTION launchParkingNode {
+    PARAMETER epoch.
+    PARAMETER dv.
+    LOCAL nd IS 0.
+    IF HASNODE {
+        IF NOT _parkingResume() OR ABS(NEXTNODE:TIME-epoch) > 2
+                OR ABS(NEXTNODE:PROGRADE-dv) > 0.5 { RETURN 0. }
+        SET nd TO NEXTNODE.
+        SET epoch TO nd:TIME.
+        SET dv TO nd:PROGRADE.
+    } ELSE {
+        SET nd TO NODE(epoch,0,0,dv).
+        ADD nd.
+        WAIT 0.02.
+    }
+    LOCAL plan IS LEXICON("NODE",nd,"UT",epoch,"DV",dv).
+    IF NOT launchParkingForecast(plan) { RETURN 0. }
+    stateSet("launch_circ_plan",LEXICON("UT",epoch,"DV",dv,"ALT",PARKING_ALT,
+        "LAUNCH",stateGetNum("launch_time",0),"STARTED",FALSE)).
+    mLog("STATS launch circularize node ut="+ROUND(epoch,2)+" dv="+ROUND(dv,2)
+        +" PeKm="+ROUND(nd:ORBIT:PERIAPSIS/1000,2)+" ApKm="+ROUND(nd:ORBIT:APOAPSIS/1000,2)).
+    RETURN plan.
+}
+
+// FAIR and ANTS may finish while the climb is still underway. Take over
+// only on the outbound vacuum leg, even if MJ releases steering earlier.
+GLOBAL FUNCTION atmosphericInsertion {
+    LOCAL top IS SHIP:BODY:ATM:HEIGHT.
+    LOCAL deadline IS TIME:SECONDS+600.
+    UNTIL ABORT OR TIME:SECONDS >= deadline {
+        IF SHIP <> KUNIVERSE:ACTIVEVESSEL { RETURN FALSE. }
+        IF SHIP:ALTITUDE > top AND SHIP:Q = 0 {
+            IF SHIP:APOAPSIS >= PARKING_ALT { BREAK. }
+            IF SHIP:THRUST <= 0.001 AND (SHIP:APOAPSIS >= PARKING_ALT*0.99
+                    OR NOT ADDONS:MJ:AVAILABLE OR NOT ADDONS:MJ:ASCENT:ENABLED) { BREAK. }
+        }
+        IF SHIP:ALTITUDE > top AND SHIP:VERTICALSPEED < 0 { BREAK. }
+        WAIT 0.1.
+    }
+    SET _parkOwnsThrust TO TRUE.
+    IF ADDONS:MJ:AVAILABLE AND ADDONS:MJ:ASCENT:ENABLED {
+        SET ADDONS:MJ:ASCENT:ENABLED TO FALSE.
+    }
+    SET WARP TO 0.
+    IF NOT thrustCutoffOk(FALSE) { RETURN FALSE. }
+    IF ABORT OR TIME:SECONDS >= deadline OR SHIP <> KUNIVERSE:ACTIVEVESSEL
+            OR stateGet("burn_pending","false") = "true" OR stateGet("burn_started","false") = "true"
+            OR (HASNODE AND NOT _parkingResume())
+            OR (NOT HASNODE AND (SHIP:ORBIT:HASNEXTPATCH OR stateGet("launch_circ_plan",0) <> 0))
+            OR (ADDONS:MJ:AVAILABLE AND ADDONS:MJ:ASCENT:ENABLED)
+            OR NOT (SHIP:ALTITUDE > top AND SHIP:Q = 0 AND SHIP:ORBIT:ECCENTRICITY < 1
+                AND SHIP:APOAPSIS > PARKING_ALT*0.90 AND SHIP:APOAPSIS < PARKING_ALT*1.10) {
+        mLogError("PARK: unsafe insertion handoff. Check orbit, controls and retained nodes.").
+        RETURN FALSE.
+    }
+    // A reboot after cutoff must not add a second burn to an achieved orbit.
+    IF SHIP:PERIAPSIS >= PARKING_ALT*0.99 { RETURN NOT HASNODE. }
+    armAscentStaging().
+    LOCAL readyBy IS TIME:SECONDS+3.
+    UNTIL SHIP:AVAILABLETHRUST > 0 OR ABORT OR TIME:SECONDS >= readyBy { WAIT 0.05. }
+    IF ABORT OR NOT (SHIP:AVAILABLETHRUST > 0) {
+        mLogError("PARK: no insertion thrust available."). RETURN FALSE.
+    }
+    mLog("STATS launch parking-handoff status=kos-circularize etaAp="+ROUND(ETA:APOAPSIS,1)).
+    RETURN ascentCircularize().
 }
 
 GLOBAL FUNCTION atmosphericParkingReady {

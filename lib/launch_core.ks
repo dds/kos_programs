@@ -106,7 +106,7 @@ GLOBAL FUNCTION armAscentStaging {
     IF _stagingArmed { RETURN. }
     SET _stagingArmed TO TRUE.
 
-    WHEN ascentNeedsStage() THEN {
+    WHEN _stagingArmed AND ascentNeedsStage() THEN {
         LOCAL ph IS stateGet("phase","").
         IF ph = "DONE" OR ph = "ABORT" { RETURN. }
         // Null-safety order matters — flight-found: an
@@ -264,9 +264,20 @@ LOCAL FUNCTION _jettisonAbortTower {
 
 GLOBAL FUNCTION phaseParking {
     mLog("Waiting for stable parking orbit...").
-    WAIT UNTIL _isParkingOrbitStable() OR ABORT.
-    IF ABORT { RETURN. }
+    IF SHIP:BODY:ATM:EXISTS AND stateGet("launch_kos_circ",FALSE) {
+        LOCAL inserted IS atmosphericInsertion().
+        SET _stagingArmed TO FALSE.
+        IF NOT inserted {
+            mLogError("PARK: insertion incomplete. Check Pe, time to Ap and any retained node before resuming.").
+            yieldToPrompt(). RETURN.
+        }
+    } ELSE {
+        WAIT UNTIL _isParkingOrbitStable() OR ABORT.
+        IF ABORT { RETURN. }
+    }
     IF NOT _parkingControllerHandoff() { RETURN. }
+    stateRemove("launch_circ_plan").
+    stateRemove("launch_kos_circ").
     // Orbit-insertion timestamp for ORBIT_STAY_TIME holds.
     IF stateGetNum("orbit_start_time", 0) = 0 {
         stateSet("orbit_start_time", ROUND(TIME:SECONDS)).
@@ -313,7 +324,8 @@ GLOBAL FUNCTION launchAbort {
 }
 
 LOCAL FUNCTION _isParkingOrbitStable {
-    RETURN SHIP:PERIAPSIS > PARKING_ALT * 0.90
+    RETURN (NOT SHIP:BODY:ATM:EXISTS OR SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT)
+        AND SHIP:PERIAPSIS > PARKING_ALT * 0.90
         AND SHIP:APOAPSIS < PARKING_ALT * 1.10
         AND SHIP:APOAPSIS > PARKING_ALT * 0.90.
 }
