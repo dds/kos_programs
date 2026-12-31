@@ -133,6 +133,11 @@ original investigations, completed changes and superseded plans. Use the
   XING rechecks the coast and a live Ike Pe near 25 km at ignition.
   Check that a complete zero-flow
   scan waits five minutes before retrying with healthy batteries.
+- [ ] **Espoir-Duna-Lander2** — Boot 030 rejected a 0.0972 m/s trim with
+  actual Pe 68.749 km and inclination 89.457°. Verify the next sub-minimum
+  Duna polar trim within 1° logs `below-minimum-safe-handoff`, keeps the
+  SOI alarm and enters COAST_2HALF. Check capture cost against the predicted
+  894 m/s for this lander and confirm SHAPE finishes within 0.5°.
 - [ ] **Duna fleet** — Refresh idle probes with a linked reboot. Monitor the
   [first 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
   Treat a small or zero fuel saving as a useful measurement. Keep the
