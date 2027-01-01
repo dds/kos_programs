@@ -127,7 +127,12 @@ def check_profiles_and_dependencies():
             assert leg['CAPTURE_RESERVE_DV'] == leg['BPLANE_CAPTURE_MARGIN'] == 650
             assert leg['LANDING_RADIO_MODE'] == 'DIRECT' and leg['LANDING_REQUIRE_KERBIN'] == 1
             assert leg['LANDING_KERBIN_MIN_ELEV'] == 15
-            assert leg['LANDING_LIGHT_MODE'] == 'SUNLIT' and leg['LANDING_SUN_MIN_ELEV'] >= 5
+            assert leg['LANDING_LIGHT_MODE'] == 'SUNLIT' and leg['LANDING_SUN_MIN_ELEV'] == 30
+            assert leg['LANDING_SUN_PREFERRED_ELEV'] == leg['LANDING_SUN_MAX_ELEV'] == 90
+            assert leg['LANDING_SITE_SCAN_ENABLE'] == leg['LANDING_REQUIRE_SITE'] == 0
+            assert leg['TARGET_DEORBIT_SCAN_ORBITS']==8 and leg['TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS']==2
+            assert leg['TARGET_DEORBIT_NORMAL_DV_CAP']==110 and leg['TARGET_DEORBIT_RESERVE_DV']==700
+            assert leg['TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM']==.25 and leg['DEORBIT_CROSSTRACK_AUTHORITY_KM']==2
             assert leg['LANDING_FLEXIBLE_SITE'] == leg['LANDING_AUTO_TARGET'] == leg['TARGET_LOCK'] == 0
             assert leg['LANDING_TARGET_REVIEW_REQUIRED'] == leg['LANDING_STAGE_BRAKE_CREDIT'] == 1
             assert leg['LANDING_ECONOMY_BRAKE'] == leg['LANDING_POWERED_LEAD'] == 1
@@ -135,7 +140,8 @@ def check_profiles_and_dependencies():
             assert leg['LANDING_USE_WAYPOINTS'] == 1 and leg['LANDING_SKIP_TARGET_SEARCH'] == 0
             assert leg['LANDING_SITE_MAX_SLOPE'] == leg['LANDING_TERRAIN_MAX_SLOPE'] == 5
             assert leg['LANDING_DIVERT_EMERGENCY_SLOPE'] == 15 and bool(leg['TERRAIN_VALIDATE'])
-            assert leg['LANDING_RETURN_DECOUPLER_TAG'] == leg['LANDING_RELEASE_DECOUPLER_TAG'] == ''
+            assert leg['LANDING_RETURN_DECOUPLER_TAG'] == '' and leg['LANDING_RELEASE_DECOUPLER_TAG']=='lander_decoupler'
+            assert leg['LANDING_RELEASE_AFTER_BRAKE']==1
             assert leg['LANDING_STAGE_DISCARD_HSPEED'] == 0
             assert leg['SCIENCE_SURFACE_DWELL'] == 600
             assert leg['RELOAD_AFTER_LAND_ASSIST'] == leg['RELOAD_AFTER_LAND'] == 0
@@ -374,11 +380,11 @@ def check_lander_provider_and_radio_policy():
                          LANDING_AUTO_TARGET=cfg['LANDING_AUTO_TARGET'],
                          LANDING_REQUIRE_SITE=cfg['LANDING_REQUIRE_SITE'],
                          LANDING_SITE_SCAN_ENABLE=cfg['LANDING_SITE_SCAN_ENABLE']))
-    assert 'landing_site' in roots and 'landing_light_wait' not in roots
+    assert 'landing_site' not in roots and 'landing_light_wait' not in roots
     assert 'landing_light' in closure(roots+phases['land_deorbit'],deps)
     radio=(ROOT/'lib/landing_radio.ks').read_text()
     assert execute(function_body(radio,'landingRequireKerbin'),dict(cfg)) == 1
-    print('PASS: Ike explicitly requires direct Kerbin visibility; landing gets live light-window waits, both descent tracks and the small surface-science provider without return code or new cache admission')
+    print('PASS: Ike requires direct Kerbin visibility and keeps both descent tracks and manual science without implicit SCANsat refinement')
 
 
 def surface_fixture(saved=None):

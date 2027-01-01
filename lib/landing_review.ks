@@ -42,6 +42,11 @@ GLOBAL FUNCTION phaseLandingReview {
     orientForSolar(FALSE,TRUE,FALSE,TIME:SECONDS+60).
     PRINT "PARKED FOR SURVEY: choose a landing site when the maps are ready.".
     PRINT "No deorbit will start until you explicitly select the site.".
+    IF SHIP:BODY:NAME = "Ike" AND LIST("ike_lander_ops","ike_lander"):CONTAINS(stateGet("mission_id","")) {
+        PRINT "If the transfer separator is untagged, first run RUNPATH("+CHAR(34)+"0:/cmd/taglander.ks"+CHAR(34)+").".
+        PRINT "Exact waypoint by default. For a nearby flat site use RUNPATH("+CHAR(34)+"0:/cmd/landsite.ks"+CHAR(34)+",500).".
+        PRINT "Prefer high Sun for the roof panel. Direct Kerbin visibility required.".
+    }
     PRINT "Select a waypoint on this body, then run:".
     PRINT "RUNPATH(" + CHAR(34) + "0:/cmd/landsite.ks" + CHAR(34) + ").".
     PRINT "Or pass LEXICON(lat,latitude,lng,longitude) with quoted keys and numeric degrees.".

@@ -69,6 +69,35 @@ def fixture(mass=2.90062952041626,retained=1.5,transfer_fuel=.875914480065912,la
     return env,ctx,active,pair,separator,events
 
 
+def ike_hardware():
+    # Deck landers 1 and 2. Ideal vacuum performance and level terrain.
+    from check_espoir_fleet import profile
+    cfg=profile('ike_lander')['IKE_MISSION_SETTINGS']
+    for retained,fuel,inc in [(1.151465,.667124,89.54),(1.231465,.512351,89.93)]:
+        mass=retained+.84825+fuel
+        env,ctx,_,pair,_,events=fixture(mass,retained,fuel,.36)
+        env.update(cfg)
+        ship=env['SHIP']
+        body=ship.BODY
+        body.NAME='Ike';body.RADIUS=130000.;body.MU=1.85684e10;body.ROTATIONPERIOD=65517.86
+        for engine in pair:engine.VISP=290
+        ctx['BRAKE_GRAV']=body.MU/body.RADIUS**2
+        active=295*9.80665*math.log(mass/(mass-fuel))
+        env['STAGE'].DELTAV.VACUUM=active
+        ship.DELTAV.VACUUM=active+290*9.80665*math.log(retained/(retained-.36))
+        yield cfg,inc,env,ctx,events
+
+
+def check_ike_release():
+    for _,_,env,ctx,events in ike_hardware():
+        env['landingStageDisposalTick'](ctx)
+        assert ctx['DISCARD_PENDING'] and not events
+        env['TIME'].SECONDS=.1;env['SHIP'].THRUST=0
+        env['landingStageDisposalTick'](ctx)
+        assert events==['release']
+    print('PASS: both Ike landers support guarded stage 1 to 0 release after cutoff')
+
+
 def check_tag_command():
     from check_entry_landing import call
     command=(ROOT/'cmd/taglander.ks').read_text()
@@ -364,6 +393,7 @@ def check_wreck_rejection():
 
 
 if __name__=='__main__':
+    check_ike_release()
     check_tag_command()
     check_handoff_and_shared_snapshot()
     check_espoir_release_slot()

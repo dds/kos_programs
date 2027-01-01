@@ -152,13 +152,13 @@ original investigations, completed changes and superseded plans. Use the
   Verify actual capture, then confirm automatic `below-minimum-safe-handoff`
   and the SOI alarm on the next comparable arrival.
   Check Lander3 uses the new Ap on first plan.
-- [ ] **Espoir-Ike-Lander2** — Duna capture succeeded at 82.7 × 2,882.7 km.
-  A natural Ike flyby changed that orbit before boot 031’s 61.446 m/s
-  departure. Boot 032 blocked the unflown node. Boot 034 planned 12.451 m/s
-  at UT 9296728.5 for a 25.013 km Ike Pe before the coast fix. Verify that
-  XING rechecks the coast and a live Ike Pe near 25 km at ignition.
-  Check that a complete zero-flow
-  scan waits five minutes before retrying with healthy batteries.
+- [ ] **Espoir-Ike-Lander1 and 2** — Both reached 25 km polar parking and
+  `LANDING_REVIEW`. Test Lander1 first. Reboot linked, run `cmd/taglander`
+  for the unlabelled transfer separator, then select an exact waypoint or
+  an explicit search radius with `cmd/landsite`. Verify the cache report,
+  high Sun, Kerbin view, battery check, stage 1 → 0 handoff, Spider flare,
+  touchdown miss and actual roof panel flow. Both saved mass budgets pass
+  synthetic flat-ground forecasts. Native descent remains untested.
 - [ ] **Espoir-Duna-Lander2** — Boot 030 rejected a 0.0972 m/s trim with
   actual Pe 68.749 km and inclination 89.457°. Verify the next sub-minimum
   Duna polar trim within 1° logs `below-minimum-safe-handoff`, keeps the

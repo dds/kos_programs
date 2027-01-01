@@ -7,6 +7,7 @@
 GLOBAL BOOT_LIB_RAN IS LIST().
 GLOBAL BOOT_CACHE_LIBS IS LIST().
 GLOBAL BOOT_CACHE_PENDING IS FALSE.
+GLOBAL BOOT_SYNC_SKIPPED IS LIST().
 GLOBAL BOOT_HAS_SURFACE_CACHE_RECOVERY IS TRUE.
 GLOBAL BOOT_HAS_MISSION_PROFILE_ALIAS IS TRUE.
 
@@ -328,13 +329,21 @@ GLOBAL FUNCTION bootMissionProfileIntent {
         SET SCIENCE_MANUAL TO 1.
         SET MISSION_ASSIST_SCIENCE TO 0.
     }
-    IF cn = "Espoir" AND mid = "ike_lander_ops" { SET SCIENCE_MANUAL TO 1. }
+    IF cn = "Espoir" AND mid = "ike_lander_ops" {
+        SET SCIENCE_MANUAL TO 1.
+        // Carry the validated release through the LAND_ASSIST reboot. Do
+        // not introduce it on an older descent already in progress.
+        IF stateGet("ike_landing_ready","") = "Ike:ike_lander_ops:"+stateGet("launch_time","") {
+            SET LANDING_RELEASE_DECOUPLER_TAG TO "lander_decoupler".
+            SET LANDING_RELEASE_AFTER_BRAKE TO 1.
+        }
+    }
     // Older generated Ike operations profiles have no archive replacement.
     // Upgrade goals while safely uncommitted; never change airborne guidance.
     IF cn = "Espoir" AND (mid = "ike_orbital_surveyor_ops" OR mid = "ike_lander_ops")
             AND (SHIP:STATUS = "ORBITING" OR (mid = "ike_orbital_surveyor_ops"
                 AND SHIP:STATUS = "ESCAPING" AND stateGet("phase","") = "CAPTURE"))
-            AND stateGet("deorbit_burn_started","false") <> "true" {
+            AND stateGet("deorbit_burn_started","false") <> "true" AND stateGet("phase","") <> "LAND_ASSIST" {
         IF mid = "ike_orbital_surveyor_ops" {
             // Upgrade the original generated profile before operator overrides.
             IF SHAPE_DV_CAP = 300 { SET SHAPE_DV_CAP TO 450. }
@@ -353,6 +362,14 @@ GLOBAL FUNCTION bootMissionProfileIntent {
             SET LANDING_FLEXIBLE_SITE TO 0. SET LANDING_ECONOMY_TERMINAL_RETARGET TO 0.
             SET LANDING_USE_WAYPOINTS TO 1.
             SET LANDING_STAGE_BRAKE_CREDIT TO 1.
+            SET LANDING_RELEASE_DECOUPLER_TAG TO "lander_decoupler".
+            SET LANDING_RELEASE_AFTER_BRAKE TO 1.
+            SET LANDING_SITE_SCAN_ENABLE TO 0.
+            SET LANDING_SUN_MIN_ELEV TO 30. SET LANDING_SUN_MAX_ELEV TO 90.
+            SET LANDING_SUN_PREFERRED_ELEV TO 90. SET LANDING_LIGHT_SUN_WEIGHT TO 0.2.
+            SET TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS TO 2. SET TARGET_DEORBIT_SCAN_ORBITS TO 8.
+            SET TARGET_DEORBIT_NORMAL_DV_CAP TO 110. SET TARGET_DEORBIT_RESERVE_DV TO 700.
+            SET DEORBIT_CROSSTRACK_AUTHORITY_KM TO 2.
             SET SEQUENCE TO LIST("XING","BPLANE","COAST_1HALF","REFINE_BPLANE","COAST_2HALF",
                 "CAPTURE","LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST","SURFACE_SCIENCE","DONE").
         }
@@ -895,6 +912,7 @@ GLOBAL FUNCTION bootLibSync {
     LOCAL oldSize IS 0.
     IF EXISTS(dest) { SET oldSize TO OPEN(dest):SIZE. }
     IF CORE:VOLUME:FREESPACE+oldSize < OPEN(arKsm):SIZE+MAX(0,reserveBytes) {
+        BOOT_SYNC_SKIPPED:ADD(ln).
         mLogWarn("STATS library cache skipped name=" + ln + " reason=storage free="
             + CORE:VOLUME:FREESPACE + " size=" + OPEN(arKsm):SIZE
             + " reserve=" + reserveBytes + "; existing copy retained.").

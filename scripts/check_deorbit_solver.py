@@ -72,15 +72,17 @@ def solve(env, base):
 
 
 def kepler_oracle(true_ut=1000, true_retro=15, true_normal=3.5, mirror=1, mun=False, inclination=None,
-                  parking_radius=None, initial_phase=0):
+                  parking_radius=None, initial_phase=0, ike=False):
     """Independent inclined circular orbit, instantaneous deorbit.
 
     Exact ellipse intersection with the surface, including Minmus rotation.
     Target is 15 km upstream of one known reachable ballistic footprint.
     """
     mu, orbital_radius, radius = (6.5138398e10,215000.,200000.) if mun else (1.7658e9,75000.,60000.)
+    if ike:mu,orbital_radius,radius=1.85684e10,155000.,130000.
     if parking_radius is not None: orbital_radius=parking_radius
     inc, spin = (math.pi/2,2*math.pi/138984.) if mun else (math.radians(20),2*math.pi/40400.)
+    if ike:spin=2*math.pi/65517.86
     if inclination is not None:inc=math.radians(inclination)
     rate = math.sqrt(mu/orbital_radius**3)
     def rotation(angle):

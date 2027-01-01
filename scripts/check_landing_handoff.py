@@ -6,6 +6,35 @@ from check_codebase import ROOT, function_body, dependency_tables, closure
 from check_runtime_contracts import KList, run
 
 
+def check_ike_cache():
+    source=function_body((ROOT/'lib/landing_deorbit.ks').read_text(),'_ikeLandingReady')
+    deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
+    roots=['core',*phases['land_assist'],*phases['land']]
+    conditional=function_body((ROOT/'lib/mission_type.ks').read_text(),'missionTypeConditionalRoots')
+    def extra(band):
+        return run(conditional,dict(bandKey=band,LANDING_FLEXIBLE_SITE=0,SCIENCE_MANUAL=1,
+                   SEQUENCE=KList(['LAND_ASSIST','SURFACE_SCIENCE','DONE']),LIST=lambda *xs:KList(xs)))
+    for fault in ('ok','assist','landing_brake','landing_coast','payload_landing','power','zero','stale',
+                  'craft/Espoir','missions/Espoir/ike_lander_ops','policy','separator'):
+        state={}
+        env=dict(LANDING_RELEASE_AFTER_BRAKE=int(fault!='policy'),LANDING_RELEASE_DECOUPLER_TAG='lander_decoupler',
+                 mid='ike_lander' if fault=='assist' else 'ike_lander_ops',STAGE=NS(NUMBER=1),
+                 vesselLandingReleaseInfo=lambda:dict(OK=fault!='separator',REASON='release-tag-unavailable'),
+                 LIST=lambda *xs:KList(xs),dependencyLibs=lambda:deps,
+                 bootLibBandRoots=lambda b:KList(roots) if b=='LANDING' else None,
+                 missionTypeConditionalRoots=extra,missionExtraLibs=lambda:[],
+                 missionAppendUnique=lambda dst,src:dst.extend(src),
+                 bootLibAppendResolved=lambda dst,key,deps:dst.extend(closure([key],deps)),
+                 bootLocalScriptPath=lambda key:'' if key==fault else key,
+                 bootLibArchiveOnly=lambda key:False,CORE=NS(VOLUME=NS(FREESPACE=40000)),
+                 BOOT_SYNC_SKIPPED=KList(['landing_main'] if fault=='stale' else []),
+                 OPEN=lambda key:NS(SIZE=0 if key=='landing_main' and fault=='zero' else 100),
+                 landingOrbitContext=lambda:'Ike:ike_lander_ops:1000',stateSet=state.__setitem__)
+        assert run(source,env)==(fault in ('ok','assist')),fault
+        assert ('ike_landing_ready' in state)==(fault=='ok')
+    print('PASS: only a complete local Ike descent and enabled release can arm the saved handoff')
+
+
 def check_no_blackout_admission_gate():
     source=(ROOT/'lib/deorbit_burn.ks').read_text()
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
@@ -27,7 +56,7 @@ def check_no_blackout_admission_gate():
     roots=run(conditional,env)
     assert {'landing_coast','landing_brake','return_setup'}<=set(roots)
     assert 'landing_main' not in closure(phases['land_deorbit'],deps)
-    print('PASS: operator-approved deorbit has no offline-cache admission; physical guards/post-burn reboot remain, and LANDING still loads both tracks and its conditional return provider')
+    print('PASS: no blanket cache admission, physical guards/post-burn reboot remain, and LANDING loads both tracks and its conditional return provider')
 
 
 def check_cached_track_retention():
@@ -87,6 +116,7 @@ def check_shared_radio_policy():
 
 
 if __name__=='__main__':
+    check_ike_cache()
     check_no_blackout_admission_gate()
     check_cached_track_retention()
     check_shared_radio_policy()

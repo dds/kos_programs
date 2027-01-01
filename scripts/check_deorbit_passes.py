@@ -30,6 +30,8 @@ def fixture(mun=True, impact_height=0, **orbit):
     env['SHIP'].BODY=NS(NAME='Mun' if mun else 'Minmus',RADIUS=200000 if mun else 60000,
                         ROTATIONPERIOD=138984 if mun else 40400,POSITION=Vec((0,0,0)),
                         ATM=NS(EXISTS=False),MU=6.5138398e10 if mun else 1.7658e9)
+    if orbit.get('ike'):
+        vars(env['SHIP'].BODY).update(NAME='Ike',RADIUS=130000.,MU=1.85684e10,ROTATIONPERIOD=65517.86)
     env.update(STAGE=NS(DELTAV=NS(VACUUM=1040)),POSITIONAT=lambda ship,t:Vec(oracle.position(t)),
                COS=lambda x:math.cos(math.radians(x)),SIN=lambda x:math.sin(math.radians(x)),
                VANG=lambda a,b:math.degrees(math.acos(np.clip(a.NORMALIZED@b.NORMALIZED,-1,1))))
@@ -50,6 +52,65 @@ def fixture(mun=True, impact_height=0, **orbit):
     env['_targetDeorbitFixedPasses']=lambda lat,lng,start,period,keep:run(rank_body,
         dict(env,targetLat=lat,targetLng=lng,earliestPass=start,period=period,keepCount=keep))
     return env,oracle,count,trials
+
+
+def check_ike_sun_ranking():
+    env,_,count,_=fixture()
+    env.update(fleet.profile('ike_lander')['IKE_MISSION_SETTINGS'])
+    env['SHIP'].BODY.NAME='Ike'
+    env['SHIP'].BODY.ROTATIONPERIOD=200
+    env['SHIP'].ORBIT=NS(ECCENTRICITY=.001)
+    # Four closest approaches. The best lit one is occulted, and a 2 deg
+    # correction buys much better sunlight than the exact ground track.
+    def ground(t,*_):
+        i=min(3,int(t/100))
+        return dict(UT=t,ANGLE=abs(t-50-100*i)+[0,2,0,16][i],VALID=True)
+    def preview(lat,lng,t):
+        i=int(t/100)
+        return dict(OK=i!=2,SUN=[31,78,90,85][i])
+    env.update(_targetGroundAngleAt=ground,landingLightActive=lambda:True,landingPlanningLight=preview)
+    passes=env['_targetDeorbitFixedPasses'](0,0,0,100,3)
+    assert [p['SUN'] for p in passes]==[78,31,85] and not count.value,passes
+    print('PASS: Ike ranks high Sun ahead of modest plane savings without favoring an occulted pass or spending native trials')
+
+
+def check_ike_powered_pass():
+    from check_landing_release import ike_hardware
+    from check_landing_light import environment as light_environment
+    # Synthetic rotating 25 km orbit and terrain with a fixed Sun and home
+    # direction. Duna eclipses have a separate moving-ray regression.
+    for cfg,inc,engines,_,_ in ike_hardware():
+        env,orbit,count,_=fixture(ike=True,inclination=inc,true_retro=35)
+        env.update(cfg,TAN=lambda d:math.tan(math.radians(d)),landingTerrainGrade=lambda *_:0)
+        env['TIME'].SECONDS=0
+        world=env['SHIP'].BODY
+        def geo(la,lo):
+            p=Geo(la,lo,world)
+            p.TERRAINHEIGHT=0
+            return p
+        lat,lng=10,14
+        orbit.target=geo(lat,lng).ALTITUDEPOSITION(0).NORMALIZED
+        env['fixture_geo']=geo
+        light=light_environment(rotation=world.ROTATIONPERIOD,sun_longitude=0,kerbin_longitude=-20)
+        light.update(cfg)
+        light['SHIP'].BODY.NAME='Ike'
+        light['SHIP'].BODY.RADIUS=world.RADIUS
+        light['TIME'].SECONDS=0
+        for key in ('landingRequireKerbin','landingKerbinViewFixed','landingSurfaceOffsetAt',
+                    'landingLightActive','landingPlanningLight'):
+            env[key]=light[key]
+        env['STAGE'].DELTAV.VACUUM=engines['STAGE'].DELTAV.VACUUM
+        env['SHIP'].DELTAV.VACUUM=engines['SHIP'].DELTAV.VACUUM
+        nodes,lead=staged_forecast(env,orbit,geo,engines)
+        lead['TARGET_TOLERANCE']=cfg['TARGET_TOLERANCE']
+        env['_targetDeorbitCrossAuthority']=lambda _:1000*cfg['DEORBIT_CROSSTRACK_AUTHORITY_KM']
+        result=solver.planner_prefix(env,orbit.period,target_lat=lat,target_lng=lng)
+        assert result is None and env['poweredAccepted'] and not nodes and count.value<=64
+        solved=env['solved']
+        assert 10<abs(solved['NORMAL'])<=110 and env['leadPolicy']['CAPTURE_DIST']<cfg['TARGET_TOLERANCE']
+        window=env['landingPlanningLight'](lat,lng,solved['UT']+solved['TTI'],True)
+        assert window['OK'] and window['SUN']>70 and window['KERBIN']>=15
+    print('PASS: both Ike mass budgets solve a high-Sun polar pass with a turn above the old cap and powered approach reserve')
 
 
 def check_missed_polar_pass():
@@ -102,27 +163,28 @@ def check_minmus_waypoint_horizon():
     print('PASS: fixed Minmus A waypoint exhausts the old four-orbit horizon; both lander profiles still find a later <250m cross-track solution spending at most 10 m/s normal')
 
 
-def staged_forecast(env,oracle,geo):
+def staged_forecast(env,oracle,geo,engines=None):
     # Use the real two-stage brake predictor on the post-maneuver conic.
     # Saved dry masses and LF/O amounts, with assumed engine performance,
     # successful tagged separation, ideal steering and level terrain.
     from check_landing_range import lead_environment
     from check_landing_release import fixture as engines_fixture
     lead,_,_=lead_environment()
-    engines,*_=engines_fixture(mass=2.960392,retained=1.186465,transfer_fuel=.935677,lander_fuel=.36)
+    if engines is None:
+        engines,*_=engines_fixture(mass=2.960392,retained=1.186465,transfer_fuel=.935677,lander_fuel=.36)
     stack=engines['landingBrakeStack']()
     ship=engines['SHIP']
     ship.BODY=env['SHIP'].BODY
-    ship.ALTITUDE=lead['ALT'].RADAR=15142
+    ship.ALTITUDE=lead['ALT'].RADAR=25000 if ship.BODY.NAME=='Ike' else 15142
     ship.POSITION=Vec((0,0,0))
-    ship.BOUNDS=NS(ABSCENTER=ship.POSITION,EXTENTS=Vec((1,1,5)),BOTTOMALTRADAR=15137)
+    ship.BOUNDS=NS(ABSCENTER=ship.POSITION,EXTENTS=Vec((1,1,5)),BOTTOMALTRADAR=ship.ALTITUDE-5)
     def geo_at(pos):
         return geo(math.degrees(math.asin(pos[2]/pos.MAG)),math.degrees(math.atan2(pos[1],pos[0])))
     ship.BODY.GEOPOSITIONOF=geo_at
     lead.update(SHIP=ship,LATLNG=geo,LANDING_FLEXIBLE_SITE=0,LANDING_RELEASE_AFTER_BRAKE=1,
                 lmReleaseBrakeEnvelope=engines['lmReleaseBrakeEnvelope'],
                 TARGET_DEORBIT_RESERVE_DV=env['TARGET_DEORBIT_RESERVE_DV'],
-                landingBrakeStack=lambda:stack,vesselLandingBrakeStageDv=lambda:1040,
+                landingBrakeStack=lambda:stack,vesselLandingBrakeStageDv=lambda:engines['STAGE'].DELTAV.VACUUM,
                 vesselLandingReserveAcc=lambda:stack['RESERVE_ACC'])
     nodes=[]
     def plan(t,retro,normal):
@@ -717,7 +779,7 @@ def check_long_coast_admission():
     source=source.split('    SET SAS TO FALSE.',1)[0]
     source=re.sub(r'PRINT "[^"]*"\.', '', source)
     source=re.sub(r'WAIT UNTIL (.*?)\.(?=\s*\n)',r'UNTIL \1 { WAIT 0.02. }',source,flags=re.S)
-    for scenario in ('accepted','rewarp','late-warp','warp-abort','refined','refine-too-late','final-geometry','final-light','geometry-rejected','light-changed','cache-lost','abort','body-changed','removed','unhealthy','expired','no-owned-alarm','reloaded','edited'):
+    for scenario in ('ike-charged','ike-low','accepted','rewarp','late-warp','warp-abort','refined','refine-too-late','final-geometry','final-light','geometry-rejected','light-changed','cache-lost','abort','body-changed','removed','unhealthy','expired','no-owned-alarm','reloaded','edited'):
         events=[]
         node=NS(TIME=100000,DELTAV=NS(MAG=10),RADIALOUT=0,NORMAL=0,PROGRADE=-10)
         ship=NS(BODY=NS(NAME='Mun'),MASS=1,AVAILABLETHRUST=10,CONTROL=NS(PILOTMAINTHROTTLE=.2))
@@ -781,9 +843,13 @@ def check_long_coast_admission():
             return scenario!='geometry-rejected' and (scenario!='final-geometry' or len([e for e in events if e[0]=='geometry'])<2)
         env.update(landingLightNodeAllowed=light,enterSolarCoast=solar,coastAutoWarp=warp,
                    trySolarHoldTick=tick,fixture_wait=wait,beforeBurn=NS(CALL=admission))
+        if scenario.startswith('ike-'):
+            ship.BODY.NAME='Ike'
+            env.update(stateGet=dict(mission_id='ike_lander_ops').get,SOLAR_HOLD_EC=.75,
+                       shipPowerFraction=lambda:.75 if scenario=='ike-charged' else .74)
         deorbit_node_helpers(env,node)
         result=run(source,env)
-        accepted=scenario in ('accepted','rewarp','refined','cache-lost','unhealthy','no-owned-alarm','reloaded')
+        accepted=scenario in ('ike-charged','accepted','rewarp','refined','cache-lost','unhealthy','no-owned-alarm','reloaded')
         assert result is (None if accepted else False),(scenario,result)
         names=[event[0] for event in events]
         assert names.index('alarm')<names.index('solar')
@@ -804,6 +870,8 @@ def check_long_coast_admission():
 
 
 if __name__=='__main__':
+    check_ike_sun_ranking()
+    check_ike_powered_pass()
     check_missed_polar_pass()
     check_minmus_waypoint_horizon()
     check_no_release_tag()

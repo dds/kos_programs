@@ -130,7 +130,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
     // bounds before a maneuver can be accepted or executed.
     IF LANDING_POWERED_LEAD > 0 {
         IF SHIP:BODY:NAME = "Minmus" { SET maxDownfield TO 40000. }
-        ELSE IF SHIP:BODY:NAME = "Mun" { SET maxDownfield TO 25000. }
+        ELSE IF SHIP:BODY:NAME = "Mun" OR SHIP:BODY:NAME = "Ike" { SET maxDownfield TO 25000. }
     }
     LOCAL minRetroDv IS 2.
     LOCAL seedRetroDv IS 15.
@@ -780,9 +780,17 @@ LOCAL FUNCTION _targetDeorbitFixedPasses {
                 // so demote poor lighting rather than vetoing a pass. The
                 // measured impact still has to pass the entire time window.
                 SET passInfo["RANK"] TO passInfo["ANGLE"].
+                SET passInfo["SUN"] TO -90.
                 IF previewLight {
                     LOCAL preview IS landingPlanningLight(targetLat,targetLng,passInfo["UT"]).
+                    SET passInfo["SUN"] TO preview["SUN"].
                     IF NOT preview["OK"] { SET passInfo["RANK"] TO passInfo["RANK"]+180. }
+                    ELSE IF SHIP:BODY:NAME = "Ike" AND LANDING_LIGHT_MODE = "SUNLIT" {
+                        // A level roof panel favors local noon. Trade a few
+                        // degrees of plane correction for higher illumination.
+                        SET passInfo["RANK"] TO passInfo["RANK"] + MAX(0,LANDING_LIGHT_SUN_WEIGHT)
+                            * MAX(0,LANDING_SUN_PREFERRED_ELEV-preview["SUN"]).
+                    }
                 }
                 passes:ADD(passInfo).
                 IF passes:LENGTH > keepCount {
@@ -816,7 +824,8 @@ LOCAL FUNCTION _targetDeorbitFixedPasses {
         passes:REMOVE(best).
         LOCAL rankLine IS "STATS deorbit fixed-pass rank=" + ordered:LENGTH
             + " passUT=" + passInfo["UT"] + " eta=" + (passInfo["UT"]-TIME:SECONDS)
-            + " previewPriority=" + (passInfo["RANK"] = passInfo["ANGLE"])
+            + " previewPriority=" + (passInfo["RANK"] < 180)
+            + " previewSun=" + ROUND(passInfo["SUN"],1)
             + " unburnedMissKm=" + passInfo["ANGLE"]*SHIP:BODY:RADIUS*CONSTANT:PI/180000.
         IF ordered:LENGTH <= 3 { mLog(rankLine). }
         ELSE { mLogDetail(rankLine). }

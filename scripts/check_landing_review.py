@@ -257,12 +257,18 @@ def check_landing_reserve():
 
 
 def check_legacy_ops_upgrade():
+    legacy=dict(LANDING_RELEASE_DECOUPLER_TAG='',LANDING_RELEASE_AFTER_BRAKE=0,
+                LANDING_SITE_SCAN_ENABLE=1,LANDING_SUN_MIN_ELEV=5,LANDING_SUN_MAX_ELEV=85,
+                LANDING_SUN_PREFERRED_ELEV=30,LANDING_LIGHT_SUN_WEIGHT=.1,
+                TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS=0,TARGET_DEORBIT_SCAN_ORBITS=4,
+                TARGET_DEORBIT_NORMAL_DV_CAP=10,TARGET_DEORBIT_RESERVE_DV=0,DEORBIT_CROSSTRACK_AUTHORITY_KM=.5)
     for mid in ('ike_lander_ops','ike_orbital_surveyor_ops'):
         for status,begun in (('ORBITING',False),('ORBITING',True),('SUB_ORBITAL',False)):
             cfg=profile(mid.removesuffix('_ops'))['IKE_MISSION_SETTINGS']
             env=dict(cfg,cn='Espoir',mid=mid,SHIP=NS(STATUS=status),
                 stateGet=lambda key,default='':('true' if begun else 'false'),
                 LIST=lambda *xs:Items(xs))
+            if mid=='ike_lander_ops':env.update(legacy)
             env.update(SCIENCE_MANUAL=0,CAPTURE_INC=-1,CAPTURE_PE=150000,LANDING_AUTO_TARGET=1,
                        LANDING_TARGET_REVIEW_REQUIRED=0)
             # Observe global SETs just as profile boot does.
@@ -273,9 +279,21 @@ def check_legacy_ops_upgrade():
                 assert env['CAPTURE_INC']==90
                 if mid=='ike_orbital_surveyor_ops':assert env['CAPTURE_PE']==env['SHAPE_PE']==70000
                 else:
+                    assert all(env[key]==cfg[key] for key in legacy)
                     assert env['LANDING_TARGET_REVIEW_REQUIRED']==1 and env['LANDING_AUTO_TARGET']==0
                     assert env['SEQUENCE'].index('LANDING_REVIEW')<env['SEQUENCE'].index('LAND_DEORBIT')
-            else:assert env['CAPTURE_INC']==-1 and env['LANDING_TARGET_REVIEW_REQUIRED']==0
+            else:
+                assert env['CAPTURE_INC']==-1 and env['LANDING_TARGET_REVIEW_REQUIRED']==0
+                if mid=='ike_lander_ops':
+                    assert all(env[key]==legacy[key] for key in legacy)
+                    env.update(SHIP=NS(STATUS='ORBITING'),stateGet=dict(phase='LAND_ASSIST').get)
+                    execute(function_body(BOOT,'bootMissionProfileIntent'),env)
+                    assert all(env[key]==legacy[key] for key in legacy)
+                    for launch in ('old','1000'):
+                        saved=dict(launch_time='1000',ike_landing_ready='Ike:ike_lander_ops:'+launch)
+                        env.update(SHIP=NS(STATUS='SUB_ORBITAL'),stateGet=saved.get)
+                        execute(function_body(BOOT,'bootMissionProfileIntent'),env)
+                        assert env['LANDING_RELEASE_AFTER_BRAKE']==int(launch=='1000')
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     ordinary=closure(phases['science_entry'],deps)
     assert 'entry_landing' not in ordinary and 'atmo_deorbit' not in ordinary

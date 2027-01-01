@@ -29,7 +29,7 @@ def fixture(linked=True,capacity=200000):
         EXISTS=lambda path:exists(path),CREATEDIR=lambda path:files.update({str(path):None}),
         COPYPATH=lambda src,dest:copy(src,dest),DELETEPATH=lambda path:files.pop(str(path)),
         PATH=lambda:cwd[0],CD=lambda path:cwd.__setitem__(0,Text(path)),
-        LIST=lambda *xs:Items(xs),text=Text,BOOT_LIB_RAN=Items(),BOOT_CACHE_PENDING=False,MAX=max,
+        LIST=lambda *xs:Items(xs),text=Text,BOOT_LIB_RAN=Items(),BOOT_CACHE_PENDING=False,BOOT_SYNC_SKIPPED=Items(),MAX=max,
         KSM_SKIP=Items(),archiveBootstrapLibs=Items(),
         stateGet=state.get,stateGetNum=state.get,
         stateSet=lambda key,value:state.update({key:value}),stateRemove=lambda key:state.pop(key,None),
@@ -185,6 +185,7 @@ def check_full_hop_disk_and_reserved_cache():
     files['1:/lib/return_setup.ksm']='old'
     assert not env['bootLibSync'](Text('return_setup'),4096)
     assert files['1:/lib/return_setup.ksm']=='old'
+    assert 'return_setup' in env['BOOT_SYNC_SKIPPED']
     del files['1:/lib/landing_main.ksm']
     assert env['bootLibSync'](Text('return_setup'),4096)
     assert env['CORE'].VOLUME.FREESPACE>=4096 and files['1:/run/state.json']=='s'*15896

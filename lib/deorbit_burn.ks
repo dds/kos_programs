@@ -182,6 +182,17 @@ GLOBAL FUNCTION executeDeorbitNode {
         SET burnTime TO burnDV/MAX(0.1,SHIP:AVAILABLETHRUST/SHIP:MASS).
         SET startTime TO nd:TIME-burnTime/2.
     }
+    IF SHIP:BODY:NAME = "Ike" AND beforeBurn <> 0
+            AND LIST("ike_lander_ops","ike_lander"):CONTAINS(stateGet("mission_id","")) {
+        LOCAL charge IS shipPowerFraction().
+        mLogSummary("STATS ike deorbit charge="+ROUND(charge,3)+" minimum="+SOLAR_HOLD_EC).
+        IF NOT (charge >= SOLAR_HOLD_EC) {
+            vesselLandingCleanup().
+            IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }
+            mLogError("Ike deorbit held for battery charge. Node retained. Recharge and replan from orbit.").
+            RETURN FALSE.
+        }
+    }
     IF startTime <= TIME:SECONDS+5 {
         vesselLandingCleanup().
         IF kacAlarmId <> "" { DELETEALARM(kacAlarmId). }

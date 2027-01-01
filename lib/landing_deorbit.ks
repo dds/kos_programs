@@ -19,6 +19,43 @@ LOCAL _landingSpentNodes IS LIST().
 
 // Landing deorbit phase: target, create, and execute the deorbit node.
 
+// Ike can lose the archive behind Duna. Inspect the actual next boot,
+// including dynamically loaded tracks, without loading them on this band.
+LOCAL FUNCTION _ikeLandingReady {
+    PARAMETER mid.
+    IF LANDING_RELEASE_AFTER_BRAKE <= 0 OR LANDING_RELEASE_DECOUPLER_TAG = "" {
+        mLogError("Ike release policy missing. Reboot with a link before deorbit.").
+        RETURN FALSE.
+    }
+    IF STAGE:NUMBER > 0 {
+        LOCAL release_ IS vesselLandingReleaseInfo().
+        IF NOT release_["OK"] {
+            mLogError("Ike transfer release check failed ("+release_["REASON"]+"). Orbit retained.").
+            IF release_["REASON"] = "release-tag-unavailable" {
+                mLogError("For a single untagged separator run RUNPATH("+CHAR(34)+"0:/cmd/taglander.ks"+CHAR(34)+").").
+            }
+            RETURN FALSE.
+        }
+    }
+    LOCAL roots IS bootLibBandRoots("LANDING").
+    missionAppendUnique(roots,missionTypeConditionalRoots("LANDING")).
+    missionAppendUnique(roots,missionExtraLibs()).
+    missionAppendUnique(roots,LIST("boot_lib","resume","rocket_craft","craft/Espoir","missions/Espoir/"+mid)).
+    LOCAL libs IS LIST().
+    LOCAL deps IS dependencyLibs().
+    FOR ln IN roots { bootLibAppendResolved(libs,ln,deps). }
+    FOR ln IN libs {
+        LOCAL path_ IS bootLocalScriptPath(ln).
+        IF path_ = "" OR bootLibArchiveOnly(ln) OR BOOT_SYNC_SKIPPED:CONTAINS(ln) OR OPEN(path_):SIZE <= 0 {
+            mLogError("Ike descent cache incomplete ("+ln+"). Check free space and reboot with a link before deorbit.").
+            RETURN FALSE.
+        }
+    }
+    mLogSummary("STATS ike descent cache="+libs:LENGTH+" free="+CORE:VOLUME:FREESPACE).
+    IF mid = "ike_lander_ops" { stateSet("ike_landing_ready",landingOrbitContext()). }
+    RETURN TRUE.
+}
+
 GLOBAL FUNCTION phaseLandDeorbit {
     landingApplyMissionConfig().
     IF LANDING_TARGET_REVIEW_REQUIRED > 0 AND SHIP:STATUS = "ORBITING"
@@ -59,6 +96,14 @@ GLOBAL FUNCTION phaseLandDeorbit {
     IF SHIP:STATUS = "SUB_ORBITAL" AND landingImpactAcceptableForAssist() {
         _advanceAfterLandDeorbit().
         RETURN.
+    }
+    IF SHIP:STATUS = "ORBITING" AND SHIP:BODY:NAME = "Ike"
+            AND stateGet("deorbit_burn_started","false") <> "true" {
+        // The direct flyby keeps the parent mission id in its overrides.
+        LOCAL mid IS stateGet("mission_id","").
+        IF mid = "ike_lander_ops" OR mid = "ike_lander" {
+            IF NOT _ikeLandingReady(mid) { yieldToPrompt(). RETURN. }
+        }
     }
     IF _resumeExistingLandingDeorbitNode() { RETURN. }
     IF stateGet("deorbit_burn_started", "false") = "true" {

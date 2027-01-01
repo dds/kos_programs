@@ -2601,11 +2601,28 @@ default on existing surveyors. Explicit overrides still take precedence.
 At a stopped `existing-patch-unmeasurable` prompt with no pending maneuver,
 use `REBOOT.` to retry the current phase.
 
-The Duna/Ike landers stop at `LANDING_REVIEW` after capture (Duna70km, Ike25km).
+The Duna/Ike landers stop at `LANDING_REVIEW` after capture (Duna 70 km, Ike 25 km).
 The Kerbin lander uses the same review after100km polar parking and shaping.
 They aim for solar power once and return to the prompt until you choose a site.
-They do not automatically choose coordinates or start a deorbit. After reviewing
-the survey, select a waypoint on the current body and run:
+They wait for you to choose coordinates before planning a deorbit.
+
+**On Ike**, tag the transfer separator `lander_decoupler`. For older Espoir
+landers, reboot with a link to refresh the generated mission settings.
+At the idle review prompt at 1×, with Abort clear and the transfer stage
+still attached, run this once if its separator has no tag.
+
+```ks
+RUNPATH("0:/cmd/taglander.ks").
+```
+
+Check for `Tagged` before proceeding. This audits the entire next stage and
+labels the unique compatible separator without firing it. Resolve any
+refusal in orbit. Keep the CPU, roof panel, batteries, antennas, landing
+engines and legs on the retained side.
+
+After reviewing the survey, select a waypoint on the current body. The
+first command locks the exact coordinates and the reboot starts planning
+and can execute a validated burn.
 
 ```ks
 RUNPATH("0:/cmd/landsite.ks").
@@ -2639,7 +2656,7 @@ requires chutes and measured deorbit fuel plus50m/s reserve; strong touchdown
 thrust is optional.
 The planner still validates reachability, terrain, light and radio before a burn.
 
-For a steep waypoint on **Espoir Mun C1**, activate navigation to the
+For a steep waypoint on **Espoir Mun C1 or Ike**, activate navigation to the
 waypoint and run the following from idle `LANDING_REVIEW` or `LAND_DEORBIT`
 with no node. Each call searches within 1,000 m of the active waypoint
 on the current body, even when a different site was previously saved.
@@ -2660,13 +2677,20 @@ separate site scanning disabled. After **Landing site saved**, run `REBOOT.`
 to plan. A failed search leaves the previous target intact. The radius bounds
 the chosen aim point. Actual touchdown accuracy depends on the descent.
 
-The Duna/Ike landers require sunlight and direct Kerbin elevation of at least15degrees.
-Ike also checks whether Duna blocks the ray to Kerbin. No relay coverage is
-assumed. These are geometric checks, not proof of antenna range or ridge
-clearance. Provide each probe with its own suitable direct antenna array.
-An unsuitable fixed site retains orbit for operator review; no substitute site
-is silently selected. `ike_lander` remains a one-way soft lander and retains its
-650m/s capture reserve.
+The Duna and Ike landers require sunlight and direct Kerbin elevation of
+at least 15°. Ike also checks Duna eclipses and occultation of Kerbin.
+The roof panel favors high Sun. Ike requires at least 30° elevation
+through the sampled ±300 s window and favors passes closer to 90°.
+Select a lower latitude if the Sun stays too low. Check actual antenna
+range and local ridge shadows separately.
+
+Ike ranks eight passes over two rotations. The planner allows up to
+110 m/s of normal correction, prefers 250 m cross-track error and caps it
+at 2 km. A powered forecast must still pass the 1,500 m approach tolerance
+and leave 700 m/s on the retained stage. Before committing, the probe
+checks the local descent files and requires at least `SOLAR_HOLD_EC`
+(75% by default) at the final pre-burn check. A failed power check
+preserves the node. Recharge and review it before retrying.
 
 The local `kerbin_lander` also requires a sunlit site, but does not apply the
 moon-to-Kerbin center/horizon test while already at Kerbin. Actual communication
@@ -2686,13 +2710,13 @@ staging is added. Use chutes suitable for the actual craft mass. Survived land
 or water touchdown can enter the600s science session. Native Kerbin targeting,
 chute performance and engine assistance remain to be flight-tested.
 
-Landing reuses the powered-lead model, economy braking and terrain checks.
-Normal site slope is5degrees; the existing15degree emergency diversion is
-allowed only after normal search fails. SCANsat site refinement is opportunistic;
-the lander need not carry a scanner. No return stage or RO9 role tags are assumed,
-and proactive fueled-stage disposal is disabled. Retain the CPU, power, antennas,
-landing engine and legs together, with Ike surface TWR preferably around2 or more.
-Capture's650m/s reserve is a planning floor, not a measured landing guarantee.
+The one-way Ike lander uses the transfer engine for main braking.
+The tagged handoff requires confirmed cutoff, a safe stage layout,
+ballistic disposal, flare clearance and sufficient lander fuel. Aim for
+Ike surface TWR of 2 or more on the landing engines. The 650 m/s capture
+reserve alone cannot guarantee a landing. The fixed site keeps its 5°
+slope limit. To explicitly search within 500 m, use
+`RUNPATH("0:/cmd/landsite.ks",500).` in place of the exact site command.
 
 #### Manual science on Espoir landers
 
