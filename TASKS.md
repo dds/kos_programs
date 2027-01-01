@@ -45,6 +45,9 @@ original investigations, completed changes and superseded plans. Use the
 - [ ] **4A1 Kerbin checkout** — Fly with one Kerbal. Confirm contract credit
   above 1,500 km, the direct apoapsis burn, predicted KSC miss, Onion separation
   in vacuum, entry speeds at 70 km and actual touchdown coordinates.
+  On an uncrewed Tundra return, reboot during a scheduled departure burn wait.
+  Check for `scheduled-unflown`, one budget charge and the next orbit check.
+  The 3.11 source replay covers the 28.842 and 701.097 m/s maneuvers.
 - [ ] **4A qualification** — Run the [moon flight tests](README.md#4a-lander-qualification)
   uncrewed on 4A1. Parking reached 84.894 × 85.106 km at UT 7506531.
   Record stage 3 Torch delta-v, verify tagged stage 2 separation and Pug
@@ -130,7 +133,7 @@ original investigations, completed changes and superseded plans. Use the
   transfer. Boot 029 held at the elliptic Ike encounter. Source tests using
   the UT 9584657 snapshot cover 69.724 km Pe, capture and the polar turn.
   Boot 032 scheduled 113.56 m/s to 70 km. Boot 033 expected 90 km after
-  SOI entry. Verify the retained burn resumes, no exit remains and SHAPE
+  SOI entry. Boot 035 resumed that node. Verify no exit remains and SHAPE
   reaches 70 × 90 km polar under the 450 m/s cap. New plans aim for 90 km Ap.
   Surveyor2 boot 028
   held the old 2,880 km Ap node with no onward encounter. Verify the

@@ -1393,9 +1393,21 @@ LOCAL FUNCTION _runShapePhase {
     IF _shapeInterruptedHold(phaseLabel) { RETURN. }
 
     LOCAL burns IS 0.
+    LOCAL checkout IS phaseLabel = "DEPARTURE_SHAPE" AND xferSeq:CONTAINS("ALTITUDE_CHECK").
+    IF checkout AND HASNODE {
+        LOCAL flown IS checkoutResumeShape().
+        IF NOT flown AND maneuverBurnInterrupted() { SET flown TO _shapeRecoverResidual(phaseLabel). }
+        IF NOT flown OR phaseShouldYield OR ABORT OR HASNODE { yieldToPrompt(). RETURN. }
+        SET burns TO 1.
+        WAIT 2.
+        IF HASNODE OR NOT checkoutShapeReady() { yieldToPrompt(). RETURN. }
+    }
     UNTIL shapeConverged(targets) OR burns >= MAX_SHAPE_BURNS {
         IF NOT _shapePlanningReady() { yieldToPrompt(). RETURN. }
-        UNTIL NOT HASNODE { REMOVE NEXTNODE. WAIT 0.1. }
+        UNTIL NOT HASNODE {
+            IF checkout { yieldToPrompt(). RETURN. }
+            REMOVE NEXTNODE. WAIT 0.1.
+        }
         LOCAL planned IS shapeNextBurn(targets).
         IF planned = 0 {
             mLogWarn(phaseLabel + ": no further burn plannable"
@@ -1414,6 +1426,9 @@ LOCAL FUNCTION _runShapePhase {
             }
             IF NOT _shapeNodeTimingReady(NEXTNODE) { yieldToPrompt(). RETURN. }
             IF NOT _shapeReserveBurn(NEXTNODE) { RETURN. }
+            IF checkout {
+                stateSet("burn_checkout_node",LIST(NEXTNODE:TIME,NEXTNODE:RADIALOUT,NEXTNODE:NORMAL,NEXTNODE:PROGRADE)).
+            }
             mLog("STATS shape execution label=" + planned["label"]
                 + " dv=" + NEXTNODE:DELTAV:MAG + " minimumDv=" + SHAPE_MIN_BURN_DV
                 + " eta=" + ROUND(NEXTNODE:ETA,1) + _errorSummary(shapeErrors(targets))).
@@ -1441,6 +1456,7 @@ LOCAL FUNCTION _runShapePhase {
             IF NOT success {
                 IF _shapeInterruptedHold(phaseLabel) { RETURN. }
                 SET retries TO retries + 1.
+                IF checkout AND HASNODE { yieldToPrompt(). RETURN. }
                 IF retries >= MAX_RETRIES {
                     mLogError(phaseLabel + ": burn " + planned["label"]
                         + " failed after " + retries + " attempts — halting.").
@@ -1448,7 +1464,10 @@ LOCAL FUNCTION _runShapePhase {
                 }
                 mLog(phaseLabel + ": burn missed (attempt " + retries + ") — replanning.").
                 WAIT 10.
-                UNTIL NOT HASNODE { REMOVE NEXTNODE. WAIT 0.1. }
+                UNTIL NOT HASNODE {
+                    IF checkout { yieldToPrompt(). RETURN. }
+                    REMOVE NEXTNODE. WAIT 0.1.
+                }
                 IF NOT _shapePlanningReady() { yieldToPrompt(). RETURN. }
                 LOCAL replanned IS shapeNextBurn(targets).
                 IF replanned = 0 { SET success TO TRUE. }

@@ -228,6 +228,15 @@ pass with a Trajectories prediction within 15 km of KSC and Pe of 37–43 km.
 If none qualifies it holds in orbit. Capsule separation and parachute
 descent can shift the actual landing.
 
+If the 4A1 checkout or Tundra flight stops during a scheduled
+`DEPARTURE_SHAPE` coast, keep the original node and run `REBOOT.` at 1×
+with at least 60 seconds to ignition. Look for
+`STATS departure_shape resume status=scheduled-unflown`. The phase checks
+the flight, maneuver, predicted orbit and remaining fuel again before
+ignition. It counts the existing reservation once. A started burn still
+uses the interrupted-burn checks. If held, inspect
+`RUNPATH("0:/cmd/burnreport.ks").` before changing the node.
+
 For a 4A1 that already reached `DONE` on Minmus, see [return from the surface](#4a1-moon-science-and-return).
 
 For the landing mission, tag the separator between the lander and

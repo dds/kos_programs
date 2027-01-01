@@ -41,13 +41,78 @@ LOCAL FUNCTION _checkoutLowerOrbit {
     RETURN TRUE.
 }
 
+LOCAL FUNCTION _checkoutOrbitReady {
+    RETURN _checkoutCrew() AND sampleOnionReady(FALSE) AND sampleControlsIdle()
+        AND ADDONS:TR:AVAILABLE AND ADDONS:TR:ISVERTWOTWO
+        AND SHIP:STATUS = "ORBITING" AND NOT SHIP:ORBIT:HASNEXTPATCH
+        AND SHIP:PERIAPSIS > SHIP:BODY:ATM:HEIGHT AND SHIP:AVAILABLETHRUST > 0.
+}
+
+// The shape ledger was charged before the executor entered solar coast.
+// Only reuse a single, never-started apsis burn for this exact flight.
+LOCAL FUNCTION _checkoutScheduled {
+    PARAMETER nd.
+    IF NOT HASNODE OR ALLNODES:LENGTH <> 1 OR NEXTNODE <> nd OR phaseShouldYield
+            OR stateGet("phase","") <> "DEPARTURE_SHAPE"
+            OR stateGet("burn_phase","") <> "DEPARTURE_SHAPE"
+            OR stateGet("burn_pending","") <> "true" OR stateGet("burn_started","") <> "false"
+            OR stateGet("burn_status","") <> "" OR stateGet("burn_body","") <> "Kerbin"
+            OR stateGet("burn_mission_id","") <> stateGet("mission_id","")
+            OR stateGetNum("burn_launch_time",-1) <> stateGetNum("launch_time",0)
+            OR stateGet("shape_budget_id","") <> "Kerbin:"+stateGetNum("launch_time",0) { RETURN FALSE. }
+    LOCAL cost IS nd:DELTAV:MAG.
+    LOCAL spent IS stateGetNum("shape_budget_spent",-1).
+    LOCAL available IS STAGE:DELTAV:VACUUM.
+    IF NOT (ABS(nd:TIME-stateGetNum("burn_node_time",-1)) < 0.5
+            AND ABS(cost-stateGetNum("burn_dv",-1)) < 0.001
+            AND cost > 0 AND cost >= SHAPE_MIN_BURN_DV AND cost < 1e30
+            AND spent+0.001 >= cost AND spent < 1e30
+            AND (SHAPE_DV_CAP < 0 OR cost <= SHAPE_DV_CAP)
+            AND (SHAPE_TOTAL_DV_CAP < 0 OR spent <= SHAPE_TOTAL_DV_CAP)
+            AND available >= cost+SHAPE_RESERVE_DV AND available < 1e30) { RETURN FALSE. }
+    LOCAL stamp IS stateGet("burn_checkout_node",LIST()).
+    IF stamp:LENGTH = 0 {
+        // Older saves recorded time and magnitude only. Require a tangent burn.
+        IF NOT (ABS(nd:NORMAL) < 0.001 AND ABS(nd:RADIALOUT) < 0.001) { RETURN FALSE. }
+    } ELSE IF NOT (stamp:LENGTH = 4 AND ABS(nd:TIME-stamp[0]) < 0.001
+            AND ABS(nd:RADIALOUT-stamp[1]) < 0.001 AND ABS(nd:NORMAL-stamp[2]) < 0.001
+            AND ABS(nd:PROGRADE-stamp[3]) < 0.001) { RETURN FALSE. }
+    LOCAL path_ IS nd:ORBIT.
+    IF path_:BODY <> SHIP:BODY OR path_:HASNEXTPATCH
+            OR NOT (path_:ECCENTRICITY >= 0 AND path_:ECCENTRICITY < 1
+                AND path_:PERIAPSIS >= shapePeFloor() AND path_:APOAPSIS >= path_:PERIAPSIS
+                AND path_:APOAPSIS+SHIP:BODY:RADIUS < SHIP:BODY:SOIRADIUS) { RETURN FALSE. }
+    LOCAL apOk IS ABS(path_:APOAPSIS-DEPART_AP) <= SHAPE_ALT_TOL.
+    LOCAL peOk IS ABS(path_:PERIAPSIS-DEPART_PE) <= SHAPE_ALT_TOL.
+    RETURN (peOk AND ABS(SHIP:PERIAPSIS-DEPART_PE) > SHAPE_ALT_TOL
+            AND nd:PROGRADE*(DEPART_PE-SHIP:PERIAPSIS) > 0
+            AND (apOk OR ABS(path_:APOAPSIS-SHIP:APOAPSIS) <= SHAPE_ALT_TOL))
+        OR (apOk AND ABS(SHIP:APOAPSIS-DEPART_AP) > SHAPE_ALT_TOL
+            AND nd:PROGRADE*(DEPART_AP-SHIP:APOAPSIS) > 0
+            AND (peOk OR ABS(path_:PERIAPSIS-SHIP:PERIAPSIS) <= SHAPE_ALT_TOL)).
+}
+
+LOCAL FUNCTION _checkoutIgnition {
+    PARAMETER nd.
+    RETURN _checkoutOrbitReady() AND _checkoutScheduled(nd)
+        AND (stateGet("mission_id","") <> "kerbin_tundra_north" OR _checkoutReached()).
+}
+
+GLOBAL FUNCTION checkoutResumeShape {
+    LOCAL startUt IS stateGetNum("burn_start_time",-1).
+    IF NOT HASNODE OR NOT (startUt >= TIME:SECONDS+60 AND startUt <= NEXTNODE:TIME)
+            OR NOT _checkoutIgnition(NEXTNODE) {
+        mLogError("DEPARTURE_SHAPE: check saved node, budget and 60s ignition lead. Maneuver retained.").
+        RETURN FALSE.
+    }
+    mLogSummary("STATS departure_shape resume status=scheduled-unflown dv="+NEXTNODE:DELTAV:MAG
+        +" spent="+stateGetNum("shape_budget_spent",0)).
+    RETURN executeManeuver(0,_checkoutIgnition@,TRUE).
+}
+
 GLOBAL FUNCTION checkoutShapeReady {
-    IF NOT _checkoutCrew() OR NOT sampleOnionReady(FALSE) OR NOT sampleControlsIdle()
-            OR NOT ADDONS:TR:AVAILABLE OR NOT ADDONS:TR:ISVERTWOTWO
-            OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
-            OR SHIP:PERIAPSIS <= SHIP:BODY:ATM:HEIGHT OR SHIP:AVAILABLETHRUST <= 0
-            OR (HASNODE AND NOT maneuverBurnInterrupted()) {
-        mLogError("Checkout held. Check Trajectories 2.2+, crew, pod, orbit, maneuver and engine.").
+    IF NOT _checkoutOrbitReady() {
+        mLogError("Checkout held. Check Trajectories 2.2+, crew, pod, orbit, controls and engine.").
         RETURN FALSE.
     }
     IF stateGet("mission_id","") = "kerbin_tundra_north" { RETURN _checkoutLowerOrbit(). }

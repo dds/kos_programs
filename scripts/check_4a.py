@@ -167,7 +167,7 @@ def checkout(cfg, tundra):
     env["ADDONS"].TR.AVAILABLE = True
     # Replay each flight leg with real tangent nodes and two-body propagation.
     sim, goals, steps, burns, call = shape_fixture(kerbin,parking,parking)
-    sim.update(cfg,LEXICON=env["LEXICON"],SHAPE_INC=-1,SHAPE_LAN=-1,SHAPE_AOP=-1,SHAPE_BURN_TOLERANCE=-1)
+    sim.update(cfg,xferSeq=Items(cfg["SEQUENCE"]),LIST=env["LIST"],LEXICON=env["LEXICON"],SHAPE_INC=-1,SHAPE_LAN=-1,SHAPE_AOP=-1,SHAPE_BURN_TOLERANCE=-1)
     sim["SHIP"].DELTAV.VACUUM=1700
     goals.update(call("shapeTargetsWithPrefix",prefix="DEPART_"))
     sim.update(phaseLabel="DEPARTURE_SHAPE",prefix="DEPART_")
@@ -266,7 +266,7 @@ def checkout(cfg, tundra):
     assert env["checkoutShapeReady"]()
     ship.PERIAPSIS=tundra["SHAPE_PE"]
     sim,goals,steps,burns,call=shape_fixture(kerbin,ship.PERIAPSIS,ship.APOAPSIS)
-    sim.update(tundra,LEXICON=env["LEXICON"],SHAPE_RESERVE_DV=env["SHAPE_RESERVE_DV"],SHAPE_BURN_TOLERANCE=-1,
+    sim.update(tundra,xferSeq=Items(tundra["SEQUENCE"]),LIST=env["LIST"],LEXICON=env["LEXICON"],SHAPE_RESERVE_DV=env["SHAPE_RESERVE_DV"],SHAPE_BURN_TOLERANCE=-1,
                phaseLabel="DEPARTURE_SHAPE",prefix="DEPART_",_shapeCombinedApsides=lambda _:Zero(0))
     sim["SHIP"].DELTAV.VACUUM=1500
     goals.update(call("shapeTargetsWithPrefix",prefix="DEPART_"))
@@ -282,6 +282,97 @@ def checkout(cfg, tundra):
     saved["atmo_deorbit_plan"]["mission"]="kerbin_tundra_north"
     assert env["_checkoutCanRelease"]()
     print("PASS: Tundra crew continuity, visit, two-burn return, active fuel reserve and release ownership")
+
+
+def checkout_reboot(tundra):
+    """Replay 3.11's two saved orbits through the real phase entry and pre-ignition gate."""
+    import math
+    from check_sample_return import solar_fixture, bind
+    from check_survey_orbit import Orbit, Node
+    from check_relay_constellation import invoke
+    from check_shape_precision import execute
+
+    checkout_source = (ROOT/"lib/onion_checkout.ks").read_text()
+    shape = (ROOT/"lib/orbit_shape.ks").read_text()
+    executor = (ROOT/"lib/maneuver.ks").read_text()
+    for fault in ("set-pe","set-ap","vector","edit","time","late","unpaid","cap","total","reserve",
+                  "foreign","started","extra","wrong-way","abort","other-target","late-edit","late-abort"):
+        env,saved,body=solar_fixture()
+        body.NAME,body.ATM.EXISTS,body.SOIRADIUS=Text("Kerbin"),True,84159286
+        ship=env["SHIP"]
+        if fault=="set-ap":
+            a,e,mean,epoch=2607444.196858216,.7276348217942805,3.1782588080568206,9588493.859569468
+            ut,dv,lead,spent=9595450.356481941,701.09749596087431,46.37,1715.5881969959723
+        else:
+            a,e,mean,epoch=2661358.433281623,.6926361126408731,3.489611791723104,9574699.665313717
+            ut,dv,lead,spent=9588411.708888996,28.84195392397146,2.03,1014.4907008496165
+        rp=a*(1-e)
+        ship.ORBIT=Orbit(body,(rp,0,0),(0,math.sqrt(body.MU*(1+e)/rp),0),epoch)
+        ship.ORBIT.mean=mean
+        ship.STATUS="ORBITING"
+        ship.PERIAPSIS,ship.APOAPSIS=ship.ORBIT.PERIAPSIS,ship.ORBIT.APOAPSIS
+        ship.CREW,ship.ROOTPART=lambda:Items(),NS(UID="pod")
+        env["TIME"].SECONDS=ut-838
+        nd=Node(env,ut,0,0,-dv)
+        env["fixture_add"](nd)
+        launch=9529796.62007066
+        saved.update(phase="DEPARTURE_SHAPE",vehicle="4A1",mission_id="kerbin_tundra_north",
+                     launch_time=launch,checkout_pod="pod",checkout_crew="",lander_launch_crew=0,
+                     checkout_crossing=launch,shape_budget_id="Kerbin:"+str(launch),shape_budget_spent=spent,
+                     burn_phase="DEPARTURE_SHAPE",burn_pending="true",burn_started="false",
+                     burn_body="Kerbin",burn_mission_id="kerbin_tundra_north",burn_launch_time=launch,
+                     burn_node_time=ut,burn_start_time=ut-lead,burn_dv=dv+1e-7)
+        events=[]
+        bind(env,checkout_source,invoke)
+        def run_shape(phase,prefix):
+            env.update(phaseLabel=phase,prefix=prefix)
+            execute("_runShapePhase",env)
+        env.update(tundra,xferSeq=Items(tundra["SEQUENCE"]),stateGetNum=saved.get,
+                   ADDONS=NS(TR=NS(AVAILABLE=True,ISVERTWOTWO=True)),sampleOnionReady=lambda _:True,
+                   mLogError=lambda *_:None,mLogSummary=lambda *_:None,fixture_delegate=lambda f:f,
+                   yieldToPrompt=lambda:events.append("hold"),nextPhase=lambda _:events.append("advance"),
+                   shapePeFloor=lambda:80000,_peFloor=lambda:80000,_shapePlanningReady=lambda:True,
+                   shapeTargetsWithPrefix=lambda _:env["LEXICON"]("AP",110000,"PE",110000),
+                   shapeConverged=lambda _:abs(ship.APOAPSIS-110000)<2000,
+                   shapeNextBurn=lambda _:events.append("plan") or 0,
+                   shapeErrors=lambda _:None,orbitSummary=lambda:None,MAX_SHAPE_BURNS=12,
+                   SHAPE_BURN_TOLERANCE=-1,_shapeRecoverResidual=lambda _:False,
+                   maneuverBurnInterrupted=lambda:invoke(executor,"maneuverBurnInterrupted",env),
+                   _shapeInterruptedHold=lambda phase:invoke(shape,"_shapeInterruptedHold",env,phase),
+                   _runShapePhase=run_shape)
+        if fault=="vector":saved["burn_checkout_node"]=Items([ut,0,0,-dv])
+        if fault=="edit":saved["burn_checkout_node"]=Items([ut,1,0,-dv])
+        if fault=="time":nd.TIME+=1
+        if fault=="late":env["TIME"].SECONDS=ut-lead-59
+        if fault=="unpaid":saved["shape_budget_spent"]=0
+        if fault=="cap":env["SHAPE_DV_CAP"]=20
+        if fault=="total":env["SHAPE_TOTAL_DV_CAP"]=1000
+        if fault=="reserve":env["STAGE"].DELTAV.VACUUM=849
+        if fault=="foreign":saved["burn_launch_time"]-=1
+        if fault=="started":saved["burn_started"]="true"
+        if fault=="extra":env["ALLNODES"].append(nd)
+        if fault=="wrong-way":nd.PROGRADE=dv
+        if fault=="abort":env["ABORT"]=True
+        if fault=="other-target":env.update(DEPART_PE=125000,DEPART_AP=125000)
+        def burn(limit,guard,retain):
+            assert retain and limit==0 and env["NEXTNODE"] is nd
+            env["TIME"].SECONDS=ut-lead
+            if fault=="late-edit":nd.NORMAL=1
+            if fault=="late-abort":env["ABORT"]=True
+            if not guard(nd):return False
+            events.append("burn")
+            ship.ORBIT=nd.ORBIT
+            ship.PERIAPSIS,ship.APOAPSIS=ship.ORBIT.PERIAPSIS,ship.ORBIT.APOAPSIS
+            env["fixture_remove"](nd)
+            return True
+        env["executeManeuver"]=burn
+        before=saved.copy()
+        invoke(shape,"phaseDepartureShape",env)
+        assert saved==before,fault
+        if fault=="set-ap":assert events==["burn","advance"],events
+        elif fault in ("set-pe","vector"):assert events[:2]==["burn","plan"],events
+        else:assert events==["hold"] and nd.alive and env["HASNODE"],(fault,events)
+    print("PASS: 3.11 reboot resumes both apsis burns without a second debit, preserves unsafe or edited nodes")
 
 
 def moon_return(cfg, body, reserve, parking):
@@ -500,6 +591,7 @@ def mun_touchdown(profile):
 if __name__ == "__main__":
     onion, pea = profiles("4A1"), profiles("4A2")
     checkout(onion["kerbin_checkout"],onion["kerbin_tundra_north"])
+    checkout_reboot(onion["kerbin_tundra_north"])
     moon_return(onion["mun_lander_return"], "Mun", 1100, 10000)
     mun_touchdown(onion["mun_lander_return"])
     moon_return(onion["minmus_lander"], "Minmus", 700, 15000)
