@@ -32,7 +32,7 @@ class Counter:
 def environment(oracle, cap=10, budget=64):
     counter, trials = Counter(), []
     env = dict(LEXICON=lambda *xs:Lex(zip(xs[::2],xs[1::2])),TIME=NS(SECONDS=0), ABORT=False,TERRAIN_VALIDATE=False,
-               SHIP=NS(DELTAV=NS(VACUUM=1000),STATUS='UNKNOWN'),HASNODE=False,
+               SHIP=NS(DELTAV=NS(VACUUM=1000),STATUS='UNKNOWN',BODY=NS(NAME='Mun')),HASNODE=False,
                TARGET_DEORBIT_NORMAL_DV_CAP=cap, TARGET_DEORBIT_MAX_EVALUATIONS=budget, TARGET_DEORBIT_RESERVE_DV=0,
                TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS=0, DEORBIT_CROSSTRACK_AUTHORITY_KM=0,
                LANDING_POWERED_LEAD=0, LANDING_FLEXIBLE_SITE=0,

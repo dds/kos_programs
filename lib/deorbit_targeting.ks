@@ -126,6 +126,12 @@ GLOBAL FUNCTION targetedDeorbitAt {
     LOCAL desiredDownfield IS seedPolicy["AIM"].
     LOCAL minDownfield IS seedPolicy["MIN"].
     LOCAL maxDownfield IS seedPolicy["MAX"].
+    // Widen only the starting search. The powered forecast replaces both
+    // bounds before a maneuver can be accepted or executed.
+    IF LANDING_POWERED_LEAD > 0 {
+        IF SHIP:BODY:NAME = "Minmus" { SET maxDownfield TO 40000. }
+        ELSE IF SHIP:BODY:NAME = "Mun" { SET maxDownfield TO 25000. }
+    }
     LOCAL minRetroDv IS 2.
     LOCAL seedRetroDv IS 15.
     LOCAL maxRetroDv IS MIN(120,_targetDeorbitBudget()).
@@ -191,6 +197,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
     LOCAL foundGeometry IS FALSE.
     LOCAL acceptedSolution IS FALSE.
     LOCAL widePreview IS FALSE.
+    LOCAL previewLead IS 0.
     LOCAL bestAccepted IS LEXICON("VALID", FALSE).
     LOCAL bestAcceptedGeometry IS LEXICON("VALID", FALSE).
     LOCAL bestAcceptedCross IS 999999999.
@@ -286,7 +293,10 @@ GLOBAL FUNCTION targetedDeorbitAt {
                         minLead, minRetroDv, maxRetroDv, seedRetroDv,
                         desiredDownfield, minDownfield, maxDownfield).
                 }
-                SET widePreview TO wide AND solved["VALID"] AND ABS(solved["UT"]-candidateUT) < 0.01
+                // Range/plane refinement can move the node off the original
+                // quarter turn. Keep it on the approaching half of this pass.
+                SET widePreview TO wide AND solved["VALID"]
+                    AND solved["UT"] >= window_["START"] AND solved["UT"] < passUT
                     AND _targetWidePreview(solved,minDownfield,maxDownfield).
                 LOCAL newClosest IS FALSE.
                 LOCAL merit IS _targetDeorbitMerit(solved, minDownfield, maxDownfield).
@@ -326,6 +336,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
 
                         IF widePreview OR _targetDeorbitRefineDone(solved,minDownfield,maxDownfield) {
                             SET acceptedSolution TO TRUE.
+                            IF widePreview { SET previewLead TO passUT-solved["UT"]. }
                             IF LANDING_POWERED_LEAD > 0 {
                                 mLog("STATS deorbit seed crossM=" + ROUND(crossTrack,0)
                                     + " downfieldM=" + ROUND(solved["DOWNFIELD"],0) + " widePreview=" + widePreview
@@ -502,7 +513,7 @@ GLOBAL FUNCTION targetedDeorbitAt {
             IF poweredPass = 1 AND poweredReason = "insufficient-braking-lead"
                     AND NOT leadPolicy["VALID"] AND _targetWidePassEnabled()
                     AND _deorbitEvaluations+4 <= TARGET_DEORBIT_MAX_EVALUATIONS {
-                SET timed TO _targetDeorbitTimeShift(solved,targetLat,targetLng,minLead,desiredDownfield,widePreview).
+                SET timed TO _targetDeorbitTimeShift(solved,targetLat,targetLng,minLead,desiredDownfield,previewLead).
             }
             IF timed["UT"] <> solved["UT"] {
                 SET solved TO timed.
@@ -1638,7 +1649,7 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
     PARAMETER targetLng.
     PARAMETER minLead.
     PARAMETER aim.
-    PARAMETER fromQuarterTurn.
+    PARAMETER previewLead.
     LOCAL period IS SHIP:ORBIT:PERIOD.
     IF NOT (period > 0 AND period < 1e30 AND SHIP:BODY:RADIUS > 0) { RETURN base. }
     LOCAL speed IS 2*CONSTANT:PI*SHIP:BODY:RADIUS/period.
@@ -1647,17 +1658,15 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
     LOCAL epoch IS base["UT"]+shiftSec.
     LOCAL retro IS base["RETRO"].
     LOCAL normalDv IS base["NORMAL"].
-    // The wide seed had a quarter orbit of lateral leverage. Shifting it
-    // later shortens the arc to the waypoint. Preserve the measured sign
-    // and estimate the new turn there, not at the remote ballistic impact.
-    IF fromQuarterTurn {
-        LOCAL leverage IS COS(360*shiftSec/period).
-        IF leverage <= 0 { RETURN base. }
-        SET normalDv TO MAX(-TARGET_DEORBIT_NORMAL_DV_CAP,
-            MIN(TARGET_DEORBIT_NORMAL_DV_CAP,normalDv/leverage)).
-    }
+    // Lateral leverage scales with sin(arc). Use the refined burn time
+    // for both arcs and never shift the impulse beyond the chosen pass.
     LOCAL forwardSpeed IS 0.
-    IF fromQuarterTurn {
+    IF previewLead > 0 {
+        IF shiftSec >= previewLead OR previewLead >= period/2 { RETURN base. }
+        LOCAL leverage IS SIN(360*(previewLead-shiftSec)/period).
+        IF NOT (leverage > 0) { RETURN base. }
+        SET normalDv TO MAX(-TARGET_DEORBIT_NORMAL_DV_CAP,
+            MIN(TARGET_DEORBIT_NORMAL_DV_CAP,normalDv*SIN(360*previewLead/period)/leverage)).
         SET forwardSpeed TO (POSITIONAT(SHIP,epoch+0.5)-POSITIONAT(SHIP,epoch-0.5)):MAG.
         SET retro TO _targetTurnRetro(base,forwardSpeed,normalDv).
         IF retro < 2 OR retro > 120 { RETURN base. }
@@ -1681,7 +1690,7 @@ LOCAL FUNCTION _targetDeorbitTimeShift {
         // far as the cross-track limit allows, leaving a preferred-width
         // margin for the measured response. Recheck both footprints below.
         LOCAL crossAim IS 0.
-        IF fromQuarterTurn AND trial["CROSS"] > 0 {
+        IF previewLead > 0 AND trial["CROSS"] > 0 {
             LOCAL room IS MAX(0,_targetDeorbitCrossAuthority(trial)-1000*TARGET_DEORBIT_PREFERRED_CROSSTRACK_KM).
             SET crossAim TO trial["SIGNED_CROSS"]/trial["CROSS"]*room.
         }

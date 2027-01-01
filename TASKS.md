@@ -37,6 +37,11 @@ original investigations, completed changes and superseded plans. Use the
   Check for `leadSec=333.6` after `leadSec=600.5` on the 12 km orbit, then
   verify the live powered forecast and preburn revalidation.
 
+- [ ] **4A1 Minmus Lander 3.9** — Boot 017 exhausted 64 trials before
+  powered validation. The 22.613 km and 22.682 km footprints now reach
+  the forecast in replay. Verify the live powered fit, remaining fuel and
+  preburn validation at the saved site (6.48344°, −66.71179°).
+
 - [ ] **Early Mun capture** — 4A1-Mun-Lander2.2 boot 011 lost alignment
   twice. Thrust resumed at 61.9° and the independent impulse limit stopped
   the 171.79 m/s burn with 33.20 m/s residual. The achieved 16.58 × 935.09 km

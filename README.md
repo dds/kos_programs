@@ -734,12 +734,15 @@ If a quarter-orbit turn falls short of the 10 km starting band, the planner
 tries a steeper 50° arc on the same pass while trials remain. It recalculates
 the sideways burn for that shorter arc. Both attempts share the 64 trials.
 
-On a fixed-site powered descent, uneven terrain can make the predicted
-impact jump across the entire 10–20 km starting band. If the quarter-orbit
-turn already meets the preferred cross-track goal, the planner can use the
-longer overshoot to estimate braking travel. Look for `STATS deorbit wide-preview`.
-Moving the burn later reduces the time available to turn toward the waypoint,
-so the planner recalculates the sideways impulse within its existing cap.
+Powered descent planning starts with a ballistic impact 10–40 km beyond
+the site on Minmus or 10–25 km on the Mun. The initial aim stays at 15 km.
+Other bodies and legacy ballistic missions keep the 10–20 km starting band.
+Uneven terrain can make the predicted impact jump across that entire band.
+On fixed-site missions, a longer overshoot that meets the preferred
+cross-track goal can still seed a braking estimate after timing refinement
+on the same approaching pass. Look for `widePreview=True` in
+`STATS deorbit seed`. The planner uses the remaining arc to the pass to
+recalculate the sideways impulse within its existing cap.
 The preview cannot authorize a burn. The full powered model must validate
 the resulting maneuver, including the approach distance and fuel reserve.
 If the 64 trials run out before any model check, the hold reports

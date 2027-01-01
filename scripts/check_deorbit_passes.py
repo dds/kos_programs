@@ -413,6 +413,69 @@ def check_arch_alternate_pass():
     print('PASS: C1.10 and C1.12 alternate passes preserve orbital energy across the turn and validate powered capture')
 
 
+def check_refined_powered_seeds():
+    # Boot 017 recorded the first two footprints. Only the first burn UT
+    # was logged. Other epochs and all powered responses are synthetic.
+    cfg=solver.read_settings((ROOT/'missions/4A1/minmus_lander.ks').read_text(),{})
+    for body,down,cross,used,preview in (
+            ('Minmus',22613,45,29,False),('Minmus',22682,77,60,False),
+            ('Minmus',40000,300,29,False),('Mun',25000,300,29,False),
+            ('Minmus',40001,45,29,True),('Mun',25001,45,29,True)):
+        env,orbit,count,_=fixture(body=='Mun',parking_radius=72555.52 if body=='Minmus' else 212000)
+        env.update(cfg)
+        env['TIME'].SECONDS=9740212
+        pass_ut=9805453.179
+        epoch=pass_ut-orbit.period/4+80.1
+        footprint=solver.impact(epoch,10.65,-15.14,down-15000,cross)
+        calls=[];nodes=[]
+        def refined(ut,pass_time,lat,lng,lead,aim,lo,hi,*args):
+            assert (aim,lo,hi)==(15000,10000,40000 if body=='Minmus' else 25000)
+            assert abs(ut-epoch)>80 and not calls
+            count.value=used
+            return footprint.copy()
+        def plan(ut,*args):
+            nodes.append(ut)
+            return ut
+        def forecast(ut,lat,lng,aim,measured):
+            assert ut==epoch and measured==down
+            calls.append(ut)
+            return solver.Lex(VALID=False,REASON='approach-reserve')
+        env.update(_targetDeorbitFixedPasses=lambda *a:PassList([dict(UT=pass_ut,ANGLE=6)]),
+                   _targetDeorbitWideSeed=refined,landingBrakeStack=lambda:dict(VALID=True),
+                   landingTerrainGrade=lambda *a:0,TAN=lambda a:math.tan(math.radians(a)),
+                   _planRetroNode=plan,fixture_remove_probe=nodes.remove,
+                   _readGeometricDeorbitNode=lambda *a:footprint.copy(),landingDeorbitLeadPolicy=forecast)
+        result=solver.planner_prefix(env,orbit.period,target_lat=6.48344,target_lng=-66.71179)
+        assert calls==[epoch] and count.value==used+1 and env['widePreview']==preview
+        assert result is False and not nodes and not env['poweredAccepted']
+        assert abs(env['previewLead']-((pass_ut-epoch) if preview else 0))<.01
+    print('PASS: 3.9 refined footprints and both powered band edges reach fresh forecasts, failed reserves hold without a node')
+
+
+def check_refined_turn_leverage():
+    env,orbit,count,_=fixture(False,parking_radius=72555.52)
+    env['SHIP'].ORBIT=NS(PERIOD=orbit.period)
+    env.update(TARGET_DEORBIT_NORMAL_DV_CAP=110,_targetDeorbitLightAccepted=lambda *a:True)
+    shift=100
+    lead=650.45
+    distance=shift*2*math.pi*60000/orbit.period
+    base=solver.impact(9804802.727,10.65,-15.14,40001-15000,45)
+    base['ERR']=-distance
+    aim=base['DOWNFIELD']+distance
+    def centered(ut,r,la,lo,t,a,n):
+        hit=solver.impact(ut,r,n,a-15000,0)
+        hit['ERR']=0
+        return hit
+    env['_evalGeometricDeorbitNode']=centered
+    move=lambda lead:env['_targetDeorbitTimeShift'](base,6.48,-66.71,120,aim,lead)
+    adjusted=move(lead)
+    assert abs(adjusted['UT']-base['UT']-shift)<.01
+    rate=2*math.pi/orbit.period
+    assert abs(adjusted['NORMAL']*math.sin(rate*(lead-shift))-base['NORMAL']*math.sin(rate*lead))<1e-6
+    assert move(shift-1)==base and move(orbit.period/2)==base
+    print('PASS: timing correction uses the refined arc and cannot shift beyond the selected pass')
+
+
 def check_wide_preview_guards():
     env,_,count,trials=fixture()
     env.update(fleet.profile('mun_lander_return'))
@@ -499,7 +562,7 @@ def check_timing_refusals():
         base=solver.impact(1000,30,0,12379-15000,679)
         base['ERR']=-81731
         before=base.copy()
-        result=env['_targetDeorbitTimeShift'](base,33.48,30.29,120,94110,False)
+        result=env['_targetDeorbitTimeShift'](base,33.48,30.29,120,94110,0)
         assert result==base==before and 1<=count.value<=3,fault
     print('PASS: invalid timing proposals preserve the original seed under geometry, budget, light, lead and abort guards')
 
@@ -749,6 +812,8 @@ if __name__=='__main__':
     check_arch_pass()
     check_c112_wide_pass()
     check_arch_alternate_pass()
+    check_refined_powered_seeds()
+    check_refined_turn_leverage()
     check_wide_preview_guards()
     check_arch_late_seed()
     check_timing_refusals()
