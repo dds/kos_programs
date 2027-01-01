@@ -274,6 +274,43 @@ def check_duna_lander2():
     print('PASS: Duna Lander2 and Surveyor1 skips hand off to SOI coast, preserving capture, plane, Ike and fuel gates')
 
 
+def check_ike_carrier_duna_approach():
+    # Espoir-Ike-Lander3 boot 020. The removed node predicted 87.7 km.
+    # Only the unburned 94.14 km encounter can justify proceeding.
+    for name in ('ike_lander','ike_orbital_surveyor'):
+        env,saved,events,alarms,duna,hit,node,removed,cfg=lander_fixture(name)
+        assert cfg['CAPTURE_PE']==85000 and cfg['BPLANE_PE_TOL']==5000
+        assert cfg['TARGET_AP']==1600000 and cfg['MISSION_ASSIST_ROUTE'][0]['MAX_PE']==90000
+        saved['mission_id']=name
+        saved['bplane_retry_wait'].update(mission=name,target='Duna',checkpoint='final')
+        duna.NAME,duna.RADIUS,duna.SOIRADIUS,duna.MU='Duna',320000,47921949,3.0136321e11
+        duna.ATM.EXISTS=True
+        env['SHIP'].BODY.ATM.EXISTS=False
+        env['SHIP'].DELTAV.VACUUM=2716.5
+        env['TIME'].SECONDS=9834512.1
+        hit['entryUt']=9835411.32
+        patch=hit['patch']
+        patch.ETA=mid.EventEta(env['TIME'],9879003.58)
+        patch.PERIAPSIS,patch.INCLINATION,patch.ECCENTRICITY=94140,.84,2.589695
+        node.DELTAV.MAG=.187161
+        cost=function_body(mid.SOURCE,'bplaneCaptureCost').replace('PARAMETER patch, targetBody.','')
+        env['bplaneCaptureCost']=lambda p,t:run(cost,dict(env,patch=p,targetBody=t))
+        assert abs(env['bplaneCaptureCost'](patch,duna)-522.07)<.1
+        assert not env['_bplaneCurrentCorridorOk'](duna,85000,0,-1)
+        run(function_body(mid.SOURCE,'phaseRefineBplane'),env)
+        assert saved['phase']=='COAST_2HALF' and 'bplane_retry_wait' not in saved
+        assert alarms['SOI Duna'][0]==hit['entryUt'] and not env['phaseShouldYield']
+        assert removed==[node] and not env['HASNODE']
+        for pe,ok in ((79999,False),(80000,True),(94140,True),(95000,True),(95001,False)):
+            patch.PERIAPSIS=pe
+            assert env['capturePeriapsisOk'](pe)==ok
+            assert env['_bplaneMinimumArrivalOk'](duna,85000,0,-1)==ok
+        patch.PERIAPSIS=94140
+        env['SHIP'].DELTAV.VACUUM=522+cfg['BPLANE_TRIM_RESERVE_DV']-1
+        assert not env['_bplaneMinimumArrivalOk'](duna,85000,0,-1)
+    print('PASS: Ike carriers retain 85 km Duna aim and skip the 0.1872 m/s trim at 94.14 km with fuel and SOI checks')
+
+
 def check_ike_surveyor2():
     # Boot 035 tried twice. Either converged trim should end refinement.
     cfg=fleet_profile('ike_orbital_surveyor')
@@ -340,6 +377,7 @@ if __name__=='__main__':
     check_reported_lander_upper_miss()
     check_lander_plane_handoff()
     check_duna_lander2()
+    check_ike_carrier_duna_approach()
     check_ike_surveyor2()
     check_capture_corridor_fences_minimum_handoff()
     check_capture_config_loading()

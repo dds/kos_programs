@@ -2583,7 +2583,10 @@ not enable automatic warp. A linked reboot loads solar into the XING band;
 no installed bootstrap replacement is needed.
 
 Espoir Ike launch profiles target an 85 km Pe / 1,600 km Ap powered Duna
-capture orbit. This puts Ap about 134 km inside the nearest edge of Ike's
+capture orbit. The solver still aims within 5 km of 85 km. If the trim
+is 0.3 m/s or smaller, the unburned approach can proceed at 80–95 km Pe
+after encounter and fuel checks. The direct assist route retains its
+80–90 km Duna window. The parking Ap is about 134 km inside the nearest edge of Ike's
 sphere of influence. A higher capture could lead directly to an unplanned
 Ike flyby and ejection. CAPTURE checks for an onward encounter before
 waiting and again at ignition. For a previously scheduled 2,880 km Ap node,
