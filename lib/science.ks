@@ -7,13 +7,6 @@ GLOBAL AUTO_TRANSMIT IS 1.
 GLOBAL SCIENCE_OPS_HOLD IS 0.
 GLOBAL SCIENCE_OPS_RUN_ALL IS 1.
 GLOBAL SCIENCE_SURVEY_POINTS IS LIST().
-GLOBAL SCANSAT_POWER_GUARD IS 0.
-GLOBAL SCANSAT_POWER_LOW IS 0.2.
-GLOBAL SCANSAT_POWER_RESUME IS 0.5.
-GLOBAL SCANSAT_TARGET_COVERAGE IS -1.
-GLOBAL SCANSAT_REQUIRED_TYPES IS LIST().
-GLOBAL SCANSAT_AREA_CHECK IS 0.
-GLOBAL SOLAR_REORIENT_PERIOD IS 0.
 GLOBAL SCI_LOG_INTERVAL IS 60.
 GLOBAL EVA_BIOMES IS "".
 
@@ -212,64 +205,6 @@ GLOBAL FUNCTION phaseScienceOpsLow {
     phaseScienceOps().
 }
 
-GLOBAL FUNCTION scienceStartScanners {
-    IF NOT ADDONS:SCANSAT:AVAILABLE {
-        mLogWarn("SCANsat not available.").
-        RETURN.
-    }
-    // Event names drift across SCANsat versions — match any event
-    // containing start+scan instead of guessing exact strings
-    // (flight-found: the hardcoded list fired nothing on modules
-    // that were demonstrably off). When a module matches nothing,
-    // its real event names are dumped to the log.
-    LOCAL started IS 0.
-    LOCAL found IS 0.
-    FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("SCANsat") {
-            SET found TO found + 1.
-            LOCAL modu IS p:GETMODULE("SCANsat").
-            LOCAL fired IS FALSE.
-            FOR evName IN modu:ALLEVENTNAMES {
-                LOCAL evLower IS evName:TOLOWER.
-                IF evLower:CONTAINS("start") AND evLower:CONTAINS("scan") {
-                    modu:DOEVENT(evName).
-                    SET started TO started + 1.
-                    SET fired TO TRUE.
-                }
-            }
-            IF NOT fired {
-                mLog("SCANsat module on " + p:TITLE + " events: "
-                    + modu:ALLEVENTNAMES:JOIN(" | ")).
-            }
-        }
-    }
-    mLog("SCANsat: " + found + " module(s), " + started
-        + " start event(s) fired.").
-    IF found = 0 {
-        mLogWarn("No SCANsat modules on this vessel — is the CPU on"
-            + " the carrier instead of the mapper?").
-    }
-    HUDTEXT("SCANsat scanning started", 3, 2, 13, CYAN, FALSE).
-}
-
-GLOBAL FUNCTION scienceStopScanners {
-    IF NOT ADDONS:SCANSAT:AVAILABLE { RETURN. }
-    LOCAL stopped IS 0.
-    FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("SCANsat") {
-            LOCAL modu IS p:GETMODULE("SCANsat").
-            FOR evName IN modu:ALLEVENTNAMES {
-                LOCAL evLower IS evName:TOLOWER.
-                IF evLower:CONTAINS("stop") AND evLower:CONTAINS("scan") {
-                    modu:DOEVENT(evName).
-                    SET stopped TO stopped + 1.
-                }
-            }
-        }
-    }
-    mLog("SCANsat: " + stopped + " stop event(s) fired.").
-}
-
 // Coverage per scan type from the Kos-Scansat addon:
 // GETCOVERAGE(body, type) returns 0-100. -1 list = unavailable.
 GLOBAL FUNCTION scienceScanCoverage {
@@ -285,12 +220,12 @@ GLOBAL FUNCTION scienceScanCoverage {
 }
 
 GLOBAL FUNCTION scienceScanStatus {
+    PARAMETER cov IS scienceScanCoverage().
     IF NOT ADDONS:SCANSAT:AVAILABLE {
         mLogWarn("SCANsat not available.").
         RETURN.
     }
     LOCAL line IS "".
-    LOCAL cov IS scienceScanCoverage().
     FOR t IN cov:KEYS {
         IF cov[t] > 0 { SET line TO line + t + "=" + ROUND(cov[t], 1) + "% ". }
     }
@@ -370,159 +305,4 @@ GLOBAL FUNCTION phaseEvaScience {
     mLog("EVA_SCIENCE: no automated flow yet — manual ops.").
     mLog("Advance with: RUNPATH('0:/cmd/setphase.ks', '<next>').").
     yieldToPrompt().
-}
-
-// ============================================================
-// scansatDutyCycle — duty-cycle the scanners on battery state:
-// OFF below SCANSAT_POWER_LOW (30%), ON above
-// SCANSAT_POWER_RESUME (60%). Charge on the held solar attitude,
-// scan in bursts, repeat until the map is done. Survives time
-// warp (game-time waits, no warp-killing alarms) so 5-10x grinds
-// out full coverage.
-// ============================================================
-// Area check: TRUE when the terrain below still needs scanning —
-// any active scan type missing from COMPLETEDSCANS at the current
-// position. Unknown active set or unreadable API = keep scanning.
-LOCAL FUNCTION _scanAreaUnscanned {
-    PARAMETER activeTypes.
-    IF activeTypes:LENGTH = 0 { RETURN TRUE. }
-    LOCAL doneHere IS ADDONS:SCANSAT:COMPLETEDSCANS(SHIP:BODY, SHIP:GEOPOSITION).
-    IF NOT doneHere:ISTYPE("List") { RETURN TRUE. }
-    FOR t IN activeTypes {
-        IF NOT doneHere:CONTAINS(t) { RETURN TRUE. }
-    }
-    RETURN FALSE.
-}
-
-GLOBAL FUNCTION scansatDutyCycle {
-    LOCAL lowFrac IS 0.30.
-    LOCAL resumeFrac IS 0.60.
-    SET lowFrac TO SCANSAT_POWER_LOW.
-    SET resumeFrac TO SCANSAT_POWER_RESUME.
-    mLog("Scan duty cycle: OFF below " + ROUND(lowFrac * 100, 0)
-        + "%, ON above " + ROUND(resumeFrac * 100, 0)
-        + "%, and only over unmapped terrain. Warp away.").
-
-    // Active scan types are detected empirically: whichever
-    // types' coverage RISES after the cycle starts is what our
-    // scanners collect. When every active type reaches
-    // SCANSAT_TARGET_COVERAGE (95%), the map is done — scanners
-    // off, cycle ends itself.
-    LOCAL targetCov IS 95.
-    IF SCANSAT_TARGET_COVERAGE >= 0 {
-        SET targetCov TO SCANSAT_TARGET_COVERAGE.
-    }
-    LOCAL baseline IS scienceScanCoverage().
-    LOCAL active IS LIST().
-    LOCAL mapDone IS FALSE.
-
-    // Deterministic start: scanners may be on OR off on entry —
-    // force OFF so the bookkeeping matches reality; the loop
-    // brings them up when both gates pass.
-    scienceStopScanners().
-    LOCAL scansOn IS FALSE.
-    LOCAL powerOk IS FALSE.
-
-    // Terrain gate: re-check every SCANSAT_AREA_CHECK (300s game
-    // time) whether the ground below still needs our scan types —
-    // late in a mapping campaign most passes re-cross mapped
-    // ground, and the scanners can sleep through it.
-    LOCAL areaCheckPeriod IS 300.
-    IF SCANSAT_AREA_CHECK > 0 {
-        SET areaCheckPeriod TO SCANSAT_AREA_CHECK.
-    }
-    LOCAL areaNew IS TRUE.
-    LOCAL nextAreaCheck IS 0.
-
-    // The sun walks ~0.85 deg/day around Kerbin while SAS holds an
-    // inertial attitude: re-aim the cached solar axis at scanner
-    // transitions (when not on warp rails — ships cannot rotate
-    // in time warp) and every SOLAR_REORIENT_PERIOD (2 Kerbin
-    // days) regardless, briefly dropping and restoring the warp.
-    LOCAL reorientPeriod IS 43200.
-    IF SOLAR_REORIENT_PERIOD > 0 {
-        SET reorientPeriod TO SOLAR_REORIENT_PERIOD.
-    }
-    LOCAL lastOrient IS TIME:SECONDS.
-    LOCAL nextStatus IS TIME:SECONDS + 600.
-
-    UNTIL mapDone {
-        LOCAL frac IS shipPowerFraction().
-        IF powerOk AND frac < lowFrac { SET powerOk TO FALSE. }
-        ELSE IF NOT powerOk AND frac > resumeFrac { SET powerOk TO TRUE. }
-
-        IF TIME:SECONDS > nextAreaCheck {
-            SET nextAreaCheck TO TIME:SECONDS + areaCheckPeriod.
-            SET areaNew TO _scanAreaUnscanned(active).
-        }
-
-        LOCAL want IS powerOk AND areaNew.
-        LOCAL flipped IS FALSE.
-        IF want AND NOT scansOn {
-            scienceStartScanners().
-            SET scansOn TO TRUE.
-            SET flipped TO TRUE.
-            mLog("Scans ON at " + ROUND(frac * 100, 0)
-                + "% — unmapped terrain below.").
-            HUDTEXT("Scans on (" + ROUND(frac * 100, 0) + "%)",
-                8, 2, 15, GREEN, FALSE).
-        } ELSE IF NOT want AND scansOn {
-            scienceStopScanners().
-            SET scansOn TO FALSE.
-            SET flipped TO TRUE.
-            LOCAL why IS CHOOSE "charging" IF NOT powerOk
-                ELSE "area below already mapped".
-            mLog("Scans OFF at " + ROUND(frac * 100, 0)
-                + "% — " + why + ".").
-            HUDTEXT("Scans off — " + why
-                + " (" + ROUND(frac * 100, 0) + "%)",
-                8, 2, 15, YELLOW, FALSE).
-        }
-        IF flipped AND WARP = 0
-                AND TIME:SECONDS - lastOrient > 1800 {
-            orientForSolar(FALSE,TRUE).
-            SET lastOrient TO TIME:SECONDS.
-        }
-        IF TIME:SECONDS - lastOrient > reorientPeriod {
-            LOCAL savedWarp IS WARP.
-            SET WARP TO 0.
-            WAIT 2.
-            orientForSolar(FALSE,TRUE).
-            SET lastOrient TO TIME:SECONDS.
-            IF savedWarp > 0 {
-                setWarpWithKac(savedWarp, "SCANSAT solar reorient restore").
-            }
-        }
-
-        IF TIME:SECONDS > nextStatus {
-            SET nextStatus TO TIME:SECONDS + 600.
-            mLog("STATS scansat duty charge=" + ROUND(frac * 100, 1)
-                + "pct scans=" + scansOn
-                + " areaNew=" + areaNew
-                + " flow=" + ROUND(shipSolarFlow(), 2)).
-            scienceScanStatus().
-
-            LOCAL cov IS scienceScanCoverage().
-            FOR t IN cov:KEYS {
-                IF baseline:HASKEY(t) AND cov[t] > baseline[t] + 0.05
-                        AND NOT active:CONTAINS(t) {
-                    active:ADD(t).
-                    mLog("Active scan type detected: " + t + ".").
-                }
-            }
-            IF active:LENGTH > 0 {
-                SET mapDone TO TRUE.
-                FOR t IN active {
-                    IF cov[t] < targetCov { SET mapDone TO FALSE. }
-                }
-            }
-        }
-        WAIT 2.
-    }
-    scienceStopScanners().
-    mLog("Mapping COMPLETE: all active scan types >= "
-        + ROUND(targetCov, 0) + "% — scanners off, continuing.").
-    mLog("STATS scansat duty result=complete types="
-        + active:JOIN(",")).
-    HUDTEXT("Mapping complete", 10, 2, 18, GREEN, FALSE).
 }

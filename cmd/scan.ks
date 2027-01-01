@@ -13,7 +13,24 @@ LOCAL FUNCTION _cmdScan {
     bootLibLoad("science").
 
     IF action = "start" {
-        scienceStartScanners().
+        IF NOT ADDONS:SCANSAT:AVAILABLE {
+            PRINT "SCANsat unavailable. Check the sensors in the part menus.".
+            RETURN.
+        }
+        LOCAL started IS 0.
+        FOR p IN SHIP:PARTS {
+            IF p:HASMODULE("SCANsat") {
+                LOCAL scannerModule IS p:GETMODULE("SCANsat").
+                FOR ev IN scannerModule:ALLEVENTNAMES {
+                    IF ev:TOLOWER:CONTAINS("start") AND ev:TOLOWER:CONTAINS("scan") AND scannerModule:HASEVENT(ev) {
+                        scannerModule:DOEVENT(ev).
+                        SET started TO started+1.
+                        BREAK.
+                    }
+                }
+            }
+        }
+        PRINT "SCANsat start events sent = " + started + ". Verify active sensors in SCANsat.".
     } ELSE IF action = "transmit" {
         scienceTransmitAll().
     } ELSE IF action = "status" {

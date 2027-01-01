@@ -15,6 +15,7 @@ GLOBAL SCANSAT_RECOVERY_AP IS -1.
 GLOBAL SCANSAT_AUTO_DEORBIT IS 0.
 GLOBAL SCANSAT_DEORBIT_PE IS -1.
 GLOBAL SCANSAT_DEORBIT_MAX_TIME IS 600.
+// Legacy profile keys now control monitoring and the low-charge warning only.
 GLOBAL SCANSAT_POWER_GUARD IS 0.
 GLOBAL SCANSAT_POWER_LOW IS 0.2.
 GLOBAL SCANSAT_POWER_RESUME IS 0.5.
@@ -34,64 +35,28 @@ GLOBAL FUNCTION phaseScanSatOps {
     orbitSummary().
     mLog("SCANsat payload on station at " + getTarget() + ".").
 
-    LOCAL tag IS "scansat_decoupler".
-    SET tag TO SCANSAT_DECOUPLER_TAG.
-
-    IF stateGet("scansat_recovered", "false") = "true" {
-        scienceStartScanners().
-        WAIT 1.
-        scienceScanStatus().
-        IF _scanSatAutoDeorbitEnabled() {
-            _scanSatMapThenDeorbit().
-            RETURN.
+    LOCAL tag IS SCANSAT_DECOUPLER_TAG.
+    LOCAL recovered IS stateGet("scansat_recovered", "false") = "true".
+    IF recovered OR stateGet("scansat_released_time", "") <> "" {
+        IF NOT recovered {
+            mLog("STATS scansat-ops resume PeKm=" + ROUND(SHIP:PERIAPSIS/1000,1)
+                + " ApKm=" + ROUND(SHIP:APOAPSIS/1000,1)).
+            stateSet("scansat_recovered", "true").
         }
         _scanSatOnStation().
-        nextPhase(_payloadSeq()).
         RETURN.
     }
 
-    IF stateGet("scansat_released_time", "") <> "" {
-        // Resume after a mid-SCANSAT_OPS crash. Orbit correction is not
-        // available in this band (maneuver.ks doesn't fit on an OCTO).
-        // RAISE/INCLINE should have delivered the correct orbit before this
-        // phase ran; if they did not, log it and continue anyway.
-        mLog("STATS scansat-ops resume PeKm="
-            + ROUND(SHIP:PERIAPSIS/1000,1)
-            + " ApKm=" + ROUND(SHIP:APOAPSIS/1000,1)).
-        stateSet("scansat_recovered", "true").
-        scienceStartScanners().
-        WAIT 1.
-        scienceScanStatus().
-        IF _scanSatAutoDeorbitEnabled() {
-            _scanSatMapThenDeorbit().
-            RETURN.
-        }
-        _scanSatOnStation().
-        nextPhase(_payloadSeq()).
-        RETURN.
+    // Aim before separating hardware. An attached mapper aims on station.
+    IF tag <> "" OR SCANSAT_DISPOSE_BEFORE_RELEASE > 0 OR SCANSAT_DISPOSE_CARRIER > 0 {
+        orientForSolar(FALSE,TRUE).
     }
-
-    scienceStartScanners().
-    WAIT 1.
-    scienceScanStatus().
-    // Sun-point before any release so the mapper separates with
-    // its best measured solar attitude already set.
-    orientForSolar(FALSE,TRUE).
-
     IF tag <> "" AND SHIP:PARTSTAGGED(tag):LENGTH = 0 {
         mLogWarn("SCANsat decoupler tag '" + tag
             + "' missing in ops; assuming payload was already released.").
         stateSet("scansat_released_time", TIME:SECONDS).
         stateSet("scansat_recovered", "true").
-        scienceStartScanners().
-        WAIT 1.
-        scienceScanStatus().
-        IF _scanSatAutoDeorbitEnabled() {
-            _scanSatMapThenDeorbit().
-            RETURN.
-        }
         _scanSatOnStation().
-        nextPhase(_payloadSeq()).
         RETURN.
     }
 
@@ -109,38 +74,36 @@ GLOBAL FUNCTION phaseScanSatOps {
             HUDTEXT("ERROR: SCANsat not released", 8, 2, 16, RED, FALSE).
             RETURN.
         }
+        mLog("SCANsat payload released.").
+        HUDTEXT("SCANsat released", 5, 2, 16, GREEN, FALSE).
     } ELSE {
-        mLogWarn("SCANSAT_DECOUPLER_TAG blank - leaving mapper attached.").
+        mLog("SCANsat mapper stays attached.").
     }
 
     stateSet("scansat_released_time", TIME:SECONDS).
-    mLog("SCANsat deployed. Continuing primary mission.").
-    HUDTEXT("SCANsat deployed", 5, 2, 16, GREEN, FALSE).
 
     IF SCANSAT_DISPOSE_CARRIER > 0 {
         _disposeScanSatCarrier().
-    } ELSE IF _scanSatAutoDeorbitEnabled() {
-        _scanSatMapThenDeorbit().
-        RETURN.
+        nextPhase(_payloadSeq()).
     } ELSE {
-        // The CPU stays with the mapper: hold station.
         _scanSatOnStation().
     }
-
-    nextPhase(_payloadSeq()).
 }
 
-// On-station: hold the best measured solar attitude, then, when
-// SCANSAT_POWER_GUARD is set, duty-cycle the scanners on battery state.
+// Monitor the map and power without changing any scanner's operating state.
+// Only explicit auto-deorbit missions may act on required-type coverage.
 LOCAL FUNCTION _scanSatOnStation {
+    PRINT "SCANsat control is manual. Enable the sensors you want and check battery load.".
     orientForSolar(FALSE,TRUE).
-    IF SCANSAT_POWER_GUARD > 0 {
-        scansatDutyCycle().
+    LOCAL baseline IS scienceScanCoverage().
+    scienceScanStatus(baseline).
+    IF SCANSAT_AUTO_DEORBIT > 0 {
+        IF _scanSatMonitor(baseline,TRUE) AND NOT ABORT { _scanSatSelfDeorbit(). }
+        RETURN.
     }
-}
-
-LOCAL FUNCTION _scanSatAutoDeorbitEnabled {
-    RETURN SCANSAT_AUTO_DEORBIT > 0.
+    IF SCANSAT_POWER_GUARD > 0 AND NOT _scanSatMonitor(baseline,FALSE) { RETURN. }
+    IF ABORT { yieldToPrompt(). RETURN. }
+    nextPhase(_payloadSeq()).
 }
 
 LOCAL FUNCTION _scanSatRequiredTypes {
@@ -183,10 +146,8 @@ LOCAL FUNCTION _scanSatCoverageFor {
 }
 
 LOCAL FUNCTION _scanSatMapDone {
-    PARAMETER requiredTypes.
-    PARAMETER targetCoverage.
-    LOCAL coverage IS scienceScanCoverage().
-    LOCAL done IS TRUE.
+    PARAMETER coverage, requiredTypes, targetCoverage.
+    LOCAL done IS requiredTypes:LENGTH > 0.
     LOCAL line IS "".
     FOR requiredType IN requiredTypes {
         LOCAL pct IS _scanSatCoverageFor(coverage, requiredType).
@@ -196,7 +157,7 @@ LOCAL FUNCTION _scanSatMapDone {
             SET done TO FALSE.
         } ELSE {
             SET line TO line + ROUND(pct, 1) + "% ".
-            IF pct < targetCoverage { SET done TO FALSE. }
+            IF NOT (pct >= targetCoverage AND pct <= 100) { SET done TO FALSE. }
         }
     }
     mLog("STATS scansat required-coverage target="
@@ -204,72 +165,75 @@ LOCAL FUNCTION _scanSatMapDone {
     RETURN done.
 }
 
-LOCAL FUNCTION _scanSatWaitForRequiredCoverage {
-    LOCAL targetCoverage IS 99.
-    IF SCANSAT_TARGET_COVERAGE >= 0 {
-        SET targetCoverage TO SCANSAT_TARGET_COVERAGE.
+// For non-disposal missions preserve the original 95% completion rule
+// for types seen gaining coverage. Missing data never implies completion.
+LOCAL FUNCTION _scanSatActiveDone {
+    PARAMETER baseline, activeTypes, coverage, goal.
+    FOR t IN coverage:KEYS {
+        IF baseline:HASKEY(t) AND coverage[t] > baseline[t]+0.05 AND NOT activeTypes:CONTAINS(t) {
+            activeTypes:ADD(t).
+        }
     }
+    IF activeTypes:LENGTH = 0 { RETURN FALSE. }
+    FOR t IN activeTypes {
+        IF NOT coverage:HASKEY(t) OR NOT (coverage[t] >= goal AND coverage[t] <= 100) { RETURN FALSE. }
+    }
+    RETURN TRUE.
+}
+
+LOCAL FUNCTION _scanSatMonitor {
+    PARAMETER baseline, disposal.
+    LOCAL goal IS 95.
+    IF disposal { SET goal TO 99. }
+    IF SCANSAT_TARGET_COVERAGE >= 0 { SET goal TO SCANSAT_TARGET_COVERAGE. }
     LOCAL requiredTypes IS _scanSatRequiredTypes().
-
-    mLog("SCANsat mapping until required coverage >= "
-        + ROUND(targetCoverage, 1) + "% for "
-        + requiredTypes:JOIN(", ") + ".").
-    HUDTEXT("SCANsat mapping to " + ROUND(targetCoverage, 1) + "%",
-        8, 2, 15, GREEN, FALSE).
-
-    LOCAL lowFrac IS 0.30.
-    LOCAL resumeFrac IS 0.60.
-    SET lowFrac TO SCANSAT_POWER_LOW.
-    SET resumeFrac TO SCANSAT_POWER_RESUME.
-
-    scienceStartScanners().
-    LOCAL scansOn IS TRUE.
-    orientForSolar(FALSE,TRUE).
+    LOCAL activeTypes IS LIST().
+    LOCAL warned IS FALSE.
     LOCAL lastOrient IS TIME:SECONDS.
     LOCAL reorientPeriod IS 43200.
-    IF SOLAR_REORIENT_PERIOD > 0 {
-        SET reorientPeriod TO SOLAR_REORIENT_PERIOD.
+    IF SOLAR_REORIENT_PERIOD > 0 { SET reorientPeriod TO SOLAR_REORIENT_PERIOD. }
+    LOCAL nextStatus IS TIME:SECONDS+600.
+    IF disposal {
+        mLog("SCANsat self-deorbit requires " + goal + "% for " + requiredTypes:JOIN(", ") + ".").
+        SET nextStatus TO 0.
     }
-    LOCAL nextStatus IS 0.
-    LOCAL done IS FALSE.
-
-    UNTIL done OR stateGet("scansat_deorbit_requested", "false") = "true" {
+    UNTIL ABORT {
+        IF disposal AND stateGet("scansat_deorbit_requested","false") = "true" {
+            mLogWarn("SCANsat deorbit override requested before required coverage.").
+            RETURN TRUE.
+        }
         LOCAL frac IS shipPowerFraction().
-        IF scansOn AND frac < lowFrac {
-            scienceStopScanners().
-            SET scansOn TO FALSE.
-            mLog("SCANsat scans off for charging at "
-                + ROUND(frac * 100, 0) + "% EC.").
-        } ELSE IF NOT scansOn AND frac > resumeFrac {
-            orientForSolar(FALSE,TRUE).
+        IF NOT warned AND frac <= SCANSAT_POWER_LOW {
+            mLogWarn("Low SCANsat battery. Check scanner load and sunlight.").
+            HUDTEXT("Low EC. Check scanner load",8,2,15,YELLOW,FALSE).
+            SET warned TO TRUE.
+        } ELSE IF frac >= SCANSAT_POWER_RESUME { SET warned TO FALSE. }
+        IF TIME:SECONDS-lastOrient > reorientPeriod {
+            LOCAL savedWarp IS WARP.
+            SET WARP TO 0.
+            WAIT 2.
+            IF NOT ABORT { orientForSolar(FALSE,TRUE). }
             SET lastOrient TO TIME:SECONDS.
-            scienceStartScanners().
-            SET scansOn TO TRUE.
-            mLog("SCANsat scans resumed at "
-                + ROUND(frac * 100, 0) + "% EC.").
+            IF savedWarp > 0 AND NOT ABORT {
+                setWarpWithKac(savedWarp,"SCANSAT solar reorient restore").
+            }
         }
-
-        IF TIME:SECONDS - lastOrient > reorientPeriod {
-            orientForSolar(FALSE,TRUE).
-            SET lastOrient TO TIME:SECONDS.
+        IF TIME:SECONDS >= nextStatus AND NOT ABORT {
+            SET nextStatus TO TIME:SECONDS+600.
+            LOCAL coverage IS scienceScanCoverage().
+            scienceScanStatus(coverage).
+            mLog("STATS scansat manual charge="+ROUND(frac*100,1)+"pct flow="+ROUND(shipSolarFlow(),2)).
+            IF disposal {
+                IF _scanSatMapDone(coverage,requiredTypes,goal) { RETURN TRUE. }
+            } ELSE IF _scanSatActiveDone(baseline,activeTypes,coverage,goal) {
+                mLog("STATS scansat mapping complete types="+activeTypes:JOIN(",")).
+                RETURN TRUE.
+            }
         }
-
-        IF TIME:SECONDS >= nextStatus {
-            SET nextStatus TO TIME:SECONDS + 600.
-            scienceScanStatus().
-            SET done TO _scanSatMapDone(requiredTypes, targetCoverage).
-        }
-        WAIT 30.
+        WAIT 5.
     }
-
-    IF stateGet("scansat_deorbit_requested", "false") = "true" {
-        mLogWarn("SCANsat deorbit override requested before required coverage.").
-        scienceStopScanners().
-        RETURN TRUE.
-    }
-    mLog("SCANsat required coverage complete.").
-    scienceStopScanners().
-    RETURN TRUE.
+    yieldToPrompt().
+    RETURN FALSE.
 }
 
 LOCAL FUNCTION _scanSatSelfDeorbit {
@@ -334,12 +298,6 @@ LOCAL FUNCTION _scanSatSelfDeorbit {
     stateSet("scansat_deorbit_complete", "true").
     mLog("SCANsat self-deorbit complete. Idling until impact/reentry.").
     WAIT UNTIL FALSE.
-}
-
-LOCAL FUNCTION _scanSatMapThenDeorbit {
-    IF _scanSatWaitForRequiredCoverage() {
-        _scanSatSelfDeorbit().
-    }
 }
 
 LOCAL FUNCTION _releaseTaggedPayload {

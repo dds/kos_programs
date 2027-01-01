@@ -1753,7 +1753,13 @@ launch the target first and wait for its parking confirmation.
 
 All surveyors retain the CPU, propulsion and scanners as one spacecraft. No
 `scansat_decoupler` is required, and none automatically deorbits after mapping.
-Scanning is power-managed between30% and60% battery, with periodic solar aims.
+Switch on the desired scanners in the KSP part menus once deployed. Flight
+scripts leave them as you set them, including on reboot and at low charge.
+Espoir surveyors still aim for sunlight periodically and warn at 30% battery.
+The warning resets at 60%. Check the power balance before leaving the probe.
+From an idle kOS prompt, `RUNPATH("0:/cmd/scan.ks").` reports coverage and
+`RUNPATH("0:/cmd/scan.ks","start").` requests a one-time start of all available
+scanners on the vessel.
 The baseline altitudes are editable to suit the installed SCANsat instruments.
 The configured types are low-resolution terrain, resource and biome mapping;
 fitting the necessary sensors remains a hardware choice. These are independent
@@ -1935,7 +1941,7 @@ useful signal at the edge. Moho is within one DTS-J1's nominal range.
 Eeloo solar flux is only about1.4–4.2% of Kerbin's inverse-square flux;
 allow for the actual probe load and science transmission when sizing power.
 
-The Moho surveyor retains the complete probe and power-managed scanners.
+The Moho surveyor stays intact. Switch on its scanners manually.
 The lander waits in `LANDING_REVIEW` for a surveyed waypoint or `landsite`
 coordinates, then uses the existing airless powered descent and ten-minute
 surface-science timer. It retains the5deg normal /15deg emergency slope,
@@ -1961,7 +1967,7 @@ This replaces the contract goals with70×90km/90deg polar goals,
 changes plane while the orbit is still high, then lowers the apsides.
 The complete probe stays together; its contract-era SHAPE expenditure,
 per-burn/cumulative caps and400m/s return reserve survive the command.
-Scanning uses the existing power-managed on-station loop. When it reports
+Switch on the scanners manually. When the on-station monitor reports
 95% coverage for the scan types it has detected collecting new coverage,
 the mission continues to RETURN_SETUP. That is not a guarantee that every
 configured scan type is installed or complete. Review the SCANsat map;
@@ -2002,8 +2008,9 @@ RUNPATH("0:/cmd/setphase.ks","SHAPE","kerbin_mapping_retask").
 REBOOT.
 ```
 
-This targets160×230km at90deg, clears the old AoP goal, starts biome scanners
-and retains the complete relay/scanner craft. The profile keeps the northern
+This targets 160 × 230 km at 90°, clears the old AoP goal and retains the
+complete relay/scanner craft. Enable biome scanning manually.
+The profile keeps the northern
 Molniya shaping caps1500m/s per burn/2500m/s cumulative and100m/s fuel reserve;
 the existing spent ledger remains. The nominal Molniya conversion costs about
 1340m/s impulsively; actual native plans and fuel gates determine feasibility.
@@ -2128,8 +2135,8 @@ swath at100km. A new period can shift tracks; it does not widen that swath.
 `scanraise_<craft>_<UT>.log` is written directly to the diagnostic archive.
 
 The Minmus surveyor stops in `SCIENCE_OPS` after achieving the requested
-contract orbit. Confirm the objective before changing it. To move to70km polar
-and start the attached scanners:
+contract orbit. Confirm the objective before changing it. Use the following
+command to move to a 70 × 90 km polar orbit, then enable the scanners manually.
 
 ```ks
 RUNPATH("0:/cmd/orbit.ks",LEXICON("after","scan")).
@@ -2501,7 +2508,8 @@ REBOOT.
 
 Omit `lan`/`aop` to leave those elements unconstrained. With no arguments,
 `orbit` selects 70 km polar and stops for review. The `after="scan"` option
-selects 70 × 90 km polar and starts scanning. These orbital commands require
+selects 70 × 90 km polar and monitors coverage. Enable scanners manually.
+These orbital commands require
 `MISSION_EXCURSIONS=1` (both Minmus lander profiles), the mission's current airless target,
 idle controls, Abort clear, no existing/interrupted burn or node, and a review
 or DONE prompt. Surface ascent requires measured active thrust and current-stage
@@ -2678,7 +2686,7 @@ Capture's650m/s reserve is a planning floor, not a measured landing guarantee.
 keep or transmit individual experiments. To save a Science Jr. or Goo can
 for the surface, leave it untouched through the approach. Avoid
 `cmd/science.ks` for selective collection. It runs all available experiments
-and can transmit their data. SCANsat mapping remains automatic.
+and can transmit their data. Control SCANsat scanners manually.
 
 After touchdown, `SURFACE_SCIENCE` sets the brakes, releases steering and
 gives you ten minutes at 1× with a KAC review alarm when available. The
@@ -5513,8 +5521,9 @@ can stage the active ship. Early keys are discarded. Every path requires
 at least one second with 10 m between centers and 5 m between projected
 bounds. Warp, lost clearance or a sampling gap over two seconds resets
 the timer. Watch for obstructions along the panel swing.
-The relay requests scanning at 60% charge and stops it at 30%. Check the
-relay terminals and SCANsat status before leaving physics range.
+Once each relay is clear, turn on its scanners manually. The relay warns at
+30% charge and keeps aiming for sunlight. It never switches scanners on or
+off. Check power and SCANsat status before leaving physics range.
 
 ### Espoir Kerbin northern Tundra satellite
 

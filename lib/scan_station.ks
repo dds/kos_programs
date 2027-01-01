@@ -16,31 +16,6 @@ GLOBAL FUNCTION scanStationFree {
         AND SHIP:PERIAPSIS > MAX(10000,SHIP:BODY:ATM:HEIGHT).
 }
 
-LOCAL FUNCTION _stationPower {
-    PARAMETER running, charge.
-    IF charge <= 0.30 { RETURN FALSE. }
-    IF charge >= 0.60 { RETURN TRUE. }
-    RETURN running.
-}
-
-LOCAL FUNCTION _stationScan {
-    PARAMETER enable.
-    LOCAL verb IS "stop".
-    IF enable { SET verb TO "start". }
-    FOR p IN SHIP:PARTS {
-        IF p:HASMODULE("SCANsat") {
-            LOCAL modu IS p:GETMODULE("SCANsat").
-            FOR ev IN modu:ALLEVENTNAMES {
-                IF ev:TOLOWER:CONTAINS(verb) AND ev:TOLOWER:CONTAINS("scan") AND modu:HASEVENT(ev) {
-                    modu:DOEVENT(ev).
-                    PRINT "SCANsat " + ev.
-                    BREAK.
-                }
-            }
-        }
-    }
-}
-
 // Return the nearest vessel distance, capped at 100 m. Even debris can
 // obstruct a folding array. Negative means we cannot prove a safe gap.
 LOCAL FUNCTION _stationGap {
@@ -133,16 +108,15 @@ GLOBAL FUNCTION scanStation {
     UNTIL scanStationFree() { WAIT 3. }
     IF CORE:TAG = "scansat_core1" { WAIT 3. }
     _stationDeploy().
-    LOCAL running IS FALSE.
+    PRINT "Start the desired scanners manually once clear.".
+    LOCAL warned IS FALSE.
     LOCAL nextAim IS 0.
-    LOCAL nextCheck IS 0.
     UNTIL ABORT OR NOT scanStationFree() {
-        LOCAL desired IS _stationPower(running,shipPowerFraction()).
-        IF desired <> running OR TIME:SECONDS >= nextCheck {
-            _stationScan(desired).
-            SET running TO desired.
-            SET nextCheck TO TIME:SECONDS+60.
-        }
+        LOCAL charge IS shipPowerFraction().
+        IF NOT warned AND charge <= 0.30 {
+            PRINT "Low relay battery. Check scanner load and sunlight.".
+            SET warned TO TRUE.
+        } ELSE IF charge >= 0.60 { SET warned TO FALSE. }
         IF WARP = 0 AND KUNIVERSE:TIMEWARP:ISSETTLED
                 AND TIME:SECONDS >= nextAim AND scanStationClear() {
             _stationAim().

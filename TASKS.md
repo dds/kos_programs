@@ -98,8 +98,9 @@ original investigations, completed changes and superseded plans. Use the
 - [ ] **Espoir scanner pairs** — C1 reached Mun transfer. Confirm only A
   opens antennas and panels in ANTS. Check B's zero-force release, the
   60 s clearance timer, 100 m and terminal Space shortcuts, and both
-  relays' scanning and solar aim. Verify second LAN, carrier link, cached
-  release command and disposal Pe.
+  relays' solar aim. Start scanners manually after clearance and verify
+  their settings survive low charge, recharge and reboot. Check second
+  LAN, carrier link, cached release command and disposal Pe.
 
 - [ ] **Operational parking trim** — C1.3 recovered XING, captured and
   reached LANDING_REVIEW with 2,886.5 m/s. At UT 6537913.7 the 0.887 m/s

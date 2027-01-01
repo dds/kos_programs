@@ -473,6 +473,52 @@ def check_carrier_recovery():
     print('PASS: Kerbin release recovery validates A at 81 m, preserves idle guards, never commands a separator')
 
 
+def check_manual_scanning():
+    # No part events in any flight library, including the detached relay.
+    # Only the explicit operator command needs access to the scanner module.
+    ops=(ROOT/'lib/scansat_ops.ks').read_text()
+    for path in (ROOT/'lib').glob('*.ks'):
+        assert not re.search(r'GETMODULE\(\s*"SCANsat"\s*\)',path.read_text(),re.I),path
+    for case in ('fresh','resume','recovered','deorbit','abort','no-coverage'):
+        env,ship,saved,events,_,_=fixture()
+        env.update(profile('kerbin_orbital_surveyor'))
+        saved['phase']='SCANSAT_OPS'
+        if case=='resume':saved['scansat_released_time']=500
+        if case=='recovered':saved['scansat_recovered']='true'
+        if case in ('deorbit','abort'):env['SCANSAT_AUTO_DEORBIT']=1
+        clock=env['TIME']
+        start=clock.SECONDS
+        def wait(dt):
+            clock.SECONDS+=dt
+            assert clock.SECONDS-start<2000,case
+            if case in ('abort','no-coverage') and clock.SECONDS-start>620:env['ABORT']=True
+        class Coverage(relay.Map):
+            KEYS=property(lambda s:relay.Items(Name(k) for k in s))
+        def coverage():
+            age=clock.SECONDS-start
+            if case=='no-coverage':return Coverage()
+            if case in ('deorbit','abort'):
+                return Coverage(BIOME=100 if age>=1200 else 95)
+            return Coverage(BIOME=96 if age>=1200 else 80 if age>=600 else 10)
+        env.update(SCANSAT_DISPOSE_BEFORE_RELEASE=0,SCANSAT_TARGET_COVERAGE=-1,SCANSAT_REQUIRED_TYPES=relay.Items([Name('BIOME')]),
+            SOLAR_REORIENT_PERIOD=900,launchSeq=env['SEQUENCE'],orbitSummary=lambda:None,
+            scienceScanCoverage=coverage,scienceScanStatus=lambda cov:events.append('status'),
+            shipPowerFraction=lambda:.2 if clock.SECONDS-start<300 else .9,shipSolarFlow=lambda:1,
+            orientForSolar=lambda *_:events.append('solar'),fixture_wait=wait,
+            HUDTEXT=lambda *_:events.append('low'),YELLOW=1)
+        for name in re.findall(r'(?:LOCAL|GLOBAL) FUNCTION (\w+)',ops):
+            env[name]=lambda *args,n=name:relay.invoke(ops,n,env,*args)
+        env['_scanSatSelfDeorbit']=lambda:events.append('deorbit')
+        env['phaseScanSatOps']()
+        assert events.count('low')==1 and events.count('status')>=2,(case,events)
+        if case in ('abort','no-coverage'):
+            assert events[-1]=='hold' and not {'next','deorbit'}.intersection(events)
+        else:
+            assert events.count('solar')==2 and clock.SECONDS-start>=1200,(case,events)
+            assert events[-1]==('deorbit' if case=='deorbit' else 'next')
+    print('PASS: manual scanner state survives first arrival, reboot, low EC, solar refresh and coverage completion. Missing data and Abort cannot authorize disposal')
+
+
 def check_manual_clearance():
     env,ship,saved,events,released,_=fixture()
     assert env['scanPairReview'](1)
@@ -496,14 +542,41 @@ def check_manual_clearance():
     assert not env['scanStationClear']()
     place(sat,-15)
     assert env['scanStationClear']()
-    assert not env['_stationPower'](True,.25) and not env['_stationPower'](False,.45)
-    assert env['_stationPower'](True,.45) and env['_stationPower'](False,.70)
+    # Exercise the independent on-station loop over a battery drop and recharge.
+    radar=sat.PARTS[0].GETMODULE('SCANsat')
+    radar.ALLEVENTNAMES=[Name('Start Scan'),Name('Stop Scan')]
+    radar.events=set(map(str,radar.ALLEVENTNAMES))
+    samples=iter([.9,.25,.45,.7])
+    def charge():
+        level=next(samples)
+        if level==.7:env['ABORT']=True
+        return level
+    env.update(shipPowerFraction=charge,shipSolarFlow=lambda:1,_stationAim=lambda:events.append('aim'))
+    # A daughter has its own state volume, independent of the carrier's phase.
+    daughter={}
+    carrier_put=env['stateSet']
+    env['stateSet']=daughter.__setitem__
+    env['scanStation']()
+    assert 'aim' in events and not radar.calls and daughter['phase']=='SCAN_STATION'
+    env['stateSet']=carrier_put
+    command=(ROOT/'cmd/scan.ks').read_text()
+    env.update(RUNPATH=lambda *_:None,bootPreamble=lambda:None,bootLibLoad=lambda *_:None,
+               scienceScanStatus=lambda:events.append('status'),action='status')
+    relay.invoke(command,'_cmdScan',env)
+    assert events[-1]=='status' and not radar.calls
+    env.update(action='start',ADDONS=NS(SCANSAT=NS(AVAILABLE=False)))
+    relay.invoke(command,'_cmdScan',env)
+    assert not radar.calls
+    env['ADDONS'].SCANSAT.AVAILABLE=True
+    relay.invoke(command,'_cmdScan',env)
+    assert radar.calls==['Start Scan']
+    env['ABORT']=False
     env.update(SHIP=ship,CORE=parent)
     original=sat.PARTS.pop()
     assert not env['scanPairReview'](2) and not env['scanDisposalReady']()
     sat.PARTS.append(original)
     assert env['scanPairReview']() and len(released)==2 and env['scanDisposalReady']()
-    print('PASS: zero impulse, power hysteresis, carrier and daughter clearance, verify without refiring')
+    print('PASS: zero impulse, manual scanner control, carrier and daughter clearance, verify without refiring')
 
 
 def check_holds():
@@ -549,5 +622,6 @@ if __name__=='__main__':
     check_clearance_dwell()
     check_early_deploy()
     check_carrier_recovery()
+    check_manual_scanning()
     check_manual_clearance()
     check_holds()
