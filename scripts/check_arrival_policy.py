@@ -16,9 +16,9 @@ POLICY=(ROOT/'lib/arrival_policy.ks').read_text()
 BOOT=(ROOT/'lib/boot_lib.ks').read_text()
 
 
-def ike_encounter(phase,old_cap=300):
+def ike_encounter(phase,old_cap=300,lander=False):
     env,saved,events,alarms,ike,hit=mid.retry_environment()
-    cfg=profile('ike_orbital_surveyor')
+    cfg=profile('ike_lander' if lander else 'ike_orbital_surveyor')
     env.update(cfg['IKE_MISSION_SETTINGS'])
     ship=env['SHIP']
     ship.STATUS='ORBITING';ship.BODY.NAME='Duna';ship.BODY.ATM.HEIGHT=50000;ship.PERIAPSIS=579700
@@ -30,7 +30,19 @@ def ike_encounter(phase,old_cap=300):
     saved.update(phase=phase,mission_id=env['MISSION_ID'],launch_time=native(9508820))
     env.update(cn='Espoir',mid=saved['mission_id'],xferSeq=cfg['IKE_FLYBY_SEQUENCE'],
                CAPTURE_AOP=-1,SHAPE_DV_CAP=old_cap,BPLANE_CAPTURE_MARGIN=-1)
+    if lander:
+        # Lander3 already generated its local profile without SHAPE.
+        saved['launch_time']=native(9879043)
+        for key in cfg['IKE_MISSION_SETTINGS']:
+            if key.startswith('SHAPE_'):env.pop(key)
+        env.update(SEQUENCE=native([s for s in env['xferSeq'] if s!='SHAPE']),
+                   LIST=lambda *xs:native(list(xs)),SHAPE_DV_CAP=-1,BPLANE_CAPTURE_MARGIN=650)
     execute(function_body(BOOT,'bootMissionProfileIntent'),env)
+    if lander:
+        assert env['SEQUENCE']==cfg['IKE_FLYBY_SEQUENCE']
+        env['xferSeq']=env['SEQUENCE']
+        for key,value in cfg['IKE_MISSION_SETTINGS'].items():
+            if key.startswith('SHAPE_'):assert env[key]==value,key
     env['TIME'].SECONDS=9584656.938
     hit['entryUt']=9587512.571
     ship.ORBIT.NEXTPATCHETA=hit['entryUt']-env['TIME'].SECONDS
@@ -41,6 +53,18 @@ def ike_encounter(phase,old_cap=300):
     patch.HASNEXTPATCH=True;patch.NEXTPATCH=NS(BODY=ship.BODY)
     patch.ETA=EventEta(env['TIME'],hit['entryUt']+5305.53)
     patch.NEXTPATCHETA=ship.ORBIT.NEXTPATCHETA+10611
+    if lander:
+        ship.DELTAV.VACUUM=2050.8;ship.PERIAPSIS=540800
+        env['TIME'].SECONDS=9911985.4
+        hit['entryUt']=9915136.8
+        ship.ORBIT.NEXTPATCHETA=hit['entryUt']-env['TIME'].SECONDS
+        patch.PERIAPSIS=24690;patch.INCLINATION=148.59;patch.ECCENTRICITY=.875686
+        # Boot 028 logged the encounter, not the exit. Model the two SOI crossings.
+        a=patch.SEMIMAJORAXIS=(ike.RADIUS+patch.PERIAPSIS)/(1-patch.ECCENTRICITY)
+        anomaly=math.acos((1-ike.SOIRADIUS/a)/patch.ECCENTRICITY)
+        coast=(anomaly-patch.ECCENTRICITY*math.sin(anomaly))*math.sqrt(a**3/ike.MU)
+        patch.ETA=EventEta(env['TIME'],hit['entryUt']+coast)
+        patch.NEXTPATCHETA=ship.ORBIT.NEXTPATCHETA+2*coast
     env['bplaneCaptureCost']=lambda p,b:entry.call(mid.ARRIVAL,'bplaneCaptureCost',env,p,b)
     env['_bplaneEnsureSoiAlarm']=lambda *_:events.append(('soi',))
     return env,saved,events,ike,patch
@@ -61,33 +85,50 @@ def check_ike_temporary_capture():
         assert not shape_admission(env,451,0,1879)
         assert not shape_admission(env,tilt,170,1879)
         assert not shape_admission(env,tilt,0,420)
+        env,saved,events,ike,patch=ike_encounter(phase,lander=True)
+        run(function_body(mid.SOURCE,handler),env)
+        assert saved['phase']==after and events==[('soi',),('advance',after)]
+        assert not env['HASNODE'] and not env['phaseShouldYield']
+        cost=env['arrivalRequiredCaptureDv'](patch,ike)
+        tilt=2*math.sqrt(ike.MU/154690)*math.sin(math.radians(58.59/2))
+        assert 127<cost<129 and 338<tilt<340
+        assert shape_admission(env,tilt,0,2050.8-cost)
+        assert not shape_admission(env,tilt,0,tilt+699)
     assert profile('ike_orbital_surveyor')['IKE_MISSION_SETTINGS']['SHAPE_DV_CAP']==450
     assert ike_encounter('BPLANE',250)[0]['SHAPE_DV_CAP']==250
+    for lander in (False,True):
+        check_ike_capture_guards(lander)
+    print('PASS: Surveyor1 and Lander3 elliptic Ike approaches keep both coasts and protect geometry, controls and budgets')
+
+
+def check_ike_capture_guards(lander):
     for fault in ('abort','node','pending','atmo','low','high','wrong-exit','truncated',
-                  'late','fuel','cap','spent','wrong-inc','missing-shape','bad-sma','hyperbola','lander'):
-        env,saved,events,ike,patch=ike_encounter('REFINE_BPLANE')
+                  'late','fuel','cap','spent','wrong-inc','missing-shape','bad-sma','hyperbola','unrelated','wrong-profile'):
+        env,saved,events,ike,patch=ike_encounter('REFINE_BPLANE',lander=lander)
         if fault=='abort':env['ABORT']=True
         if fault=='node':env['HASNODE']=True
         if fault=='pending':saved['burn_pending']='true'
         if fault=='atmo':env['SHIP'].PERIAPSIS=10000
-        if fault=='low':patch.PERIAPSIS=67999
-        if fault=='high':patch.PERIAPSIS=72001
+        if fault=='low':patch.PERIAPSIS=env['CAPTURE_MIN_PE']-1
+        if fault=='high':patch.PERIAPSIS=env['CAPTURE_MAX_PE']+1
         if fault=='wrong-exit':patch.NEXTPATCH.BODY=ike
         if fault=='truncated':patch.NEXTPATCHETA=patch.ETA.PERIAPSIS-1
-        if fault=='late':patch.ETA.epoch-=5200
-        if fault=='fuel':env['SHIP'].DELTAV.VACUUM=500
+        if fault=='late':patch.ETA.epoch=9915236 if lander else 9587612
+        if fault=='fuel':env['SHIP'].DELTAV.VACUUM=1100 if lander else 500
         if fault=='cap':env['SHAPE_DV_CAP']=300
-        if fault=='spent':saved.update(shape_budget_id='Ike:'+str(saved['launch_time']),shape_budget_spent=200)
+        if fault=='spent':saved.update(shape_budget_id='Ike:'+str(saved['launch_time']),shape_budget_spent=250)
         if fault=='wrong-inc':env['SHAPE_INC']=0
         if fault=='missing-shape':env['xferSeq'].remove('SHAPE')
         if fault=='bad-sma':patch.SEMIMAJORAXIS=-1
         if fault=='hyperbola':patch.ECCENTRICITY=1.2
-        if fault=='lander':saved['mission_id']='ike_lander_ops'
+        if fault=='unrelated':saved['mission_id']='other'
+        if fault=='wrong-profile':
+            saved['mission_id']='ike_lander_ops'
+            if lander:env['SHAPE_RESERVE_DV']=100
         handled=env['_bplaneTemporaryCapture'](ike)
-        assert handled==(fault not in ('hyperbola','lander')),fault
+        assert handled==(fault not in ('hyperbola','unrelated')),fault
         assert env['phaseShouldYield']==handled and saved['phase']=='REFINE_BPLANE',fault
         assert env['HASNODE']==(fault=='node')
-    print('PASS: Surveyor1 elliptic Ike approach keeps both coasts, prices capture and polar turn, protects geometry, controls and budgets')
 
 
 def fixture():

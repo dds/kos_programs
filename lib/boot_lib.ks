@@ -334,7 +334,12 @@ GLOBAL FUNCTION bootMissionProfileIntent {
         // Generated profiles stay aboard. Restore the menu even on a landed
         // reboot. Active route overrides are applied after profile intent.
         SET SEQUENCE TO LIST("XING","BPLANE","COAST_1HALF","REFINE_BPLANE","COAST_2HALF",
-            "CAPTURE","LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST","SURFACE_SCIENCE","SURFACE_REVIEW","DONE").
+            "CAPTURE","SHAPE","LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST","SURFACE_SCIENCE","SURFACE_REVIEW","DONE").
+        // Older onboard profiles have no post-capture polar turn.
+        SET SHAPE_PE TO 25000. SET SHAPE_AP TO 25000. SET SHAPE_INC TO 90.
+        SET SHAPE_LAN TO -1. SET SHAPE_AOP TO -1. SET SHAPE_MIN_PE TO 20000.
+        SET SHAPE_ALT_TOL TO 2000. SET SHAPE_ANG_TOL TO 0.5.
+        SET SHAPE_DV_CAP TO 500. SET SHAPE_TOTAL_DV_CAP TO 550. SET SHAPE_RESERVE_DV TO 700.
         SET HOP_TOLERANCE TO 100. SET HOP_RETURN_RESERVE_DV TO 100.
         SET HOP_LANDING_RESERVE_DV TO 180. SET HOP_MIN_EC TO 0.75.
         IF SHIP:STATUS = "LANDED" {

@@ -122,7 +122,9 @@ def check_profiles_and_dependencies():
             assert cfg['LANDING_TARGET_REVIEW_REQUIRED'] == cfg['ENTRY_POWERED_LANDING'] == 1
         if name == 'ike_lander':
             leg = legs[-1]
-            assert leg['SEQUENCE'][-7:] == ['CAPTURE','LANDING_REVIEW','LAND_DEORBIT','LAND_ASSIST','SURFACE_SCIENCE','SURFACE_REVIEW','DONE']
+            assert leg['SEQUENCE'][-8:] == ['CAPTURE','SHAPE','LANDING_REVIEW','LAND_DEORBIT','LAND_ASSIST','SURFACE_SCIENCE','SURFACE_REVIEW','DONE']
+            assert leg['SHAPE_PE']==leg['SHAPE_AP']==25000 and leg['SHAPE_INC']==90
+            assert leg['SHAPE_RESERVE_DV']==leg['TARGET_DEORBIT_RESERVE_DV']==700
             assert leg['HOP_RETURN_RESERVE_DV']==leg['HOP_TOLERANCE']==100
             assert leg['HOP_LANDING_RESERVE_DV']==180 and leg['HOP_MIN_EC']==.75
             assert leg['CAPTURE_PE'] == leg['TARGET_AP'] == 25000

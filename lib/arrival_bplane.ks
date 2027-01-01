@@ -687,11 +687,12 @@ LOCAL FUNCTION _bplaneLogBaseline {
         + " correctionCap=" + ROUND(_bplaneTrimCap(targetBody, phaseCap), 2)).
 }
 
-// An elliptic encounter has no incoming asymptote. Only the Ike mapping
-// leg can defer this plane change to SHAPE. Keep both coast checkpoints.
+// An elliptic encounter has no incoming asymptote. Both Ike operations
+// profiles can defer the polar turn to SHAPE. Keep both coast checkpoints.
 LOCAL FUNCTION _bplaneTemporaryCapture {
     PARAMETER targetBody.
-    IF targetBody:NAME <> "Ike" OR stateGet("mission_id","") <> "ike_orbital_surveyor_ops"
+    LOCAL mid IS stateGet("mission_id","").
+    IF targetBody:NAME <> "Ike" OR (mid <> "ike_orbital_surveyor_ops" AND mid <> "ike_lander_ops")
             OR SHIP:BODY <> targetBody:BODY OR NOT SHIP:ORBIT:HASNEXTPATCH
             OR SHIP:ORBIT:NEXTPATCH:BODY <> targetBody
             OR NOT (SHIP:ORBIT:NEXTPATCH:ECCENTRICITY < 1) { RETURN FALSE. }
@@ -708,6 +709,8 @@ LOCAL FUNCTION _bplaneTemporaryCapture {
     UNTIL slot >= xferSeq:LENGTH OR xferSeq[slot] = "CAPTURE" { SET slot TO slot+1. }
     IF NOT (BPLANE_ARRIVAL_MODE = "ORBIT" AND slot+1 < xferSeq:LENGTH
             AND xferSeq[slot+1] = "SHAPE" AND SHAPE_INC = 90 AND CAPTURE_INC = SHAPE_INC
+            AND (mid <> "ike_lander_ops" OR (CAPTURE_PE = 25000 AND TARGET_AP = 25000
+                AND SHAPE_RESERVE_DV >= 700))
             AND SHAPE_LAN < 0 AND SHAPE_AOP < 0 AND CAPTURE_LAN < 0 AND CAPTURE_AOP < 0
             AND TARGET_AP = SHAPE_AP AND SHAPE_PE = CAPTURE_PE
             AND captureTemporaryEllipse(patch,targetBody) AND capturePeriapsisOk(pe)

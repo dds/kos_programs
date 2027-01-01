@@ -153,10 +153,11 @@ original investigations, completed changes and superseded plans. Use the
   planned 210.88 m/s for 69.8 × 90 km. Both skipped trims pass in replay.
   Verify actual capture, then confirm automatic `below-minimum-safe-handoff`
   and the SOI alarm on the next comparable arrival.
-- [ ] **Espoir-Ike-Lander3** — Boot 020 held at the final Duna checkpoint
-  after skipping 0.1872 m/s. Replay accepts the actual 94.14 km Pe.
-  Verify `below-minimum-safe-handoff`, Duna SOI alarm and powered capture
-  near 1,600 km Ap without an intervening Ike encounter.
+- [ ] **Espoir-Ike-Lander3** — Boot 023 captured at Duna (94.2 × 1,601 km)
+  and 027 completed the Ike transfer. Boot 028 held on an elliptic approach
+  (24.69 km Pe, 148.59°). Source replay with modeled exit timing passes.
+  Verify `STATS bplane temporary-capture` at both checkpoints, Ike capture,
+  polar turn and the 700 m/s reserve before landing review.
 - [ ] **Espoir-Ike-Lander1 and 2** — Both reached 25 km polar parking and
   `LANDING_REVIEW`. Test Lander1 first. Reboot linked, run `cmd/taglander`
   for the unlabelled transfer separator, then select an exact waypoint or
