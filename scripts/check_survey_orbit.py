@@ -116,7 +116,7 @@ def fixture(inc=85,body='Minmus'):
     universe=NS(ACTIVEVESSEL=ship,REALTIME=0,TIMEWARP=NS(ISSETTLED=True));events=[];nodes=[];coverage=set()
     env=dict(SHIP=ship,KUNIVERSE=universe,TIME=clock,WARP=0,ABORT=False,HASNODE=False,
         ALLNODES=Items(),STAGE=NS(DELTAV=NS(VACUUM=500)),ETA=NS(PERIAPSIS=500,APOAPSIS=500+initial.PERIOD/2),
-        SHAPE_DV_CAP=100,SHAPE_TOTAL_DV_CAP=500,SHAPE_RESERVE_DV=300,SHAPE_MIN_PE=10000,
+        SHAPE_LOCAL_BODY='',SHAPE_DV_CAP=100,SHAPE_TOTAL_DV_CAP=500,SHAPE_RESERVE_DV=300,SHAPE_MIN_PE=10000,
         stateGet=lambda k,d='':state.get(str(k),d),stateGetNum=lambda k,d=0:state.get(str(k),d),
         stateSet=lambda k,v:state.update({str(k):v}),stateRemove=lambda k:state.pop(str(k),None),
         MAX=max,MIN=min,ABS=abs,SQRT=math.sqrt,FLOOR=math.floor,MOD=lambda x,y:x%y,

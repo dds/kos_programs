@@ -2030,6 +2030,19 @@ operating ranges. This is an empirical scheduling choice, not a forecast that
 every body will achieve the same gain. Existing on-station craft are not given
 an automatic burn by a reboot; use the explicit drift commands below.
 
+To move an idle Espoir surveyor from Duna mapping to the high polar contract,
+run these commands at 1× with a link, zero throttle and no maneuver pending.
+
+```ks
+RUNPATH("0:/cmd/setphase.ks","SHAPE","duna_high_polar").
+REBOOT.
+```
+
+The target is 3,861,395 × 13,037,417 m (Pe × Ap), inclination 90°,
+LAN 178.8° and argument of periapsis 123.1°. The probe stays intact and
+finishes at `DONE`. The route holds if a maneuver predicts an encounter
+with Ike. It retains the 150 m/s reserve and leaves automatic warp off.
+
 After a completed Kerbin orbital contract, an idle probe with working scanners
 can switch to the orbital-only polar mapping retask:
 

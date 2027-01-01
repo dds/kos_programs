@@ -7,6 +7,8 @@ import check_relay_constellation as harness
 import check_survey_orbit as physics
 import check_shape_minimum as ordering
 import check_espoir_fleet as fleet
+from check_arrival_budget import shape_admission
+from check_shape_floor_handoff import fixture as apsis_fixture
 from check_codebase import ROOT
 from check_espoir_fleet import Text, Items, native
 
@@ -131,6 +133,60 @@ def check_contract_order_and_final_tolerances():
     print('PASS: generic500m planner retains Pe->AoP->Ap priority and strict convergence; this mission1km policy accepts native624m Ap/82m Pe/.075deg AoP without the pointless0.015m/s trim')
 
 
+def check_duna_retask():
+    cfg=fleet.profile('duna_high_polar')
+    assert cfg['SEQUENCE']==['SHAPE','DONE'] and cfg['SHAPE_LOCAL_BODY']=='Duna'
+    keys=('AP','PE','INC','LAN','AOP')
+    goals=ordering.Lex((k,cfg['SHAPE_'+k]) for k in keys)
+    assert tuple(goals.values())==(13037417,3861395,90,178.8,123.1)
+    body=NS(NAME='Duna',RADIUS=320000,MU=3.0136321e11,ATM=NS(EXISTS=True,HEIGHT=50000))
+    env,_,_,_,call=apsis_fixture(body,70081,90149)
+    env.update(cfg)
+    ship=env['SHIP'];ship.ORBIT.INCLINATION=90.00328;ship.ORBIT.LAN=112.98657
+    ship.ORBIT.ARGUMENTOFPERIAPSIS=298.3168
+    errors=ordering.Lex(AP=ship.APOAPSIS-goals['AP'],PE=ship.PERIAPSIS-goals['PE'],
+                        PLANE=65.81343,AOP=175.2168)
+    env['shapeErrors']=lambda _:errors
+    first=call('shapeNextBurn',targets=goals)
+    assert first['label']=='set-pe-for-ap' and first['node'].ETA==env['ETA'].APOAPSIS
+    assert abs(first['node'].ORBIT.PERIAPSIS-ship.APOAPSIS)<.01
+    assert abs(first['node'].ORBIT.APOAPSIS-goals['AP'])<.01
+    # Compare ideal tangent raise, polar rotation at the slower pole, Pe
+    # raise and apsidal rotation. No native propagation or finite thrust.
+    def estimate(flip):
+        low,high=390081,410149
+        r=high if flip else low
+        a=body.RADIUS+goals['AP'];p=body.RADIUS+goals['PE']
+        def speed(x,y):return math.sqrt(2*body.MU*y/(x*(x+y)))
+        e=(a-r)/(a+r);l=r*(1+e)
+        pole=l/(1-e*abs(math.sin(math.radians(ship.ORBIT.ARGUMENTOFPERIAPSIS))))
+        return [speed(r,a)-speed(r,low if flip else high),
+                2*math.sqrt(body.MU*l)/pole*math.sin(math.radians(errors['PLANE']/2)),
+                speed(a,p)-speed(a,r),
+                2*math.sqrt(body.MU*(a+p)/(2*a*p))*(a-p)/(a+p)
+                *abs(math.sin(math.radians((errors['AOP']-180*flip)/2)))]
+    costs=estimate(True)
+    assert abs(first['node'].DELTAV.MAG-costs[0])<.01
+    assert 538<sum(costs)<541 and sum(estimate(False))-sum(costs)>200
+    for i,cost in enumerate(costs):
+        assert shape_admission(cfg,cost,21+sum(costs[:i]),1890-sum(costs[:i]))
+    assert not shape_admission(cfg,costs[0],21,1890,encounter=True)
+    assert not shape_admission(cfg,costs[0],21,costs[0]+149)
+    errors['AOP']=2
+    assert call('shapeNextBurn',targets=goals)['label']=='set-ap'
+    for fault in ('none','node','wrong-body','escape','encounter'):
+        world,probe,_,events,_,_,_=physics.fixture(body='Duna')
+        world.update(cfg,SHAPE_OPERATIONAL_TOLERANCE=0,HASNODE=fault=='node',
+                     maneuverBurnInterrupted=lambda:False,mLogError=lambda _:None,
+                     yieldToPrompt=lambda:events.append('hold'),_runShapePhase=lambda *_:events.append('run'))
+        if fault=='wrong-body':probe.BODY.NAME='Kerbin'
+        if fault=='escape':probe.STATUS='ESCAPING'
+        if fault=='encounter':probe.ORBIT.HASNEXTPATCH=True
+        harness.invoke(SOURCE,'phaseShape',world)
+        assert events==['run' if fault=='none' else 'hold'] and world['HASNODE']==(fault=='node')
+    print('PASS: Duna Surveyor1 raises from Ap, saves >200 m/s in ideal geometry and rejects Ike encounters and reserve violations')
+
+
 def check_aop_contract_deadband():
     source=(ROOT/'lib/maneuver_plan.ks').read_text().replace('ADD nd.','fixture_add(nd).')
     env,ship,_,_,_,nodes=fixture()
@@ -218,6 +274,7 @@ if __name__=='__main__':
     check_native_scalar_scenario()
     check_geometry_and_quality_guards()
     check_contract_order_and_final_tolerances()
+    check_duna_retask()
     check_aop_contract_deadband()
     check_minmus_aop_before_tiny_cleanup()
     check_apsis_order_cost_guards()

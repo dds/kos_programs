@@ -18,14 +18,15 @@ SHAPE = (ROOT / 'lib/orbit_shape.ks').read_text()
 LOGS = (ROOT / 'lib/logs.ks').read_text()
 
 
-def shape_admission(config, cost, spent, remaining):
+def shape_admission(config, cost, spent, remaining, encounter=False):
     saved=dict(shape_budget_id='Mun:1000',shape_budget_spent=spent)
     events=[]
-    node=NS(DELTAV=NS(MAG=cost))
-    env=dict(config, nd=node,SHIP=NS(DELTAV=NS(VACUUM=remaining)),
+    node=NS(DELTAV=NS(MAG=cost),ORBIT=NS(BODY='Duna',HASNEXTPATCH=encounter))
+    env=dict(config, nd=node,SHIP=NS(BODY='Duna',DELTAV=NS(VACUUM=remaining)),
              fixture_id='Mun:1000',stateGet=saved.get,stateGetNum=saved.get,
              stateSet=saved.__setitem__,fixture_remove=lambda nd:events.append(('remove',nd)),
              yieldToPrompt=lambda:events.append(('hold',)),ROUND=round)
+    env.setdefault('SHAPE_LOCAL_BODY','')
     # Adapt only the launch-ID string concatenation and REMOVE primitive;
     # execute the actual budget decisions, ledger and rejection branches.
     source=body(SHAPE,'_shapeReserveBurn').replace(

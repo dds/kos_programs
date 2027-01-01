@@ -155,7 +155,7 @@ def check_profiles_and_dependencies():
     assert profile('duna_impactor')['CAPTURE_PE']==70000
     assert not (ROOT/'missions/Espoir/duna_science_impact.ks').exists()
     assert {p.stem for p in (ROOT/'missions/Espoir').glob('*.ks')}=={
-        'duna_orbital_surveyor','ike_orbital_surveyor','duna_lander','ike_lander',
+        'duna_orbital_surveyor','ike_orbital_surveyor','duna_lander','ike_lander','duna_high_polar',
         'kerbin_orbital_surveyor','kerbin_lander','minmus_orbital_surveyor','minmus_lander',
         'eeloo_flyby','moho_flyby','moho_orbital_surveyor','moho_lander',
         'mun_relay_tripack','minmus_relay_tripack','minmus_contract_lander_return','mun_lander_return',
@@ -579,7 +579,26 @@ def check_mapping_ellipses():
     print('PASS: mapping ellipses preserve low passes/polar planes/power guards/reserves, alter periods with<30m/s ideal raise cost, and agree across direct/Ike/assist goals; landers retain their parking goals')
 
 
+def check_goto_apsides():
+    command=function_body((ROOT/'cmd/goto.ks').read_text(),'_cmdGoto')
+    options=command[command.index('SET SHAPE_AP'):command.index('SET GOTO_DEST')]
+    writer=function_body((ROOT/'lib/goto_plan.ks').read_text(),'gotoCommitPlan')
+    writer=writer[writer.index('IF SHAPE_PE'):writer.index('IF CAPTURE_PE')]
+    writer=re.sub(r'LOG (.*?) TO profilePath\.',r'capture_log(\1).',writer)
+    env=dict(LIST=lambda *xs:Items(xs),configLiteral=literal)
+    for angle in (123.1,0,None):
+        output=[]
+        opts=dict(ap=13037417,pe=3861395,inc=90,lan=178.8)
+        if angle is not None:opts['aop']=angle
+        env.update(opts=native(opts),capture_log=output.append)
+        execute(options,env)
+        execute(writer,env)
+        assert read_settings('\n'.join(output),{})=={'SHAPE_'+k.upper():v for k,v in opts.items()}
+    print('PASS: GOTO saves all five requested elements, including zero AoP, and clears omitted angles')
+
+
 if __name__ == '__main__':
+    check_goto_apsides()
     check_profiles_and_dependencies()
     check_ike_handoff_roundtrip_and_legacy()
     check_ike_handoff_guards()

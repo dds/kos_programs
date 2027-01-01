@@ -174,9 +174,11 @@ original investigations, completed changes and superseded plans. Use the
   Duna polar trim within 1° logs `below-minimum-safe-handoff`, keeps the
   SOI alarm and enters COAST_2HALF. Check capture cost against the predicted
   894 m/s for this lander and confirm SHAPE finishes within 0.5°.
-- [ ] **Espoir-Duna-Surveyor1** — Boot 031 skipped 0.2761 m/s at 78.72 km
-  Pe and 90.74° inclination. Check powered capture against 887 m/s,
-  then verify SHAPE reaches the 70 × 90 km polar mapping orbit.
+- [x] **Espoir-Duna-Surveyor1** captured for 887.1 m/s and finished
+  mapping in a 70.1 × 90.1 km polar orbit.
+- [ ] **Duna high polar retask** — Verify the raise from apoapsis, Ike
+  clearance, LAN turn and final orbit against the contract. Compare actual
+  expenditure with the 539 m/s impulsive estimate.
 - [ ] **Duna fleet** — Refresh idle probes with a linked reboot. Monitor the
   [first 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
   Treat a small or zero fuel saving as a useful measurement. Keep the

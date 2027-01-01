@@ -66,12 +66,14 @@ LOCAL FUNCTION _cmdGoto {
         SET SHAPE_PE TO -1.
         SET SHAPE_INC TO -1.
         SET SHAPE_LAN TO -1.
+        SET SHAPE_AOP TO -1.
         FOR key IN LIST("ap", "pe", "inc", "lan", "aop") {
             IF opts:HASKEY(key) {
                 IF key = "ap" { SET SHAPE_AP TO opts[key]. }
                 IF key = "pe" { SET SHAPE_PE TO opts[key]. }
                 IF key = "inc" { SET SHAPE_INC TO opts[key]. }
                 IF key = "lan" { SET SHAPE_LAN TO opts[key]. }
+                IF key = "aop" { SET SHAPE_AOP TO opts[key]. }
             }
         }
 

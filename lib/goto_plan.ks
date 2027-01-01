@@ -54,6 +54,7 @@ GLOBAL SHAPE_PE IS -1.
 GLOBAL SHAPE_AP IS -1.
 GLOBAL SHAPE_INC IS -1.
 GLOBAL SHAPE_LAN IS -1.
+GLOBAL SHAPE_AOP IS -1.
 GLOBAL GOTO_DEST IS "".
 GLOBAL GOTO_PLAN_SEQUENCE IS LIST().
 GLOBAL GOTO_PLAN_TARGET IS "".
@@ -271,6 +272,7 @@ GLOBAL FUNCTION gotoCommitPlan {
     IF SHAPE_AP >= 0 { LOG "SET SHAPE_AP TO " + configLiteral(SHAPE_AP) + "." TO profilePath. }
     IF SHAPE_INC >= 0 { LOG "SET SHAPE_INC TO " + configLiteral(SHAPE_INC) + "." TO profilePath. }
     IF SHAPE_LAN >= 0 { LOG "SET SHAPE_LAN TO " + configLiteral(SHAPE_LAN) + "." TO profilePath. }
+    IF SHAPE_AOP >= 0 { LOG "SET SHAPE_AOP TO " + configLiteral(SHAPE_AOP) + "." TO profilePath. }
     IF CAPTURE_PE >= 0 { LOG "SET CAPTURE_PE TO " + configLiteral(CAPTURE_PE) + "." TO profilePath. }
     IF CAPTURE_INC >= 0 { LOG "SET CAPTURE_INC TO " + configLiteral(CAPTURE_INC) + "." TO profilePath. }
     IF CAPTURE_LAN >= 0 { LOG "SET CAPTURE_LAN TO " + configLiteral(CAPTURE_LAN) + "." TO profilePath. }

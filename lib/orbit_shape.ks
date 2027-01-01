@@ -78,6 +78,8 @@ GLOBAL SHAPE_BURN_TOLERANCE IS -1.
 GLOBAL SHAPE_DV_CAP IS -1.
 GLOBAL SHAPE_TOTAL_DV_CAP IS -1.
 GLOBAL SHAPE_RESERVE_DV IS -1.
+// Orbit-only retasks can require an uninterrupted conic around this body.
+GLOBAL SHAPE_LOCAL_BODY IS "".
 
 
 LOCAL MAX_RETRIES        IS 5.
@@ -1163,6 +1165,18 @@ GLOBAL FUNCTION shapeNextBurn {
             AND needAp2
             AND targets["AP"] > SHIP:APOAPSIS + altTol
             AND targets["AP"] >= SHIP:PERIAPSIS {
+        // Polar planes intersect at the poles, so a LAN turn there keeps
+        // the apsidal direction. If the old Ap already points near the
+        // desired Pe, make it Pe instead of rotating the ellipse ~180 deg.
+        IF SHAPE_LOCAL_BODY <> "" AND needPe2 AND targets["PE"] > SHIP:APOAPSIS AND errs:HASKEY("AOP")
+                AND ABS(errs["AOP"]) > 165 AND targets:HASKEY("INC")
+                AND ABS(targets["INC"]-90) < 0.1 AND ABS(SHIP:ORBIT:INCLINATION-90) < 0.1
+                AND SHIP:ORBIT:ECCENTRICITY < 0.05 {
+            LOCAL etaFlip IS ETA:APOAPSIS.
+            IF etaFlip < 60 { SET etaFlip TO etaFlip + SHIP:ORBIT:PERIOD. }
+            LOCAL flip IS _apsisBurn(etaFlip,180,targets["AP"],"set-pe-for-ap",targets).
+            IF flip:ISTYPE("Lexicon") { RETURN flip. }
+        }
         LOCAL etaPe0 IS ETA:PERIAPSIS.
         IF etaPe0 < 60 { SET etaPe0 TO etaPe0 + SHIP:ORBIT:PERIOD. }
         LOCAL r0 IS _apsisBurn(etaPe0, 0, targets["AP"], "set-ap", targets).
@@ -1289,6 +1303,10 @@ LOCAL FUNCTION _shapeNodeTimingReady {
 
 LOCAL FUNCTION _shapeReserveBurn {
     PARAMETER nd.
+    IF SHAPE_LOCAL_BODY <> "" AND (nd:ORBIT:BODY <> SHIP:BODY OR nd:ORBIT:HASNEXTPATCH) {
+        mLogError("SHAPE: proposed orbit leaves "+SHAPE_LOCAL_BODY+" or encounters another body. No burn.").
+        REMOVE nd. yieldToPrompt(). RETURN FALSE.
+    }
     LOCAL id IS SHIP:BODY:NAME + ":" + stateGetNum("launch_time", 0).
     IF stateGet("shape_budget_id", "") <> id {
         stateSet("shape_budget_id", id).
@@ -1511,6 +1529,12 @@ LOCAL FUNCTION _runShapePhase {
 // requested element is in tolerance or the burn budget runs out.
 // ============================================================
 GLOBAL FUNCTION phaseShape {
+    IF SHAPE_LOCAL_BODY <> "" AND (SHIP:BODY:NAME <> SHAPE_LOCAL_BODY
+            OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
+            OR (HASNODE AND NOT maneuverBurnInterrupted())) {
+        mLogError("SHAPE retask needs stable orbit at "+SHAPE_LOCAL_BODY+" with no unrelated node.").
+        yieldToPrompt(). RETURN.
+    }
     LOCAL priorAlt IS SHAPE_ALT_TOL.
     IF SHAPE_OPERATIONAL_TOLERANCE > 0 {
         SET SHAPE_ALT_TOL TO shapeOperationalAltitudeTolerance(shapeTargets(),priorAlt,SHAPE_MIN_BURN_DV).
