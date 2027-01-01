@@ -132,6 +132,10 @@ def saved_craft(name='Espoir-Minmus-Lander2', damaged=False):
     entries = [{'$type': 'kOS.Safe.Encapsulation.StringValue', 'value': x}
                for pair in fields.items() for x in pair]
     entries.extend([{'value': 'sample_manifest'}, {'entries': [{'value': 'surface goo'}, {'value': 1}]}])
+    entries.extend([{'value': 'reload_reason'}, {'value': 'HOP_ALREADY_AT_SITE'},
+                    {'value': 'hop_route_index'}, {'value': 2},
+                    {'value': 'hop_route_sites'}, {'items': [
+                        {'items': [{'value': 10.85}, {'value': -52.75}]}]*3 + [None]}])
     entries.extend([{'value': 'science_flight_samples'}, {'entries': [
         {'value': '42:1'}, {'value': 'moho_flyby:Moho:SPACE_LOW'}]}])
     entries.extend([{'value': 'reentry_pe_intent'}, {'entries': [{'value': 'targetPe'}, {'value': 46000},
@@ -296,6 +300,8 @@ def check_saved_vessel_capture():
         assert vessel['cores'][0]['state']==dict(vehicle='Espoir',mission_id='minmus_lander',phase='LAND_DEORBIT',
             lander_launch_crew='1',landing_state='COAST',last_burn_report='cutoff',last_burn_handoff='accepted',
             sample_manifest_count=1,sample_titles='surface goo',sample_plan_firstPass=True,
+            reload_reason='HOP_ALREADY_AT_SITE',hop_route_index=2,hop_site_count=4,
+            hop_last_sites='10.85,-52.75 | 10.85,-52.75 | 10.85,-52.75 | ?',
             sample_observations='42:1=moho_flyby:Moho:SPACE_LOW',
             reentry_pe_intent_targetPe=46000)
         assert vessel['cores'][0]['overrides']==dict(LANDING_LIGHT_MODE='"SUNLIT"',LANDING_STAGE_LIMIT='0')

@@ -135,15 +135,17 @@ GLOBAL FUNCTION hopContinue {
 GLOBAL FUNCTION hopWaypoint {
     PARAMETER site IS 0.
     IF NOT _hopSurfaceReady() { RETURN. }
-    // A nearby site selected by the archive command is always reviewed
+    // A nearby or numeric site supplied by the archive command is reviewed
     // before launch. Preserve immediate launch for the exact waypoint action.
     LOCAL rebootNow IS site = 0.
     IF rebootNow {
         LOCAL wp IS selectedWaypoint().
         IF wp = 0 { PRINT "Select a navigation waypoint on this body first.". RETURN. }
         SET site TO LIST(wp:GEOPOSITION:LAT,wp:GEOPOSITION:LNG).
+        PRINT "Navigation waypoint: "+wp:NAME.
     }
     IF NOT hopDestinationAllowed(site) { RETURN. }
+    IF NOT hopNewSiteOk(site,HOP_TOLERANCE) { RETURN. }
     // Only the outer list changes; existing coordinate pairs are read-only.
     LOCAL sites IS stateGet("hop_route_sites",LIST()):COPY.
     LOCAL nextIndex IS stateGetNum("hop_route_index",0)+1.
@@ -151,7 +153,7 @@ GLOBAL FUNCTION hopWaypoint {
     ELSE { sites:ADD(site). }
     stateSet("hop_route_sites",sites).
     _hopScheduleSite(nextIndex,site,rebootNow).
-    PRINT "Nearby hop saved. Review the coordinates, then REBOOT. to fly.".
+    PRINT "Hop saved to "+ROUND(site[0],6)+","+ROUND(site[1],6)+". REBOOT. when ready to fly.".
 }
 
 GLOBAL FUNCTION hopReturn {

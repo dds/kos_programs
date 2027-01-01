@@ -229,6 +229,8 @@ GLOBAL FUNCTION phaseHop {
     }
 
     IF startDist <= HOP_TOLERANCE {
+        mLogWarn("HOP already at site "+HOP_TARGET_LAT+","+HOP_TARGET_LNG
+            +" range="+ROUND(startDist,1)+" tolerance="+HOP_TOLERANCE+" m. No ignition.").
         IF stateGet("hop_route_active",FALSE) {
             LOCAL reviewPhase IS hopReviewPhase().
             stateSaveReloadState("HOP_ALREADY_AT_SITE",reviewPhase,bootLibBandForPhase(reviewPhase)). REBOOT.

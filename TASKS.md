@@ -37,10 +37,10 @@ original investigations, completed changes and superseded plans. Use the
   Check for `leadSec=333.6` after `leadSec=600.5` on the 12 km orbit, then
   verify the live powered forecast and preburn revalidation.
 
-- [ ] **4A1 Minmus Lander 3.9** — Boot 017 exhausted 64 trials before
-  powered validation. The 22.613 km and 22.682 km footprints now reach
-  the forecast in replay. Verify the live powered fit, remaining fuel and
-  preburn validation at the saved site (6.48344°, −66.71179°).
+- [ ] **4A1 Minmus Lander 3.9** — First 15.151 km hop landed 4 m from
+  Lewell's Pit with 1,736.5 m/s remaining. Boots 031 and 033 repeated that
+  site and skipped ignition. Check a new numeric or navigation target at
+  HOP_REVIEW and verify the original return plan after the next touchdown.
 
 - [ ] **Early Mun capture** — 4A1-Mun-Lander2.2 boot 011 lost alignment
   twice. Thrust resumed at 61.9° and the independent impulse limit stopped

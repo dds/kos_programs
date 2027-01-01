@@ -102,7 +102,7 @@ def _mission_state(text):
     if not isinstance(state, dict):
         raise ValueError('state is not a JSON object')
     # kOS serializes a Lexicon as alternating wrapped keys and values.
-    # Read scalars and the sample ledger only. Never instantiate $type.
+    # Read scalars and selected bounded records only. Never instantiate $type.
     if '$type' in state or 'entries' in state:
         entries = state.get('entries')
         if (state.get('$type') != 'kOS.Safe.Encapsulation.Lexicon'
@@ -113,7 +113,20 @@ def _mission_state(text):
             if not isinstance(key, dict) or not isinstance(key.get('value'), str) or not isinstance(value, dict):
                 raise ValueError('invalid kOS state entry')
             field = key['value']
-            if field in ('reentry_pe_intent', 'sample_plan') and 'entries' in value:
+            if field == 'hop_route_sites' and isinstance(value.get('items'), list):
+                sites = value['items']
+                state['hop_site_count'] = len(sites)
+                points = []
+                for site in sites[-16:]:
+                    pair = site.get('items') if isinstance(site, dict) else None
+                    if isinstance(pair, list) and len(pair) == 2 and all(
+                            isinstance(x, dict) and type(x.get('value')) in (int, float)
+                            and abs(x['value']) <= bound for x, bound in zip(pair, (90, 180))):
+                        points.append(','.join(str(x['value']) for x in pair))
+                    else:
+                        points.append('?')
+                state['hop_last_sites'] = ' | '.join(points)
+            elif field in ('reentry_pe_intent', 'sample_plan') and 'entries' in value:
                 pairs = value['entries']
                 if isinstance(pairs, list) and len(pairs) % 2 == 0:
                     for k, v in zip(pairs[:64:2], pairs[1:64:2]):
@@ -139,8 +152,9 @@ def _mission_state(text):
                          'last_burn_report', 'last_burn_handoff', 'sample_capsule_attempt',
                          'soi_alarm_id', 'soi_alarm_target', 'soi_alarm_ut', 'arrival_review_alarm', 'bplane_budget_spent',
                          'sample_manifest_count', 'sample_titles', 'science_flight_pending_count', 'lander_launch_crew',
-                         'sample_observations', 'flyby_pass_id', 'flyby_pe_ut', 'sample_return')
-                 or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_', 'reentry_pe_intent_', 'sample_plan_')))}
+                         'sample_observations', 'flyby_pass_id', 'flyby_pe_ut', 'sample_return',
+                         'reload_reason', 'surface_visit')
+                 or key.startswith(('landing_', 'deorbit_', 'prelaunch_', 'burn_', 'reentry_pe_intent_', 'sample_plan_', 'hop_')))}
 
 
 def _vessel_summary(node):

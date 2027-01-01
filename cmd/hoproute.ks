@@ -36,13 +36,14 @@ LOCAL FUNCTION _cmdHoproute {
         PRINT "Current mission unavailable; no hop route saved.". RETURN.
     }
     IF stateGet("hop_route_active",FALSE) {
-        PRINT "A route is already active; use the printed local hop commands at surface review.". RETURN.
+        PRINT "Route active. Use cmd/hop.ks with a selected waypoint or coordinates at review.". RETURN.
     }
     // Resolve omitted arguments only after loading the mission.
     IF returnReserveDv = -1 { SET returnReserveDv TO HOP_RETURN_RESERVE_DV. }
     IF NOT (returnReserveDv >= 0) { PRINT "Invalid hop reserve.". RETURN. }
     IF toleranceM = -1 { SET toleranceM TO HOP_TOLERANCE. }
     IF NOT (toleranceM >= 50) { PRINT "Hop tolerance must be at least 50 m.". RETURN. }
+    IF sites:LENGTH = 1 AND NOT hopNewSiteOk(sites[0],toleranceM) { RETURN. }
     IF SEQUENCE:LENGTH = 0 { PRINT "Current mission has no return/finish sequence to preserve.". RETURN. }
     IF NOT vesselLandingPrepareRoles() { PRINT "Invalid landing/return stage roles.". RETURN. }
     SET HOP_PITCH TO pitchDeg.

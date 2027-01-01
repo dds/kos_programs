@@ -76,7 +76,7 @@ def fixture():
         def GETCHAR(self):return keys.pop(0)
     env['TERMINAL']=NS(INPUT=Input())
     for name in ('hopCeilingM','hopRangeLimitM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk',
-                 'hopConditionsOk','hopSiteSlopeOk','_hopSurfaceReady','hopDestinationAllowed','hopArmRoute',
+                 'hopConditionsOk','hopNewSiteOk','hopSiteSlopeOk','_hopSurfaceReady','hopDestinationAllowed','hopArmRoute',
                  '_hopScheduleSite','hopContinue','hopWaypoint','hopReturn',
                  'hopReviewPhase','hopRouteRestoreSettings','hopSelectSite','hopFinishRoute'):
         env[name]=lambda *args,name=name:execute(name,env,*args)
@@ -324,13 +324,14 @@ def check_selected_waypoint_command():
         # to the command on return. Keep child scripts in their own scopes.
         try:ks.run(nodes,env if nodes is command_nodes or nodes is route_nodes else dict(env))
         except ks.Returned as result:return result.value
-    for fault in ('valid','numeric','ike','ike-dark','active','missing','unselected','foreign','abort','node',
+    for fault in ('valid','numeric','numeric-active','numeric-bad','numeric-limits','numeric-close',
+                  'pin-close','first-close','ike','ike-dark','active','missing','unselected','foreign','abort','node',
                   'airborne','moving','atmosphere','raw','pilot','physical','profile',
                   'identity','fuel','terrain','active-wrong-phase','radius','radius-active','radius-flat',
                   'radius-steep','radius-low-fuel','radius-moved','radius-warp','radius-node',
                   'radius-switch','radius-abort','radius-invalid','radius-zero','radius-huge'):
         env,state,updates,events,keys=fixture()
-        active=fault in ('active','active-wrong-phase','radius-active')
+        active=fault in ('active','active-wrong-phase','radius-active','pin-close','numeric-active','numeric-bad','numeric-limits','numeric-close')
         state.update(vehicle='Espoir',mission_id='minmus_contract_lander_return',
                      phase='HOP_REVIEW' if active else 'SURFACE_REVIEW',hop_route_active=active)
         wp=waypoint(1.214,-45.200)
@@ -386,7 +387,12 @@ def check_selected_waypoint_command():
                 return .01 if a<1.192 else .20
             env['landingTerrainGrade']=terrain
             if fault=='radius-low-fuel':env['STAGE'].DELTAV.VACUUM=1
-        if fault=='numeric':env.update(targetLat=1.214,targetLng=-45.200);waypoints.clear()
+        if fault.startswith('numeric'):
+            env.update(targetLat=native(91 if fault=='numeric-bad' else 1.214),targetLng=native(-45.200))
+            waypoints.clear()
+            if fault=='numeric-limits':env['pitchDeg']=50
+        if fault in ('first-close','pin-close','numeric-close'):
+            env['geoDistance']=lambda *_:4
         if fault=='missing':waypoints.clear()
         if fault=='unselected':wp.ISSELECTED=False
         if fault=='foreign':wp.BODY.NAME='Mun'
@@ -406,7 +412,7 @@ def check_selected_waypoint_command():
         rebooted=False
         try:invoke(command_nodes,env)
         except Reboot:rebooted=True
-        accepted=fault in ('valid','numeric','ike','active','radius','radius-active','radius-flat')
+        accepted=fault in ('valid','numeric','numeric-active','ike','active','radius','radius-active','radius-flat')
         assert bool(updates)==accepted,fault
         assert rebooted==(fault=='active'),fault
         assert state['mission_id']==('ike_lander_ops' if fault.startswith('ike') else '' if fault=='identity' else 'minmus_contract_lander_return')
@@ -425,6 +431,9 @@ def check_selected_waypoint_command():
                 assert state['hop_science_visit']==int(fault=='ike')
                 assert updates['HOP_MAX_AP_KM']==6.5
                 assert updates['HOP_TOLERANCE']==100
+        if fault in ('pin-close','numeric-close','numeric-bad','numeric-limits','first-close'):
+            assert state['phase']==('HOP_REVIEW' if active else 'SURFACE_REVIEW')
+            assert state['hop_route_sites']==[[0,1],[0,2]] and 'hop_route_pending' not in state
         if fault in ('radius-zero','radius-huge','radius-invalid'):
             assert not runs
     print('PASS: nearby hop checks actual range, slope, waypoint and vessel, protects fuel and arms without launch even during an active review')

@@ -71,6 +71,19 @@ GLOBAL FUNCTION hopRouteRangeOk {
     RETURN FALSE.
 }
 
+// A newly requested site inside the skip radius would only reboot back to
+// review. Reject it before writing an index, waypoint or mission override.
+GLOBAL FUNCTION hopNewSiteOk {
+    PARAMETER site.
+    PARAMETER toleranceM.
+    LOCAL distance IS geoDistance(SHIP:LATITUDE,SHIP:LONGITUDE,site[0],site[1]).
+    IF distance > toleranceM { RETURN TRUE. }
+    mLogWarn("HOP held: site "+ROUND(site[0],6)+","+ROUND(site[1],6)
+        +" is "+ROUND(distance,1)+" m away (tolerance "+toleranceM+" m). Route unchanged.").
+    PRINT "Activate navigation on a different waypoint or use cmd/hop.ks with latitude and longitude.".
+    RETURN FALSE.
+}
+
 GLOBAL FUNCTION hopRouteBudget {
     PARAMETER distance.
     LOCAL gravAcc IS SHIP:BODY:MU/SHIP:BODY:RADIUS^2.

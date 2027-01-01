@@ -12,26 +12,37 @@ PARAMETER maxApKm IS 6.5.
 PARAMETER hopTwr IS 2.5.
 
 LOCAL FUNCTION _cmdHop {
-    IF targetLng = "" {
-        LOCAL nearby IS targetLat <> "waypoint".
-        IF nearby AND NOT (targetLat:ISTYPE("Scalar") AND targetLat > 0 AND targetLat <= 2000) {
-            PRINT "Use a search radius above zero and at most 2000 m.". RETURN.
+    LOCAL numeric IS targetLng <> "".
+    LOCAL nearby IS NOT numeric AND targetLat <> "waypoint".
+    IF nearby AND NOT (targetLat:ISTYPE("Scalar") AND targetLat > 0 AND targetLat <= 2000) {
+        PRINT "Use a search radius above zero and at most 2000 m.". RETURN.
+    }
+    IF numeric AND NOT (targetLat:ISTYPE("Scalar") AND targetLng:ISTYPE("Scalar")
+            AND ABS(targetLat) <= 90 AND ABS(targetLng) <= 180) {
+        PRINT "Provide a valid latitude and longitude in degrees.". RETURN.
+    }
+    IF ABORT OR HASNODE OR SHIP:STATUS <> "LANDED" OR SHIP:BODY:ATM:EXISTS
+            OR SHIP:VELOCITY:SURFACE:MAG > 0.5 OR SHIP:THRUST > 0.001
+            OR SHIP:CONTROL:MAINTHROTTLE > 0 OR SHIP:CONTROL:PILOTMAINTHROTTLE > 0 {
+        PRINT "Hop requires a settled airless landing with idle controls, no node and Abort clear.".
+        RETURN.
+    }
+    RUNPATH("1:/lib/boot_lib").
+    bootPreamble().
+    bootLibLoad("hop").
+    LOCAL vehicle IS stateGet("vehicle","").
+    LOCAL mid IS stateGet("mission_id","").
+    IF vehicle = "" OR mid = "" { PRINT "No selected mission; nothing changed.". RETURN. }
+    bootLibLoad("craft/"+vehicle).
+    IF NOT bootApplyMissionConfig(vehicle,mid,HOMECONNECTION:ISCONNECTED) { RETURN. }
+    LOCAL active IS stateGet("hop_route_active",FALSE).
+    IF numeric AND active {
+        IF toleranceM <> -1 OR pitchDeg <> 45 OR maxBurnSeconds <> 90 OR maxApKm <> 6.5 OR hopTwr <> 2.5 {
+            PRINT "Active route retains its limits. Supply only latitude and longitude.". RETURN.
         }
-        IF ABORT OR HASNODE OR SHIP:STATUS <> "LANDED" OR SHIP:BODY:ATM:EXISTS
-                OR SHIP:VELOCITY:SURFACE:MAG > 0.5 OR SHIP:THRUST > 0.001
-                OR SHIP:CONTROL:MAINTHROTTLE > 0 OR SHIP:CONTROL:PILOTMAINTHROTTLE > 0 {
-            PRINT "Select a waypoint from a settled airless landing with idle controls, no node and Abort clear.".
-            RETURN.
-        }
-        RUNPATH("1:/lib/boot_lib").
-        bootPreamble().
-        bootLibLoad("hop").
-        LOCAL vehicle IS stateGet("vehicle","").
-        LOCAL mid IS stateGet("mission_id","").
-        IF vehicle = "" OR mid = "" { PRINT "No selected mission; nothing changed.". RETURN. }
-        bootLibLoad("craft/"+vehicle).
-        IF NOT bootApplyMissionConfig(vehicle,mid,HOMECONNECTION:ISCONNECTED) { RETURN. }
-        LOCAL active IS stateGet("hop_route_active",FALSE).
+        hopWaypoint(LIST(targetLat,targetLng)). RETURN.
+    }
+    IF NOT numeric {
         IF active AND NOT nearby { hopWaypoint(). RETURN. }
         LOCAL wp IS selectedWaypoint().
         IF wp = 0 { PRINT "Select a navigation waypoint on this body first.". RETURN. }

@@ -87,6 +87,7 @@ use `0:/cmd/...`; boot does not install phase commands onto the local volume.
 | `RUNPATH("0:/cmd/setphase.ks", "PHASE").` | Force a phase, keep the mission |
 | `RUNPATH("0:/cmd/hoproute.ks", LIST(LIST(lat1,lng1),LIST(lat2,lng2)),700).` | Save local airless rocket hops while landed; replace coordinates, review, then reboot. Stops after every landing and prints commands to continue or return. Last argument reserves return dV |
 | `RUNPATH("0:/cmd/hop.ks").` | Suborbital rocket hop to the selected same-body waypoint. First hop saves a route; reboot to launch. At an existing hop review, validates and launches the next selected waypoint through the shared review action |
+| `RUNPATH("0:/cmd/hop.ks",lat,lng).` | Set the next hop by latitude and longitude in degrees, including at an existing hop review. Check the coordinates, then `REBOOT.` to fly. |
 | `RUNPATH("0:/cmd/hop.ks",1000).` | Search up to 1,000 m around the selected waypoint for a flatter site. Review the result and reboot to launch |
 | `RUNPATH("0:/cmd/hopnext.ks",3).` | Select site 3 of a saved hop route without igniting; reboot when ready. Omit the number for a site menu; 0 selects the configured return |
 | `RUNPATH("0:/cmd/minmusrecover.ks").` | Select RO8 landing recovery; use argument `"waypoint"` for a visually chosen selected site without SCANsat coverage; then reboot |
@@ -348,8 +349,9 @@ body. Run it while landed, idle and linked. Reboot to launch. `cmd/hop` is
 the one-site form. These rocket hops are separate from FDR1's RCS drone missions.
 
 Both commands inherit the mission's site tolerance (100 m for 4A1 and
-Espoir Ike landers) and fuel reserve unless you specify them. Already
-within that radius, the craft skips the hop.
+Espoir Ike landers) and fuel reserve unless you specify them. A new one-site
+request inside that radius leaves the route unchanged. An already armed hop
+inside the radius skips ignition.
 Once airborne, the launch burn aims for a Trajectories impact within **100 m**
 or the tighter site tolerance, including on older routes saved with 750 m.
 This is a ballistic prediction. Braking changes the touchdown point. Check
@@ -389,6 +391,11 @@ another waypoint and use the locally printed
 `RUNPATH("1:/run/hop","waypoint").`; it validates the leg and reboots to fly
 without an additional manual reboot. With a link, `cmd/hop.ks` with no
 arguments also invokes that same action during an existing hop review.
+If navigation still points to your touchdown site, deactivate it and
+activate navigation on the new pin. Alternatively, at `HOP_REVIEW` use
+`RUNPATH("0:/cmd/hop.ks",lat,lng).` with the new coordinates in degrees.
+This retains the active route's limits and original return plan. Check
+the printed coordinates and use `REBOOT.` only after the hop is saved.
 These hops use ballistic launch and landing, without a parking-orbit leg.
 
 Waypoint altitude is ignored. Before ignition, HOP reads terrain at the
