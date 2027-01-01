@@ -140,10 +140,13 @@ original investigations, completed changes and superseded plans. Use the
   Boot 032 scheduled 113.56 m/s to 70 km. Boot 033 expected 90 km after
   SOI entry. Boot 035 resumed that node. Verify no exit remains and SHAPE
   reaches 70 × 90 km polar under the 450 m/s cap. New plans aim for 90 km Ap.
-  Surveyor2 boot 028
-  held the old 2,880 km Ap node with no onward encounter. Verify the
-  short-notice `ikeparking` fly option at 644.65 m/s, actual orbit and
-  IKE_SETUP handoff. Check Lander3 uses the new Ap on first plan.
+  Surveyor2 boot 028 captured at Duna with 644.65 m/s into 82.7 × 1,601 km
+  and advanced to IKE_SETUP. Boot 035 held with Ike Pe 69.808 km and
+  inclination 90.212°. Boot 036 reached Ike after manual phase advance and
+  planned 210.88 m/s for 69.8 × 90 km. Both skipped trims pass in replay.
+  Verify actual capture, then confirm automatic `below-minimum-safe-handoff`
+  and the SOI alarm on the next comparable arrival.
+  Check Lander3 uses the new Ap on first plan.
 - [ ] **Espoir-Ike-Lander2** — Duna capture succeeded at 82.7 × 2,882.7 km.
   A natural Ike flyby changed that orbit before boot 031’s 61.446 m/s
   departure. Boot 032 blocked the unflown node. Boot 034 planned 12.451 m/s

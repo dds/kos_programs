@@ -3698,6 +3698,10 @@ coast; a consumed retry checkpoint cannot block this no-burn handoff. The SOI
 alarm is retained/refreshed. `BPLANE_MINIMUM_PE_TOL` optionally sets a coarser
 Pe corridor for this case. `BPLANE_MINIMUM_ANG_TOL` sets the corresponding
 plane tolerance in degrees. Both default to the normal solver tolerances.
+On the Espoir Ike surveyor’s transfer from Duna, the solver still aims
+within 0.2° of polar. A skipped trim can proceed to capture within the
+mapping tolerance of 0.5° and a live Pe of 68–72 km. With a link, reboot
+an older surveyor held in `REFINE_BPLANE` to recheck the encounter.
 For Espoir polar Duna landers and surveyors, a skipped trim may leave
 up to 1° of plane error. The live Pe must be 68–72 km for landers or
 68–80 km for surveyors. Surveyors still aim for 70 km and can lower Pe

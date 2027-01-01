@@ -342,6 +342,9 @@ GLOBAL FUNCTION bootMissionProfileIntent {
             SET TARGET_AP TO 90000. SET SHAPE_PE TO 70000. SET SHAPE_AP TO 90000.
             SET CAPTURE_INC TO 90. SET CAPTURE_DIR TO "POLAR". SET SHAPE_INC TO 90.
             SET BPLANE_PE_TOL TO 2000. SET SHAPE_ALT_TOL TO 1000.
+            // Keep precision targeting. A sub-minimum trim can hand off
+            // inside the mapping plane tolerance, including on older legs.
+            SET BPLANE_MINIMUM_ANG_TOL TO SHAPE_ANG_TOL.
         }
         IF mid = "ike_lander_ops" {
             SET CAPTURE_INC TO 90. SET CAPTURE_DIR TO "POLAR".

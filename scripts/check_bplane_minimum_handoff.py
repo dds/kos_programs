@@ -4,7 +4,7 @@ import re
 
 import check_midcourse as mid
 import check_landing_guidance as ks
-from check_minmus_kolniya import configuration
+from check_minmus_kolniya import configuration, execute
 from check_runtime_contracts import run
 from check_codebase import function_body, dependency_tables, closure
 from check_surface_return import read_settings
@@ -274,6 +274,55 @@ def check_duna_lander2():
     print('PASS: Duna Lander2 and Surveyor1 skips hand off to SOI coast, preserving capture, plane, Ike and fuel gates')
 
 
+def check_ike_surveyor2():
+    # Boot 035 tried twice. Either converged trim should end refinement.
+    cfg=fleet_profile('ike_orbital_surveyor')
+    intent=function_body((ks.ROOT/'lib/boot_lib.ks').read_text(),'bootMissionProfileIntent')
+    for now,dv in ((9644464.4,.1815),(9645340.1,.2214)):
+        env,saved,events,alarms,ike,hit,node,removed=fixture()
+        env.update(cfg['IKE_MISSION_SETTINGS'])
+        saved.update(mission_id=env['MISSION_ID'],launch_time=9527310)
+        saved['bplane_retry_wait'].update(mission=saved['mission_id'],launch=9527310,
+            target='Ike',checkpoint='final',wakeUt=9645339.46)
+        ship=env['SHIP']
+        ship.STATUS='ORBITING'
+        ship.BODY.NAME='Duna'
+        ship.BODY.ATM.HEIGHT=50000
+        ship.PERIAPSIS=72600
+        ship.DELTAV.VACUUM=2045
+        ike.NAME,ike.BODY,ike.RADIUS,ike.MU,ike.SOIRADIUS='Ike',ship.BODY,130000,1.8568369e10,1049598
+        env.update(cn='Espoir',mid=saved['mission_id'],xferSeq=cfg['IKE_FLYBY_SEQUENCE'],
+            BPLANE_MINIMUM_PE_TOL=-1,BPLANE_CAPTURE_MARGIN=-1,BPLANE_ARRIVAL_MODE='ORBIT',
+            _bplaneWantInc=lambda:90)
+        env['TIME'].SECONDS=now
+        hit['entryUt']=9646239.46
+        patch=hit['patch']
+        patch.ETA=mid.EventEta(env['TIME'],9648989.66)
+        patch.PERIAPSIS,patch.INCLINATION,patch.ECCENTRICITY=69808,90.212,1.943083
+        ship.ORBIT.NEXTPATCH,ship.ORBIT.NEXTPATCHETA=patch,hit['entryUt']-now
+        node.DELTAV.MAG=dv
+        cost=function_body(mid.SOURCE,'bplaneCaptureCost').replace('PARAMETER patch, targetBody.','')
+        env['bplaneCaptureCost']=lambda p,t:run(cost,dict(env,patch=p,targetBody=t))
+        ok=lambda:env['_bplaneMinimumArrivalOk'](ike,70000,90,-1)
+        assert not ok()
+        execute(intent,env)
+        assert env['BPLANE_MINIMUM_ANG_TOL']==env['SHAPE_ANG_TOL']==.5
+        assert env['BPLANE_ANG_TOL']==.2 and env['MIN_EXEC_DV']==.3
+        assert not env['_bplaneCurrentCorridorOk'](ike,70000,90,-1)
+        run(function_body(mid.SOURCE,'phaseRefineBplane'),env)
+        assert saved['phase']=='COAST_2HALF' and 'bplane_retry_wait' not in saved
+        assert alarms['SOI Ike'][0]==hit['entryUt'] and not env['phaseShouldYield']
+        assert removed==[node] and not env['HASNODE']
+        for pe,inc,expected in ((68000,89.5,True),(72000,90.5,True),(67999,90,False),
+                                (72001,90,False),(69808,89.499,False),(69808,90.501,False)):
+            patch.PERIAPSIS,patch.INCLINATION=pe,inc
+            assert ok()==expected,(pe,inc)
+        patch.PERIAPSIS,patch.INCLINATION=69808,90.212
+        ship.DELTAV.VACUUM=env['bplaneCaptureCost'](patch,ike)+349
+        assert not ok()
+    print('PASS: Surveyor2 boot 035 skips both tiny Ike trims, preserves SOI alarm, plane, Pe and fuel limits')
+
+
 def check_capture_config_loading():
     deps,phases,_=dependency_tables((ks.ROOT/'lib/dependencies.ks').read_text())
     for phase in ('bplane','refine_bplane','capture'):
@@ -291,5 +340,6 @@ if __name__=='__main__':
     check_reported_lander_upper_miss()
     check_lander_plane_handoff()
     check_duna_lander2()
+    check_ike_surveyor2()
     check_capture_corridor_fences_minimum_handoff()
     check_capture_config_loading()
