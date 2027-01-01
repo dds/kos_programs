@@ -53,7 +53,8 @@ def check_ike_temporary_capture():
         run(function_body(mid.SOURCE,handler),env)
         assert saved['phase']==after and events==[('soi',),('advance',after)]
         assert not env['HASNODE'] and not env['phaseShouldYield']
-        assert abs(env['arrivalRequiredCaptureDv'](patch,ike)-113.56455)<.001
+        assert env['TARGET_AP']==env['SHAPE_AP']==90000
+        assert abs(env['arrivalRequiredCaptureDv'](patch,ike)-106.39187)<.001
         tilt=2*math.sqrt(ike.MU/200000)*math.sin(math.radians(66.671/2))
         assert 334<tilt<336 and env['SHAPE_DV_CAP']==450
         assert shape_admission(env,tilt,0,1879)

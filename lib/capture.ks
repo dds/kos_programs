@@ -223,6 +223,13 @@ LOCAL FUNCTION _captureUnflownNode {
     LOCAL wantAp IS MAX(35000,SHIP:PERIAPSIS).
     IF TARGET_AP >= 0 { SET wantAp TO MAX(TARGET_AP,SHIP:PERIAPSIS). }
     LOCAL obt_ IS nd:ORBIT.
+    // Old surveyor coasts planned a 70 km capture while still at Duna.
+    // Honor that one authenticated node. SHAPE still targets 70 x 90 km.
+    IF target:NAME = "Ike" AND stateGet("mission_id","") = "ike_orbital_surveyor_ops"
+            AND TARGET_AP = 90000 AND CAPTURE_MIN_PE = 68000 AND CAPTURE_MAX_PE = 72000
+            AND ABS(obt_:APOAPSIS-MAX(70000,SHIP:PERIAPSIS)) <= 1000 {
+        SET wantAp TO MAX(70000,SHIP:PERIAPSIS).
+    }
     IF obt_:HASNEXTPATCH OR NOT (ABS(obt_:APOAPSIS-wantAp) <= MAX(1000,wantAp*0.01)) {
         mLogError("STATS capture resume rejected=parking-orbit onwardEncounter="+obt_:HASNEXTPATCH
             +" plannedApKm="+ROUND(obt_:APOAPSIS/1000,1)+" targetApKm="+ROUND(wantAp/1000,1)).

@@ -129,8 +129,9 @@ original investigations, completed changes and superseded plans. Use the
 - [ ] **Espoir-Ike-Surveyor1 and 2** — Surveyor1 flew the 154.95 m/s
   transfer. Boot 029 held at the elliptic Ike encounter. Source tests using
   the UT 9584657 snapshot cover 69.724 km Pe, capture and the polar turn.
-  Verify both coasts, the 113.6 m/s capture, no remaining SOI exit and
-  the roughly 335 m/s SHAPE burn under the new 450 m/s cap in flight.
+  Boot 032 scheduled 113.56 m/s to 70 km. Boot 033 expected 90 km after
+  SOI entry. Verify the retained burn resumes, no exit remains and SHAPE
+  reaches 70 × 90 km polar under the 450 m/s cap. New plans aim for 90 km Ap.
   Surveyor2 boot 028
   held the old 2,880 km Ap node with no onward encounter. Verify the
   short-notice `ikeparking` fly option at 644.65 m/s, actual orbit and

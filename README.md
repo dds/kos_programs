@@ -2559,6 +2559,10 @@ sphere of influence. This still requires a capture burn. For this approach
 `BPLANE` and `REFINE_BPLANE` check the 68–72 km periapsis, time before
 exit, fuel and the cost of reaching polar orbit after capture. Look for
 `STATS bplane temporary-capture`. The midpoint and SOI alarms stay active.
+The mapping target stays at 70 × 90 km across the SOI change. If an earlier
+version scheduled a 70 km capture, leave the node in place and reboot at
+1× with at least a minute to the maneuver. CAPTURE revalidates the saved
+burn, then SHAPE handles the remaining altitude and plane changes.
 The Ike surveyor allows up to 450 m/s per SHAPE burn, 500 m/s in total
 and keeps 100 m/s in reserve. A linked reboot upgrades the old 300 m/s
 default on existing surveyors. Explicit overrides still take precedence.

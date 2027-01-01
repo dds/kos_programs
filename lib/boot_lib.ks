@@ -332,13 +332,14 @@ GLOBAL FUNCTION bootMissionProfileIntent {
     // Older generated Ike operations profiles have no archive replacement.
     // Upgrade goals while safely uncommitted; never change airborne guidance.
     IF cn = "Espoir" AND (mid = "ike_orbital_surveyor_ops" OR mid = "ike_lander_ops")
-            AND SHIP:STATUS = "ORBITING"
+            AND (SHIP:STATUS = "ORBITING" OR (mid = "ike_orbital_surveyor_ops"
+                AND SHIP:STATUS = "ESCAPING" AND stateGet("phase","") = "CAPTURE"))
             AND stateGet("deorbit_burn_started","false") <> "true" {
         IF mid = "ike_orbital_surveyor_ops" {
             // Upgrade the original generated profile before operator overrides.
             IF SHAPE_DV_CAP = 300 { SET SHAPE_DV_CAP TO 450. }
             SET CAPTURE_PE TO 70000. SET CAPTURE_MIN_PE TO 68000. SET CAPTURE_MAX_PE TO 72000.
-            SET TARGET_AP TO 70000. SET SHAPE_PE TO 70000. SET SHAPE_AP TO 70000.
+            SET TARGET_AP TO 90000. SET SHAPE_PE TO 70000. SET SHAPE_AP TO 90000.
             SET CAPTURE_INC TO 90. SET CAPTURE_DIR TO "POLAR". SET SHAPE_INC TO 90.
             SET BPLANE_PE_TOL TO 2000. SET SHAPE_ALT_TOL TO 1000.
         }

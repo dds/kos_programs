@@ -104,13 +104,17 @@ def run(env):harness.invoke(SOURCE,'phaseCapture',env)
 
 
 def check_ike_ellipse():
-    for case in ('scheduled','first','outbound','stable','truncated','changed','exit-remains'):
+    from check_minmus_kolniya import execute as apply
+    from check_codebase import function_body
+    intent=function_body((ROOT/'lib/boot_lib.ks').read_text(),'bootMissionProfileIntent')
+    for case in ('scheduled','first','new','outbound','stable','truncated','changed','exit-remains',
+                 'override','wrong-mission','other-ap'):
         env,ship,state,_,events,world=fixture()
         body=ship.BODY
         body.NAME=Text('Ike');body.MU=1.8568369e10;body.RADIUS=130000;body.SOIRADIUS=1049598
         body.BODY=NS(NAME='Duna')
         env.update(profile('ike_orbital_surveyor')['IKE_MISSION_SETTINGS'])
-        env.update(TARGET_AP=70000,SQRT=math.sqrt,xferSeq=Items(['CAPTURE','SHAPE']))
+        env.update(cn='Espoir',mid=env['MISSION_ID'],SHAPE_DV_CAP=300,SQRT=math.sqrt,xferSeq=Items(['CAPTURE','SHAPE']))
         ship.VERTICALSPEED=-80
         ship.ORBIT=NS(BODY=body,PERIAPSIS=69724.209066397,APOAPSIS=3130909.367,
             ECCENTRICITY=.88457361656372,SEMIMAJORAXIS=1730316.78824671,INCLINATION=156.67103538,
@@ -126,7 +130,13 @@ def check_ike_ellipse():
         def make_node(ut,rad,normal,pro):
             return NS(TIME=ut,ETA=ut-env['TIME'].SECONDS,PROGRADE=pro,RADIALOUT=rad,NORMAL=normal,
                       DELTAV=NS(MAG=abs(pro)),ORBIT=prediction(pro))
-        node=make_node(epoch,0,0,-113.56455)
+        # Boot 032 crossed the SOI with a 70 km target. Boot 033 reloaded
+        # the generated 90 km profile with the original node still attached.
+        ship.STATUS='ESCAPING'
+        apply(intent,env)
+        assert env['TARGET_AP']==env['SHAPE_AP']==90000 and env['SHAPE_DV_CAP']==450
+        new_dv=math.sqrt(2*body.MU*220000/(rp*(rp+220000)))-approach
+        node=make_node(epoch,0,0,new_dv if case=='new' else -113.563952569572)
         env.update(NEXTNODE=node,ALLNODES=Items([node]))
         state.update(burn_body='Ike',mission_id=env['MISSION_ID'],burn_mission_id=env['MISSION_ID'],
                      burn_dv=node.DELTAV.MAG)
@@ -134,9 +144,15 @@ def check_ike_ellipse():
         if case=='stable':ship.ORBIT.HASNEXTPATCH=False
         if case=='truncated':ship.ORBIT.NEXTPATCHETA=100
         if case=='changed':node.NORMAL=4
+        if case=='override':env['TARGET_AP']=100000
+        if case=='wrong-mission':state.update(mission_id='ike_lander_ops',burn_mission_id='ike_lander_ops')
+        if case=='other-ap':
+            node=make_node(epoch,0,0,-110)
+            env.update(NEXTNODE=node,ALLNODES=Items([node]))
+            state['burn_dv']=110
         def execute():
             events.append('burn')
-            assert abs(env['NEXTNODE'].PROGRADE+113.56455)<.001
+            assert abs(env['NEXTNODE'].PROGRADE-(new_dv if case in ('first','new') else -113.56455))<.001
             ship.ORBIT=env['NEXTNODE'].ORBIT;env['HASNODE']=False
             ship.ORBIT.HASNEXTPATCH=case=='exit-remains'
             return True
@@ -150,12 +166,12 @@ def check_ike_ellipse():
                 _sar=lambda r:entry.call(plan,'_sar',env,r),
                 planCapture=lambda *args:entry.call(plan,'planCapture',env,*args))
         run(env)
-        if case in ('first','scheduled'):
+        if case in ('first','new','scheduled'):
             assert events[-2:]==['burn','advance'] and state['phase']=='SHAPE'
-            assert abs(ship.APOAPSIS-70000)<1
+            assert abs(ship.APOAPSIS-(70000 if case=='scheduled' else 90000))<2
         else:
             assert state['phase']=='CAPTURE' and events==(['burn','hold'] if case=='exit-remains' else ['hold']),(case,events,state['phase'])
-    print('PASS: Surveyor1 temporary ellipse plans or resumes the original 113.56 m/s capture, rejects unsafe approaches and verifies no exit remains')
+    print('PASS: Surveyor1 resumes its legacy 70 km capture or plans/resumes 90 km, rejects other aims and verifies no exit remains')
 
 
 def check_native_scheduled_capture():
