@@ -14,3 +14,19 @@ GLOBAL FUNCTION capturePeriapsisOk {
         AND (CAPTURE_MIN_PE < 0 OR pe >= CAPTURE_MIN_PE)
         AND (CAPTURE_MAX_PE < 0 OR pe <= CAPTURE_MAX_PE).
 }
+
+// Negative two-body energy can still lead to an SOI exit after Pe.
+// Validate that the incoming ellipse crosses the SOI and ends at the parent.
+GLOBAL FUNCTION captureTemporaryEllipse {
+    PARAMETER path_.
+    PARAMETER targetBody.
+    LOCAL ecc IS path_:ECCENTRICITY.
+    LOCAL sma IS path_:SEMIMAJORAXIS.
+    LOCAL rp IS targetBody:RADIUS+path_:PERIAPSIS.
+    RETURN path_:BODY = targetBody AND targetBody:HASBODY AND NOT targetBody:ATM:EXISTS
+        AND ecc > 0 AND ecc < 1 AND sma > 0 AND sma < 1e30
+        AND ABS(sma*(1-ecc)-rp) < 1 AND rp < targetBody:SOIRADIUS
+        AND sma*(1+ecc) > targetBody:SOIRADIUS
+        AND path_:HASNEXTPATCH AND path_:NEXTPATCH:BODY = targetBody:BODY
+        AND path_:NEXTPATCHETA > 0 AND path_:NEXTPATCHETA < 1e30.
+}

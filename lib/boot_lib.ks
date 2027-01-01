@@ -51,6 +51,7 @@ GLOBAL REENTRY_PE IS 30000.
 // Profile intent runs before the phase libraries load. Older generated
 // surface_return profiles omit this marker on both profile reads.
 GLOBAL RETURN_SITE_EXPLICIT IS FALSE.
+GLOBAL SHAPE_DV_CAP IS -1.
 
 GLOBAL FUNCTION main {
     mLogError("Default main() reached; vehicle program was not loaded. Mission held.").
@@ -334,6 +335,8 @@ GLOBAL FUNCTION bootMissionProfileIntent {
             AND SHIP:STATUS = "ORBITING"
             AND stateGet("deorbit_burn_started","false") <> "true" {
         IF mid = "ike_orbital_surveyor_ops" {
+            // Upgrade the original generated profile before operator overrides.
+            IF SHAPE_DV_CAP = 300 { SET SHAPE_DV_CAP TO 450. }
             SET CAPTURE_PE TO 70000. SET CAPTURE_MIN_PE TO 68000. SET CAPTURE_MAX_PE TO 72000.
             SET TARGET_AP TO 70000. SET SHAPE_PE TO 70000. SET SHAPE_AP TO 70000.
             SET CAPTURE_INC TO 90. SET CAPTURE_DIR TO "POLAR". SET SHAPE_INC TO 90.

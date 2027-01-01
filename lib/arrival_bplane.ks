@@ -680,10 +680,70 @@ LOCAL FUNCTION _bplaneLogBaseline {
     mLog("STATS bplane baseline target=" + targetBody:NAME
         + " phase=" + stateGet("phase", "")
         + " patch=True PeKm=" + ROUND(patch:PERIAPSIS / 1000, 2)
+        + " ecc=" + ROUND(patch:ECCENTRICITY,6)
         + " inc=" + ROUND(patch:INCLINATION, 2)
         + " entryUt=" + ROUND(hit["entryUt"], 1)
         + " remainingVacDv=" + ROUND(SHIP:DELTAV:VACUUM, 1)
         + " correctionCap=" + ROUND(_bplaneTrimCap(targetBody, phaseCap), 2)).
+}
+
+// An elliptic encounter has no incoming asymptote. Only the Ike mapping
+// leg can defer this plane change to SHAPE. Keep both coast checkpoints.
+LOCAL FUNCTION _bplaneTemporaryCapture {
+    PARAMETER targetBody.
+    IF targetBody:NAME <> "Ike" OR stateGet("mission_id","") <> "ike_orbital_surveyor_ops"
+            OR SHIP:BODY <> targetBody:BODY OR NOT SHIP:ORBIT:HASNEXTPATCH
+            OR SHIP:ORBIT:NEXTPATCH:BODY <> targetBody
+            OR NOT (SHIP:ORBIT:NEXTPATCH:ECCENTRICITY < 1) { RETURN FALSE. }
+    LOCAL hit IS _bplaneCoastEncounter(targetBody).
+    IF hit = 0 OR ABORT OR phaseShouldYield OR HASNODE OR maneuverBurnInterrupted()
+            OR stateGet("burn_pending","false") = "true" OR SHIP <> KUNIVERSE:ACTIVEVESSEL
+            OR NOT (SHIP:THRUST <= 0.001 AND SHIP:CONTROL:MAINTHROTTLE <= 0
+                AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0) {
+        _bplaneBlockedToPrompt("temporary-capture-check-coast-and-controls"). RETURN TRUE.
+    }
+    LOCAL patch IS hit["patch"].
+    LOCAL pe IS patch:PERIAPSIS.
+    LOCAL slot IS 0.
+    UNTIL slot >= xferSeq:LENGTH OR xferSeq[slot] = "CAPTURE" { SET slot TO slot+1. }
+    IF NOT (BPLANE_ARRIVAL_MODE = "ORBIT" AND slot+1 < xferSeq:LENGTH
+            AND xferSeq[slot+1] = "SHAPE" AND SHAPE_INC = 90 AND CAPTURE_INC = SHAPE_INC
+            AND SHAPE_LAN < 0 AND SHAPE_AOP < 0 AND CAPTURE_LAN < 0 AND CAPTURE_AOP < 0
+            AND TARGET_AP = SHAPE_AP AND SHAPE_PE = CAPTURE_PE
+            AND captureTemporaryEllipse(patch,targetBody) AND capturePeriapsisOk(pe)
+            AND ABS(pe-CAPTURE_PE) <= BPLANE_PE_TOL AND pe >= SHAPE_MIN_PE
+            AND patch:INCLINATION >= 0 AND patch:INCLINATION <= 180
+            AND MAX(pe,TARGET_AP)+targetBody:RADIUS < targetBody:SOIRADIUS) {
+        _bplaneBlockedToPrompt("temporary-capture-geometry"). RETURN TRUE.
+    }
+    LOCAL captureCost IS arrivalRequiredCaptureDv(patch,targetBody).
+    LOCAL duration IS arrivalBurnSeconds(captureCost).
+    IF NOT (duration >= 0 AND arrivalPatchPeUt(patch,hit["entryUt"]) > hit["entryUt"]+120+duration) {
+        _bplaneBlockedToPrompt("temporary-capture-time"). RETURN TRUE.
+    }
+    // Upper bound on transverse speed anywhere in the capture ellipse.
+    LOCAL rp IS targetBody:RADIUS+pe.
+    LOCAL ra IS targetBody:RADIUS+MAX(pe,TARGET_AP).
+    LOCAL speed IS SQRT(2*targetBody:MU*ra/(rp*(rp+ra))).
+    LOCAL planeCost IS 2*speed*SIN(ABS(patch:INCLINATION-SHAPE_INC)/2).
+    LOCAL reserve IS MAX(CAPTURE_RESERVE_DV,MAX(BPLANE_TRIM_RESERVE_DV,BPLANE_CAPTURE_MARGIN)).
+    LOCAL need IS captureCost+MAX(reserve,planeCost+MAX(0,SHAPE_RESERVE_DV)).
+    LOCAL spent IS 0.
+    IF stateGet("shape_budget_id","") = targetBody:NAME+":"+stateGetNum("launch_time",0) {
+        SET spent TO stateGetNum("shape_budget_spent",0).
+    }
+    IF NOT (captureCost > 0 AND planeCost >= 0 AND spent >= 0
+            AND (SHAPE_DV_CAP < 0 OR planeCost <= SHAPE_DV_CAP)
+            AND (SHAPE_TOTAL_DV_CAP < 0 OR spent+planeCost <= SHAPE_TOTAL_DV_CAP)
+            AND SHIP:DELTAV:VACUUM >= need AND SHIP:DELTAV:VACUUM < 1e30) {
+        _bplaneBlockedToPrompt("temporary-capture-budget"). RETURN TRUE.
+    }
+    mLogSummary("STATS bplane temporary-capture captureDv="+ROUND(captureCost,2)
+        +" planeDvMax="+ROUND(planeCost,2)+" requiredDv="+ROUND(need,1)+" burnCap="+SHAPE_DV_CAP).
+    bplaneClearRetryWait().
+    mLog("Ike encounter is elliptic but exits the SOI. Capture at Pe, then rotate to polar in SHAPE.").
+    nextPhase(xferSeq).
+    RETURN TRUE.
 }
 
 LOCAL FUNCTION _bplaneEnsureSoiAlarm {
@@ -2179,6 +2239,7 @@ GLOBAL FUNCTION phaseBplane {
     IF BPLANE_PE_ONLY <> 0 { SET wantLan TO -1. }
     bplaneResetWarnings().
     _bplaneLogBaseline(targetBody, BPLANE_DV_CAP).
+    IF _bplaneTemporaryCapture(targetBody) { RETURN. }
     IF DEFINED DUNA_HAS_PASS_PREVIEW { dunaPassReview("departure-soi",0). }
 
     IF _bplaneDeferPeToMidcourse(targetBody, wantPe) {
@@ -2330,6 +2391,7 @@ GLOBAL FUNCTION phaseRefineBplane {
 
     LOCAL dvCap IS MAX(MIN_EXEC_DV, REFINE_BPLANE_DV_CAP).
     _bplaneLogBaseline(targetBody, dvCap).
+    IF _bplaneTemporaryCapture(targetBody) { RETURN. }
     LOCAL maxBurns IS MAX(1, REFINE_BPLANE_MAX_BURNS).
     LOCAL burns IS 0.
     LOCAL preferred IS 0.

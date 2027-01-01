@@ -9,6 +9,7 @@ from check_codebase import ROOT
 from check_espoir_fleet import Items, Map, Text, native, profile
 
 SOURCE=(ROOT/'lib/capture.ks').read_text().replace('REMOVE nd.','fixture_remove(nd).')
+CONFIG=(ROOT/'lib/capture_config.ks').read_text()
 
 
 COMMAND=(ROOT/'cmd/ikeparking.ks').read_text().replace('RUNPATH("1:/lib/boot_lib").','').replace('RUNPATH(path_).','')
@@ -31,7 +32,8 @@ def fixture(ike=False):
     sma=1/(2/rp-incoming**2/body.MU)
     ship=physics.Ship();ship.BODY=body;ship.THRUST=0;ship.DELTAV=NS(VACUUM=3312.75)
     ship.CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
-    ship.ORBIT=NS(ECCENTRICITY=1-rp/sma,SEMIMAJORAXIS=sma,PERIAPSIS=pe,APOAPSIS=-648700,
+    body.HASBODY=True
+    ship.ORBIT=NS(BODY=body,ECCENTRICITY=1-rp/sma,SEMIMAJORAXIS=sma,PERIAPSIS=pe,APOAPSIS=-648700,
         HASNEXTPATCH=True,NEXTPATCHETA=20000,INCLINATION=inclination,LAN=40)
     clock=NS(SECONDS=5291303.5);epoch=5292633.3
     if ike:clock.SECONDS=9490298.5;epoch=9508776.710388564
@@ -93,10 +95,67 @@ def fixture(ike=False):
     env.update(planCapture=forbidden,fixture_remove=remove,executeManeuver=execute,nextPhase=advance,
         xferSeq=env['SEQUENCE'])
     env['_captureUnflownNode']=lambda target:entry.call(SOURCE,'_captureUnflownNode',env,target)
+    env['captureTemporaryEllipse']=lambda *args:entry.call(CONFIG,'captureTemporaryEllipse',env,*args)
+    env['_captureTemporaryInbound']=lambda target:entry.call(SOURCE,'_captureTemporaryInbound',env,target)
     return env,ship,state,node,events,world
 
 
 def run(env):harness.invoke(SOURCE,'phaseCapture',env)
+
+
+def check_ike_ellipse():
+    for case in ('scheduled','first','outbound','stable','truncated','changed','exit-remains'):
+        env,ship,state,_,events,world=fixture()
+        body=ship.BODY
+        body.NAME=Text('Ike');body.MU=1.8568369e10;body.RADIUS=130000;body.SOIRADIUS=1049598
+        body.BODY=NS(NAME='Duna')
+        env.update(profile('ike_orbital_surveyor')['IKE_MISSION_SETTINGS'])
+        env.update(TARGET_AP=70000,SQRT=math.sqrt,xferSeq=Items(['CAPTURE','SHAPE']))
+        ship.VERTICALSPEED=-80
+        ship.ORBIT=NS(BODY=body,PERIAPSIS=69724.209066397,APOAPSIS=3130909.367,
+            ECCENTRICITY=.88457361656372,SEMIMAJORAXIS=1730316.78824671,INCLINATION=156.67103538,
+            LAN=21.58228493,HASNEXTPATCH=True,NEXTPATCHETA=7000,NEXTPATCH=NS(BODY=body.BODY))
+        inc=math.radians(ship.ORBIT.INCLINATION);lan=math.radians(ship.ORBIT.LAN)
+        rp=body.RADIUS+ship.PERIAPSIS
+        approach=math.sqrt(body.MU*(1+ship.ORBIT.ECCENTRICITY)/rp)
+        epoch=state['burn_node_time']
+        def prediction(dv):
+            v=approach+dv
+            return physics.Orbit(body,(rp*math.cos(lan),rp*math.sin(lan),0),
+                (-v*math.sin(lan)*math.cos(inc),v*math.cos(lan)*math.cos(inc),v*math.sin(inc)),epoch)
+        def make_node(ut,rad,normal,pro):
+            return NS(TIME=ut,ETA=ut-env['TIME'].SECONDS,PROGRADE=pro,RADIALOUT=rad,NORMAL=normal,
+                      DELTAV=NS(MAG=abs(pro)),ORBIT=prediction(pro))
+        node=make_node(epoch,0,0,-113.56455)
+        env.update(NEXTNODE=node,ALLNODES=Items([node]))
+        state.update(burn_body='Ike',mission_id=env['MISSION_ID'],burn_mission_id=env['MISSION_ID'],
+                     burn_dv=node.DELTAV.MAG)
+        if case=='outbound':ship.VERTICALSPEED=1
+        if case=='stable':ship.ORBIT.HASNEXTPATCH=False
+        if case=='truncated':ship.ORBIT.NEXTPATCHETA=100
+        if case=='changed':node.NORMAL=4
+        def execute():
+            events.append('burn')
+            assert abs(env['NEXTNODE'].PROGRADE+113.56455)<.001
+            ship.ORBIT=env['NEXTNODE'].ORBIT;env['HASNODE']=False
+            ship.ORBIT.HASNEXTPATCH=case=='exit-remains'
+            return True
+        env['executeManeuver']=execute
+        if case=='first':
+            plan=(ROOT/'lib/maneuver_plan.ks').read_text()
+            state.pop('burn_pending')
+            env.update(HASNODE=False,ALLNODES=Items(),NODE=make_node,
+                fixture_add=lambda n:env.update(HASNODE=True,NEXTNODE=n),
+                maneuverUiArchiveLog=lambda *_:None,
+                _sar=lambda r:entry.call(plan,'_sar',env,r),
+                planCapture=lambda *args:entry.call(plan,'planCapture',env,*args))
+        run(env)
+        if case in ('first','scheduled'):
+            assert events[-2:]==['burn','advance'] and state['phase']=='SHAPE'
+            assert abs(ship.APOAPSIS-70000)<1
+        else:
+            assert state['phase']=='CAPTURE' and events==(['burn','hold'] if case=='exit-remains' else ['hold']),(case,events,state['phase'])
+    print('PASS: Surveyor1 temporary ellipse plans or resumes the original 113.56 m/s capture, rejects unsafe approaches and verifies no exit remains')
 
 
 def check_native_scheduled_capture():
@@ -240,6 +299,7 @@ def check_ike_timed_capture():
 
 
 if __name__=='__main__':
+    check_ike_ellipse()
     check_ike_timed_capture()
     check_ike_parking()
     check_native_scheduled_capture()

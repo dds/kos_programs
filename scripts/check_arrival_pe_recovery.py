@@ -331,6 +331,7 @@ def check_midcourse_deferral():
                 _bplaneEnsureSoiAlarm=lambda *_:None,
                 _bplaneCoastOutOfDepartureSoi=lambda _:True,_bplaneWantInc=lambda:-1,
                 bplaneResetWarnings=lambda:None,_bplaneLogBaseline=lambda *_:None,
+                _bplaneTemporaryCapture=lambda b:ks.call('_bplaneTemporaryCapture',base,b),
                 _bplaneClearCoastTimes=lambda:cleared.append(True),
                 nextPhase=advanced.append)
     base['_bplaneDeferPeToMidcourse']=lambda *args:ks.call('_bplaneDeferPeToMidcourse',base,*args)

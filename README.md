@@ -2554,6 +2554,17 @@ A connected reboot installs the canonical profile for later offline use.
 Generated Ike operations profiles receive the new goals while safely in orbit;
 an already committed descent keeps its existing guidance.
 
+An Ike surveyor can approach on an ellipse that crosses back out of Ike's
+sphere of influence. This still requires a capture burn. For this approach
+`BPLANE` and `REFINE_BPLANE` check the 68–72 km periapsis, time before
+exit, fuel and the cost of reaching polar orbit after capture. Look for
+`STATS bplane temporary-capture`. The midpoint and SOI alarms stay active.
+The Ike surveyor allows up to 450 m/s per SHAPE burn, 500 m/s in total
+and keeps 100 m/s in reserve. A linked reboot upgrades the old 300 m/s
+default on existing surveyors. Explicit overrides still take precedence.
+At a stopped `existing-patch-unmeasurable` prompt with no pending maneuver,
+use `REBOOT.` to retry the current phase.
+
 The Duna/Ike landers stop at `LANDING_REVIEW` after capture (Duna70km, Ike25km).
 The Kerbin lander uses the same review after100km polar parking and shaping.
 They aim for solar power once and return to the prompt until you choose a site.

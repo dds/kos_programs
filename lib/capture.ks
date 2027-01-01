@@ -206,8 +206,9 @@ LOCAL FUNCTION _captureUnflownNode {
             OR ALLNODES:LENGTH <> 1
             OR NOT (SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001
                 AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0)
-            OR NOT (SHIP:ORBIT:ECCENTRICITY >= 1 AND SHIP:ORBIT:ECCENTRICITY < 1e30
-                AND ETA:PERIAPSIS > 0 AND ETA:PERIAPSIS < 1e30) { RETURN FALSE. }
+            OR NOT (ETA:PERIAPSIS > 0 AND ETA:PERIAPSIS < 1e30) { RETURN FALSE. }
+    IF NOT (SHIP:ORBIT:ECCENTRICITY >= 1 AND SHIP:ORBIT:ECCENTRICITY < 1e30)
+            AND NOT _captureTemporaryInbound(target) { RETURN FALSE. }
     LOCAL nd IS NEXTNODE.
     LOCAL dv IS nd:DELTAV:MAG.
     LOCAL savedDv IS stateGetNum("burn_dv",-1).
@@ -239,6 +240,12 @@ LOCAL FUNCTION _captureUnflownNode {
         AND obt_:APOAPSIS >= obt_:PERIAPSIS AND obt_:APOAPSIS+target:RADIUS < target:SOIRADIUS
         AND cosPlane >= COS(0.1)
         AND SHIP:DELTAV:VACUUM >= dv+MAX(0,CAPTURE_RESERVE_DV) AND SHIP:DELTAV:VACUUM < 1e30.
+}
+
+LOCAL FUNCTION _captureTemporaryInbound {
+    PARAMETER target.
+    RETURN captureTemporaryEllipse(SHIP:ORBIT,target) AND SHIP:VERTICALSPEED < 0
+        AND ETA:PERIAPSIS > 0 AND ETA:PERIAPSIS < SHIP:ORBIT:NEXTPATCHETA.
 }
 
 // IKE_SETUP needs a stable parking ellipse. The first patch alone can
@@ -320,6 +327,10 @@ GLOBAL FUNCTION phaseCapture {
             yieldToPrompt(). RETURN.
         }
 
+        IF target:NAME = "Ike" AND SHIP:ORBIT:ECCENTRICITY < 1 AND NOT _captureTemporaryInbound(target) {
+            mLogError("CAPTURE: verify Ike approach. No inbound temporary ellipse with Pe before exit.").
+            yieldToPrompt(). RETURN.
+        }
         // 1. Resolve target altitude from config
         LOCAL captureAlt IS MAX(35000, SHIP:PERIAPSIS).
         IF TARGET_AP >= 0 { SET captureAlt TO TARGET_AP. }
@@ -388,9 +399,11 @@ GLOBAL FUNCTION phaseCapture {
         SET scheduled TO FALSE.
         IF NOT success { SET success TO _captureRecoverResidual(target). }
         IF phaseShouldYield OR ABORT { yieldToPrompt(). RETURN. }
-        IF success AND (SHIP:ORBIT:ECCENTRICITY >= 1 OR SHIP:PERIAPSIS <= 0) {
+        IF success AND (SHIP:ORBIT:ECCENTRICITY >= 1 OR SHIP:PERIAPSIS <= 0
+                OR (target:NAME = "Ike" AND (SHIP:ORBIT:HASNEXTPATCH
+                    OR SHIP:APOAPSIS+target:RADIUS >= target:SOIRADIUS))) {
             mLogError("CAPTURE: burn ended without a bound orbit above the surface; holding phase.").
-            RETURN.
+            yieldToPrompt(). RETURN.
         }
 
         IF NOT success {

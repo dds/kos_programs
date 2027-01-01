@@ -1,6 +1,6 @@
 # Flight software worklist
 
-Reviewed 2026-12-31. Keep open work and the latest comparison flight here.
+Reviewed 2027-01-01. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
@@ -126,8 +126,12 @@ original investigations, completed changes and superseded plans. Use the
   still needs confirmation in KSP. After Moho exit decline the direct
   plan and run `RUNPATH("0:/cmd/evecheck.ks").` before authorizing return.
   Save the native patch trace and verify the temporary node is gone.
-- [ ] **Espoir-Ike-Surveyor1 and 2** — Surveyor1 captured at 83.0 ×
-  1,600.7 km and planned a 154.95 m/s Ike transfer. Surveyor2 boot 028
+- [ ] **Espoir-Ike-Surveyor1 and 2** — Surveyor1 flew the 154.95 m/s
+  transfer. Boot 029 held at the elliptic Ike encounter. Source tests using
+  the UT 9584657 snapshot cover 69.724 km Pe, capture and the polar turn.
+  Verify both coasts, the 113.6 m/s capture, no remaining SOI exit and
+  the roughly 335 m/s SHAPE burn under the new 450 m/s cap in flight.
+  Surveyor2 boot 028
   held the old 2,880 km Ap node with no onward encounter. Verify the
   short-notice `ikeparking` fly option at 644.65 m/s, actual orbit and
   IKE_SETUP handoff. Check Lander3 uses the new Ap on first plan.

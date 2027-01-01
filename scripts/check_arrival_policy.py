@@ -3,13 +3,90 @@ import math
 import re
 from types import SimpleNamespace as NS
 import check_midcourse as mid
+import check_entry_landing as entry
 import check_landing_guidance as ks
 from check_codebase import ROOT, function_body, dependency_tables, closure
 from check_runtime_contracts import run, KList
 from arrival_fixture import EventEta
+from check_arrival_budget import shape_admission
+from check_espoir_fleet import profile, Text, native
+from check_minmus_kolniya import execute
 
 POLICY=(ROOT/'lib/arrival_policy.ks').read_text()
 BOOT=(ROOT/'lib/boot_lib.ks').read_text()
+
+
+def ike_encounter(phase,old_cap=300):
+    env,saved,events,alarms,ike,hit=mid.retry_environment()
+    cfg=profile('ike_orbital_surveyor')
+    env.update(cfg['IKE_MISSION_SETTINGS'])
+    ship=env['SHIP']
+    ship.STATUS='ORBITING';ship.BODY.NAME='Duna';ship.BODY.ATM.HEIGHT=50000;ship.PERIAPSIS=579700
+    ship.THRUST=0;ship.CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
+    ship.DELTAV=NS(VACUUM=1992.7)
+    env['KUNIVERSE'].ACTIVEVESSEL=ship
+    ike.NAME=Text('Ike');ike.RADIUS=130000;ike.MU=1.8568369e10;ike.SOIRADIUS=1049598
+    ike.HASBODY=True;ike.BODY=ship.BODY
+    saved.update(phase=phase,mission_id=env['MISSION_ID'],launch_time=native(9508820))
+    env.update(cn='Espoir',mid=saved['mission_id'],xferSeq=cfg['IKE_FLYBY_SEQUENCE'],
+               CAPTURE_AOP=-1,SHAPE_DV_CAP=old_cap,BPLANE_CAPTURE_MARGIN=-1)
+    execute(function_body(BOOT,'bootMissionProfileIntent'),env)
+    env['TIME'].SECONDS=9584656.938
+    hit['entryUt']=9587512.571
+    ship.ORBIT.NEXTPATCHETA=hit['entryUt']-env['TIME'].SECONDS
+    patch=ship.ORBIT.NEXTPATCH
+    hit['patch']=patch
+    patch.PERIAPSIS=69724.209066397;patch.INCLINATION=156.67103538
+    patch.SEMIMAJORAXIS=1730316.78824671;patch.ECCENTRICITY=.88457361656372
+    patch.HASNEXTPATCH=True;patch.NEXTPATCH=NS(BODY=ship.BODY)
+    patch.ETA=EventEta(env['TIME'],hit['entryUt']+5305.53)
+    patch.NEXTPATCHETA=ship.ORBIT.NEXTPATCHETA+10611
+    env['bplaneCaptureCost']=lambda p,b:entry.call(mid.ARRIVAL,'bplaneCaptureCost',env,p,b)
+    env['_bplaneEnsureSoiAlarm']=lambda *_:events.append(('soi',))
+    return env,saved,events,ike,patch
+
+
+def check_ike_temporary_capture():
+    for phase,handler,after in [('BPLANE','phaseBplane','COAST_1HALF'),
+                                ('REFINE_BPLANE','phaseRefineBplane','COAST_2HALF')]:
+        env,saved,events,ike,patch=ike_encounter(phase)
+        run(function_body(mid.SOURCE,handler),env)
+        assert saved['phase']==after and events==[('soi',),('advance',after)]
+        assert not env['HASNODE'] and not env['phaseShouldYield']
+        assert abs(env['arrivalRequiredCaptureDv'](patch,ike)-113.56455)<.001
+        tilt=2*math.sqrt(ike.MU/200000)*math.sin(math.radians(66.671/2))
+        assert 334<tilt<336 and env['SHAPE_DV_CAP']==450
+        assert shape_admission(env,tilt,0,1879)
+        assert not shape_admission(env,451,0,1879)
+        assert not shape_admission(env,tilt,170,1879)
+        assert not shape_admission(env,tilt,0,420)
+    assert profile('ike_orbital_surveyor')['IKE_MISSION_SETTINGS']['SHAPE_DV_CAP']==450
+    assert ike_encounter('BPLANE',250)[0]['SHAPE_DV_CAP']==250
+    for fault in ('abort','node','pending','atmo','low','high','wrong-exit','truncated',
+                  'late','fuel','cap','spent','wrong-inc','missing-shape','bad-sma','hyperbola','lander'):
+        env,saved,events,ike,patch=ike_encounter('REFINE_BPLANE')
+        if fault=='abort':env['ABORT']=True
+        if fault=='node':env['HASNODE']=True
+        if fault=='pending':saved['burn_pending']='true'
+        if fault=='atmo':env['SHIP'].PERIAPSIS=10000
+        if fault=='low':patch.PERIAPSIS=67999
+        if fault=='high':patch.PERIAPSIS=72001
+        if fault=='wrong-exit':patch.NEXTPATCH.BODY=ike
+        if fault=='truncated':patch.NEXTPATCHETA=patch.ETA.PERIAPSIS-1
+        if fault=='late':patch.ETA.epoch-=5200
+        if fault=='fuel':env['SHIP'].DELTAV.VACUUM=500
+        if fault=='cap':env['SHAPE_DV_CAP']=300
+        if fault=='spent':saved.update(shape_budget_id='Ike:'+str(saved['launch_time']),shape_budget_spent=200)
+        if fault=='wrong-inc':env['SHAPE_INC']=0
+        if fault=='missing-shape':env['xferSeq'].remove('SHAPE')
+        if fault=='bad-sma':patch.SEMIMAJORAXIS=-1
+        if fault=='hyperbola':patch.ECCENTRICITY=1.2
+        if fault=='lander':saved['mission_id']='ike_lander_ops'
+        handled=env['_bplaneTemporaryCapture'](ike)
+        assert handled==(fault not in ('hyperbola','lander')),fault
+        assert env['phaseShouldYield']==handled and saved['phase']=='REFINE_BPLANE',fault
+        assert env['HASNODE']==(fault=='node')
+    print('PASS: Surveyor1 elliptic Ike approach keeps both coasts, prices capture and polar turn, protects geometry, controls and budgets')
 
 
 def fixture():
@@ -186,6 +263,7 @@ def check_next_distinct_band():
 
 
 if __name__=='__main__':
+    check_ike_temporary_capture()
     check_intent_and_events()
     check_existing_entry_profiles()
     check_timing_and_cadence()
