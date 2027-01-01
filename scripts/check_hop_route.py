@@ -62,7 +62,7 @@ def fixture():
                      BODY=NS(NAME='Minmus',ATM=NS(EXISTS=False),RADIUS=60000,MU=.491*60000**2),DELTAV=NS(VACUUM=2000),
                      VELOCITY=NS(SURFACE=NS(MAG=0))),
              STAGE=NS(DELTAV=NS(VACUUM=1300)),MIN=min,MAX=max,SQRT=math.sqrt,FLOOR=math.floor,
-             SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,HOP_MAX_AP_KM=5,HOP_TOLERANCE=100,
+             SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,HOP_MAX_BURN_SECONDS=90,HOP_MAX_AP_KM=5,HOP_TOLERANCE=100,
              HOP_MIN_EC=0,HOP_RETURN_RESERVE_DV=700,HOP_LANDING_RESERVE_DV=180,SURFACE_RETURN_MIN_DV=0,
              ABORT=False,HASNODE=False,TIME=NS(SECONDS=0),ABS=abs,CHAR=chr,TAN=lambda value:math.tan(math.radians(value)),
              LANDING_TERRAIN_MAX_SLOPE=5,landingTerrainGrade=lambda *args:0,
@@ -75,7 +75,7 @@ def fixture():
         def HASCHAR(self):return bool(keys)
         def GETCHAR(self):return keys.pop(0)
     env['TERMINAL']=NS(INPUT=Input())
-    for name in ('hopCeilingM','hopRangeLimitM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk',
+    for name in ('hopCeilingM','hopLongDefaults','hopRangeLimitM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk',
                  'hopConditionsOk','hopNewSiteOk','hopSiteSlopeOk','_hopSurfaceReady','hopDestinationAllowed','hopArmRoute',
                  '_hopScheduleSite','hopContinue','hopWaypoint','hopReturn',
                  'hopReviewPhase','hopRouteRestoreSettings','hopSelectSite','hopFinishRoute'):
@@ -373,7 +373,7 @@ def check_selected_waypoint_command():
                        landingNearby=lambda *args:call(nearby_source,'landingNearby',env,*args))
             # The steeper center is reachable. On the first ring the flattest
             # northern sample is outside this leg's range, so select south.
-            limit=19000 if active else 24000
+            limit=19000 if active else 50000
             env['geoDistance']=lambda x,y,a,b:limit+5 if a>1.215 else limit-100
             def terrain(a,b,step):
                 if fault=='radius-moved':wp.GEOPOSITION.LNG=30
@@ -598,10 +598,26 @@ def check_extended_hop():
     assert 0<arc['FLOOR']<4450<arc['CAP']<=5000 and 100<arc['DV']<115,arc
     assert env['hopRouteFuelOk'](leg,arc['DV'])
     env['HOP_MAX_AP_KM']=6.5
-    assert env['hopRouteRangeOk'](24000) and not env['hopRouteRangeOk'](24001)
+    assert env['hopRouteRangeOk'](50000) and not env['hopRouteRangeOk'](50001)
+    state['hop_route_automatic']=True
+    assert not env['hopRouteRangeOk'](24001)
+    state['hop_route_automatic']=False
+    env['HOP_MAX_BURN_SECONDS']=60
+    assert not env['hopRouteRangeOk'](24001)
+    env['HOP_MAX_BURN_SECONDS']=90
     far=execute('_hopTerrainPlan',env,24000,env['hopCeilingM']())
     assert far['OK'] and far['SECONDS']<90 and far['FLOOR']<5940<far['CAP']<=6500,far
     assert env['hopRouteFuelOk'](24000,far['DV'])
+    # Boot 034: append Mauney's Defeat at manual review with the old
+    # default pair. Keep the launch settings and return plan across reboot.
+    state.update(phase='HOP_REVIEW',hop_inflight=False)
+    ship.LATITUDE,ship.LONGITUDE=10.84798,-52.75746
+    site=[-1.808900,-22.558864]
+    restore=state['hop_route_restore'].copy()
+    assert 34135<distance(ship.LATITUDE,ship.LONGITUDE,*site)<34136
+    env['hopWaypoint'](site)
+    assert state['phase']=='HOP' and state['hop_route_restore']==restore
+    assert state['hop_route_sites'][state['hop_route_pending']]==site
     env['STAGE'].DELTAV.VACUUM=480
     assert env['hopRouteFuelOk'](leg) and not env['hopRouteFuelOk'](leg,arc['DV'])
     env['shipTwr']=lambda:2.6

@@ -55,11 +55,21 @@ GLOBAL FUNCTION hopCeilingM {
     RETURN HOP_MAX_AP_KM*1000.
 }
 
-// Beyond the original quarter-radius range, require 5% headroom for the
-// nominal range/4 apex and keep the local model inside 0.4 radian.
+// Older manual routes saved this default pair. Extend only new long legs,
+// without rewriting the saved settings used by the shorter legs.
+GLOBAL FUNCTION hopLongDefaults {
+    RETURN SHIP:BODY:NAME = "Minmus" AND HOP_MAX_AP_KM = 6.5
+        AND HOP_MAX_BURN_SECONDS = 90 AND NOT stateGet("hop_route_automatic",FALSE).
+}
+
+// Keep the flat model inside 0.4 radians. Beyond that, Minmus gets a
+// separate rotating-body solve with its own peak and duration checks.
 GLOBAL FUNCTION hopRangeLimitM {
     LOCAL radiusM IS SHIP:BODY:RADIUS.
-    RETURN MAX(radiusM/4,MIN(0.4*radiusM,4*0.95*hopCeilingM())).
+    LOCAL maxRange IS 0.4*radiusM.
+    IF hopLongDefaults() { RETURN 50000. }
+    IF SHIP:BODY:NAME = "Minmus" AND hopCeilingM() > 6500 { SET maxRange TO 50000. }
+    RETURN MAX(radiusM/4,MIN(maxRange,4*0.95*hopCeilingM())).
 }
 
 GLOBAL FUNCTION hopRouteRangeOk {

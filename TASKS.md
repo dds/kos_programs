@@ -39,8 +39,10 @@ original investigations, completed changes and superseded plans. Use the
 
 - [ ] **4A1 Minmus Lander 3.9** — First 15.151 km hop landed 4 m from
   Lewell's Pit with 1,736.5 m/s remaining. Boots 031 and 033 repeated that
-  site and skipped ignition. Check a new numeric or navigation target at
-  HOP_REVIEW and verify the original return plan after the next touchdown.
+  site and skipped ignition. Boot 034 stopped at the former 24 km limit.
+  Test Mauney's Defeat (34.136 km) from HOP_REVIEW. Compare steering bias,
+  predicted burn, Trajectories cutoff and touchdown against the simulated
+  flat route. Verify the original return plan after the next touchdown.
 
 - [ ] **Early Mun capture** — 4A1-Mun-Lander2.2 boot 011 lost alignment
   twice. Thrust resumed at 61.9° and the independent impulse limit stopped
@@ -299,7 +301,7 @@ original investigations, completed changes and superseded plans. Use the
   and a flat hop. C1.7 to Lenbal's Flat (18.224 km) can test the extended
   range gate and nearby terrain search. Check the offset, predicted burn
   time, actual Trajectories cutoff and remaining fuel at touchdown. Test
-  the new 24 km Minmus limit on clear terrain before using it in hills.
+  the 50 km Minmus limit on clear terrain before using it in hills.
 - [ ] Rehearse [rendezvous and docking](docs/RENDEZVOUS.md) in LKO before
   the Minmus surface departure test. Verify tagged ports, closure, abort,
   undocking and retreat with both cores awake.

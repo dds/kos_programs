@@ -502,3 +502,22 @@ GLOBAL FUNCTION landingTerrainGrade {
     RETURN SQRT(((hN - hS) / (2 * stepM)) ^ 2
         + ((hE - hW) / (2 * stepM)) ^ 2).
 }
+
+// Calibrate cross-product handedness against increasing native longitude.
+// Surface-frame equations then include Coriolis and centrifugal forces.
+GLOBAL FUNCTION landingRotationVector {
+    LOCAL pole IS (LATLNG(90,0):ALTITUDEPOSITION(0)-SHIP:BODY:POSITION):NORMALIZED.
+    LOCAL equator IS LATLNG(0,0):ALTITUDEPOSITION(0)-SHIP:BODY:POSITION.
+    LOCAL east IS LATLNG(0,0.01):ALTITUDEPOSITION(0)-SHIP:BODY:POSITION-equator.
+    IF VDOT(VCRS(pole,equator),east) < 0 { SET pole TO -pole. }
+    IF ABS(SHIP:BODY:ROTATIONPERIOD) < 0.01 { RETURN pole*0. }
+    RETURN pole*(2*CONSTANT:PI/SHIP:BODY:ROTATIONPERIOD).
+}
+
+GLOBAL FUNCTION lmSurfaceGravity {
+    PARAMETER pos.
+    PARAMETER vel.
+    PARAMETER omega.
+    RETURN -SHIP:BODY:MU*pos/pos:MAG^3
+        - 2*VCRS(omega,vel)-VCRS(omega,VCRS(omega,pos)).
+}

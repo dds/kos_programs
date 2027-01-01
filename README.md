@@ -367,12 +367,18 @@ coordinates, offset, slope and hop distance. Even at an existing hop
 review this form waits for `REBOOT.` to fly. A failed search leaves the
 route unchanged. Keep the waypoint selected until the command finishes.
 
-On Minmus the new manual route default of 6.5 km above launch allows
-legs up to **24 km**. Saved routes with a 5 km ceiling retain a 19 km
-limit. Beyond a quarter of the body radius (15 km on Minmus), the nominal peak of one
-quarter of the distance must fit within 95% of the ceiling. The maximum
-range is 40% of the body radius. These longer legs also require
-a terrain and thrust calculation before ignition, even on flat ground.
+Manual Minmus hops allow up to **50 km** per leg. The default pair of
+6.5 km and 90 s, including on saved manual routes, selects adaptive limits.
+Through 24 km those limits stay unchanged. Longer legs allow up to 20 km
+above launch and 125 s of burn, with a lower cutoff based on the fitted
+peak. Saved 5 km ceilings retain the 19 km range limit.
+
+Above 24 km on Minmus, the planner models the powered climb and coast
+with varying gravity and surface rotation. It checks the curved path for
+terrain, tries steeper pitches for obstructions and holds if it cannot
+fit a clear arc. Compare `biasDeg`, `modelBurn` and `modelDv` in the
+setup log with the actual cutoff. These are preflight estimates.
+The extended range has been tested on synthetic terrain only.
 If a hop is refused, `reason=range` shows distance and limit in metres.
 `vessel-fuel` and `stage-fuel` show available/required vacuum delta-v in
 m/s. The vessel budget includes the return reserve. A mission with a

@@ -191,7 +191,7 @@ def check_c11_replay():
                 facing=(facing*(1-gain)+command.NORMALIZED*gain).NORMALIZED
                 if facing@command.NORMALIZED<math.cos(math.radians(15)):command=command*0
                 else:command=facing*command.MAG
-            a=command+env['_landingPredictionGravity'](pos,vel,omega)
+            a=command+env['lmSurfaceGravity'](pos,vel,omega)
             pos=pos+vel*dt+a*(dt**2/2)
             vel=vel+a*dt
             mass-=mass*command.MAG*dt/2843.93

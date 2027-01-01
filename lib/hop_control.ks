@@ -21,9 +21,10 @@ LOCAL FUNCTION _hopLivePitch {
 }
 
 LOCAL FUNCTION _hopSteer {
+    PARAMETER biasDeg.
     LOCAL pitchDeg IS _hopLivePitch().
     RETURN (SHIP:UP:VECTOR * SIN(pitchDeg)
-        + _hopDirectionToTarget() * COS(pitchDeg)):NORMALIZED.
+        + hopBiasedTrack(SHIP:UP:VECTOR,_hopDirectionToTarget(),biasDeg) * COS(pitchDeg)):NORMALIZED.
 }
 
 LOCAL FUNCTION _hopCaptureThrustLimits {
@@ -70,6 +71,10 @@ LOCAL FUNCTION _hopTerrainPlan {
     LOCAL rise IS destination:TERRAINHEIGHT-base.
     LOCAL rejected IS LEXICON("OK",FALSE,"REASON","invalid terrain or thrust").
     IF NOT (ABS(rise) < SHIP:BODY:RADIUS AND HOP_TWR > 1) { RETURN rejected. }
+    IF distance > 24000 AND SHIP:BODY:NAME = "Minmus" {
+        PRINT "Checking long Minmus hop trajectory and terrain before ignition.".
+        RETURN hopBallisticPlan(distance,rise,ceilingM).
+    }
     LOCAL extended IS distance > SHIP:BODY:RADIUS/4.
     LOCAL samples IS MAX(16,MIN(64,CEILING(distance/100))).
     IF extended { SET samples TO MAX(samples,MIN(120,CEILING(distance/200))). }
@@ -88,7 +93,7 @@ LOCAL FUNCTION _hopTerrainPlan {
 
     LOCAL nominal IS MAX(500,distance*0.25).
     LOCAL plan IS LEXICON("OK",TRUE,"RISE",rise,"RIDGE",ridge,"PITCH",HOP_PITCH,
-        "CAP",MIN(ceilingM,nominal),"FLOOR",0,"DV",0,"SECONDS",0).
+        "CAP",MIN(ceilingM,nominal),"FLOOR",0,"DV",0,"SECONDS",0,"BIAS",0).
     IF ridge <= 0 AND NOT extended { RETURN plan. }
 
     // Estimate the powered climb at the requested vertical TWR, allowing
@@ -241,6 +246,10 @@ GLOBAL FUNCTION phaseHop {
         REBOOT.
     }
 
+    IF startDist > 24000 AND hopLongDefaults() {
+        SET configMaxAp TO 20000.
+        SET HOP_MAX_BURN_SECONDS TO 125.
+    }
     LOCAL arc IS _hopTerrainPlan(startDist,configMaxAp).
     IF NOT arc["OK"] {
         mLogError("STATS hop held reason="+arc["REASON"]+" maxRise="+configMaxAp).
@@ -255,6 +264,7 @@ GLOBAL FUNCTION phaseHop {
     // An armed hop may have waited for a reboot. Check again while still idle.
     IF NOT hopConditionsOk(LIST(HOP_TARGET_LAT,HOP_TARGET_LNG)) { yieldToPrompt(). RETURN. }
     SET HOP_PITCH TO arc["PITCH"].
+    LOCAL biasDeg IS arc["BIAS"].
     // The radius for skipping a nearby site is too loose for launch cutoff.
     // A downhill hop still loses downrange travel during powered braking.
     LOCAL impactTolerance IS MIN(100,HOP_TOLERANCE).
@@ -274,6 +284,7 @@ GLOBAL FUNCTION phaseHop {
         + "," + ROUND(HOP_TARGET_LNG, 5)
         + " range=" + ROUND(startDist, 0)
         + "m pitch=" + ROUND(HOP_PITCH, 1)
+        + " biasDeg=" + ROUND(biasDeg, 3)
         + " tolerance=" + ROUND(HOP_TOLERANCE, 0)
         + "m maxBurn=" + ROUND(HOP_MAX_BURN_SECONDS, 0)
         + "s maxApKm=" + ROUND(maxAp / 1000, 1)
@@ -288,7 +299,7 @@ GLOBAL FUNCTION phaseHop {
     SAS OFF.
     RCS OFF.
 
-    LOCAL steeringTarget IS _hopSteer().
+    LOCAL steeringTarget IS _hopSteer(biasDeg).
     LOCK STEERING TO steeringTarget.
     LOCAL alignDeadline IS TIME:SECONDS + 12.
     WAIT UNTIL VANG(SHIP:FACING:FOREVECTOR, steeringTarget) < 8
@@ -332,7 +343,7 @@ GLOBAL FUNCTION phaseHop {
     LOCK THROTTLE TO hopThrottle.
 
     UNTIL done {
-        SET steeringTarget TO _hopSteer().
+        SET steeringTarget TO _hopSteer(biasDeg).
         _hopTuneThrustLimit().
         SET hopThrottle TO 0.
         IF NOT ABORT AND VANG(SHIP:FACING:FOREVECTOR,steeringTarget) < 8

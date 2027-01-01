@@ -1,17 +1,6 @@
 // Bounded vacuum brake/flare forecast using the shared live control law.
 @LAZYGLOBAL OFF.
 
-// Calibrate cross-product handedness against increasing native longitude.
-// Surface-frame equations then include Coriolis and centrifugal forces.
-GLOBAL FUNCTION landingRotationVector {
-    LOCAL pole IS (LATLNG(90,0):ALTITUDEPOSITION(0)-SHIP:BODY:POSITION):NORMALIZED.
-    LOCAL equator IS LATLNG(0,0):ALTITUDEPOSITION(0)-SHIP:BODY:POSITION.
-    LOCAL east IS LATLNG(0,0.01):ALTITUDEPOSITION(0)-SHIP:BODY:POSITION-equator.
-    IF VDOT(VCRS(pole,equator),east) < 0 { SET pole TO -pole. }
-    IF ABS(SHIP:BODY:ROTATIONPERIOD) < 0.01 { RETURN pole*0. }
-    RETURN pole*(2*CONSTANT:PI/SHIP:BODY:ROTATIONPERIOD).
-}
-
 LOCAL FUNCTION _landingPredictionCommand {
     PARAMETER pos.
     PARAMETER vel.
@@ -58,14 +47,6 @@ LOCAL FUNCTION _landingPredictionCommand {
     // available thrust. A forecast may never turn that request into a hover.
     IF command:MAG > maxAcc { RETURN command:NORMALIZED*MAX(0,maxAcc). }
     RETURN command.
-}
-
-LOCAL FUNCTION _landingPredictionGravity {
-    PARAMETER pos.
-    PARAMETER vel.
-    PARAMETER omega.
-    RETURN -SHIP:BODY:MU*pos/pos:MAG^3
-        - 2*VCRS(omega,vel)-VCRS(omega,VCRS(omega,pos)).
 }
 
 // Midpoint integration to braking/flare capture, not an assertion of safe
@@ -174,7 +155,7 @@ GLOBAL FUNCTION landingPredictBrake {
         IF pauseLeft > 0 { SET command TO pos*0. SET flow TO 0. SET step TO MIN(step,pauseLeft). }
         IF flow > 0 { SET step TO MIN(step,fuelLeft/flow). }
         LOCAL midpointMass IS massNow-flow*step/2.
-        LOCAL accel IS command+_landingPredictionGravity(pos,vel,omega).
+        LOCAL accel IS command+lmSurfaceGravity(pos,vel,omega).
         LOCAL midpointPos IS pos+vel*step/2.
         LOCAL midpointVel IS vel+accel*step/2.
         LOCAL midpointAcc IS item["THRUST"]/midpointMass.
@@ -197,7 +178,7 @@ GLOBAL FUNCTION landingPredictBrake {
         LOCAL used IS MIN(fuelLeft,command:MAG*midpointMass/item["EXHAUST"]*step).
         IF step > 0 { SET command TO command*MIN(1,used/MAX(0.000000001,command:MAG*midpointMass/item["EXHAUST"]*step)). }
         SET pos TO pos+midpointVel*step.
-        SET vel TO vel+(command+_landingPredictionGravity(midpointPos,midpointVel,omega))*step.
+        SET vel TO vel+(command+lmSurfaceGravity(midpointPos,midpointVel,omega))*step.
         SET impulse TO impulse+command:MAG*step.
         SET massNow TO massNow-used.
         SET fuelLeft TO MAX(0,fuelLeft-used).

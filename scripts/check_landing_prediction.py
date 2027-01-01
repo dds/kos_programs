@@ -18,7 +18,7 @@ def environment():
     env['LATLNG']=lambda lat,lng:Geo(lat,lng,env['SHIP'].BODY)
     env['VCRS']=cross
     import re
-    for name in re.findall(r'(?:GLOBAL|LOCAL) FUNCTION (\w+)',SOURCE):
+    for name in ['landingRotationVector','lmSurfaceGravity',*re.findall(r'(?:GLOBAL|LOCAL) FUNCTION (\w+)',SOURCE)]:
         env[name]=lambda *args,name=name:call(name,env,*args)
     env.update(ARCCOS=lambda value:math.degrees(math.acos(value)),
                ARCSIN=lambda value:math.degrees(math.asin(value)),

@@ -178,7 +178,7 @@ def lead_environment():
         return solver.Lex(VALID=True,MASS=mass,STAGE=2,RESERVE_ACC=2.72,
                     STAGES=KList([dict(THRUST=44.68,EXHAUST=exhaust,FUEL=fuel,DROP=mass-retained-fuel),
                                   dict(THRUST=2.72*retained,EXHAUST=300*9.80665,FUEL=.25,DROP=0)]))
-    for name in re.findall(r'(?:GLOBAL|LOCAL) FUNCTION (\w+)',LEAD+'\n'+prediction_source):
+    for name in ['landingRotationVector','lmSurfaceGravity',*re.findall(r'(?:GLOBAL|LOCAL) FUNCTION (\w+)',LEAD+'\n'+prediction_source)]:
         env[name]=lambda *args,name=name:call(name,env,*args)
     lead_body=function_body(LEAD,'landingDeorbitLeadPolicy')
     lead_body=re.sub(r'LOCAL diagnostic IS .*?capture=true"\.',

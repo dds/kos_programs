@@ -48,6 +48,7 @@ LOCAL FUNCTION _cmdHoproute {
     IF NOT vesselLandingPrepareRoles() { PRINT "Invalid landing/return stage roles.". RETURN. }
     SET HOP_PITCH TO pitchDeg.
     SET HOP_MAX_AP_KM TO maxApKm.
+    SET HOP_MAX_BURN_SECONDS TO maxBurnSeconds.
     LOCAL previousReserve IS HOP_RETURN_RESERVE_DV.
     SET HOP_RETURN_RESERVE_DV TO returnReserveDv.
     LOCAL previousLat IS SHIP:LATITUDE.
