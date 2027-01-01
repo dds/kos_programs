@@ -87,7 +87,7 @@ def run(env):
 
 
 def check_pending_sample_repair():
-    from check_sample_return import bind, ENTRY, STORAGE
+    from check_sample_return import bind, ENTRY, RELEASE, STORAGE
     from check_espoir_fleet import Text as FixtureText
     from check_rendezvous import Record
     for fault in ('none','started','unknown','foreign','launch','time','change','normal','cost',
@@ -109,7 +109,7 @@ def check_pending_sample_repair():
         saved.update(burn_pending='true',burn_started='false',burn_phase='SAMPLE_ENTRY',
                      burn_mission_id='kerbin_return',burn_launch_time=7556045,burn_body='Kerbin',
                      burn_node_time=nd.TIME,burn_dv=nd.DELTAV.MAG)
-        bind(env,STORAGE);bind(env,ENTRY)
+        bind(env,STORAGE);bind(env,RELEASE);bind(env,ENTRY)
         def trim(pe,lo,hi,retained):
             assert (pe,lo,hi)==(46000,45500,46500) and retained is nd
             env['retained']=retained

@@ -24,9 +24,12 @@ original investigations, completed changes and superseded plans. Use the
   look for `hop closing within stopping limits` (boot 021 baseline).
 
 - [ ] **4A1 northern Tundra** — 3.11 completed the contract and returned
-  to 109 × 111 km. Boot 015 rejected a 5.01 km miss without naming the
-  check. Verify the new rejection log and same-pass terrain retries, then
-  compare the forecast with touchdown after Onion separation and chute deployment.
+  to 109 × 111 km. Boot 016 rejected grade 0.213 and accepted a 7.09 km
+  predicted miss by moving the burn one second earlier. The old code
+  separated at 100.45 km, with entry at 2,218.7 m/s surface-relative.
+  On the next uncrewed flight, verify the 53/50.5 km release decision,
+  sideways clearance, heating and chute deployment. Compare touchdown
+  with the forecast.
 
 - [ ] **4A1 Mun Lander 3.7** — Boot 012 used 64 trials on three quarter-orbit
   turns. The best impact led the site by 6,657 m with 8 m cross-track error.

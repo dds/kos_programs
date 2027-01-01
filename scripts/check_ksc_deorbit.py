@@ -20,6 +20,17 @@ def check_binding():
     loaded = closure(phases['ksc_deorbit'], deps)
     assert {'ksc_deorbit','descent','atmo_deorbit','deorbit_burn','coast_wait'} <= loaded
     assert not {'deorbit_targeting','landing_prediction','maneuver'} & loaded
+    from check_espoir_science import run as call
+    conditional=(ROOT/'lib/mission_type.ks').read_text()
+    for band in ('KSC_DEORBIT','DESCENT'):
+        for checkout in (False,True):
+            extra=call(conditional,'missionTypeConditionalRoots',dict(bandKey=band,LIST=atmo.KList,
+                       SEQUENCE=atmo.KList(['ALTITUDE_CHECK'] if checkout else [])))
+            libs=closure(phases[band.lower()]+extra,deps)
+            assert ('capsule_release' in libs)==checkout and 'aerobrake' not in libs
+            if checkout:
+                assert {'onion_checkout','entry_wait','aerobrake_ap_math','aerobrake_config','thrust_cutoff'}<=libs
+    assert 'capsule_release' in closure(phases['sample_entry'],deps)
     source = function_body(DEPS,'dependencyBindPhase')
     source = re.sub(r'DEFINED (\w+)',r'available("\1")',source)
     source = re.sub(r'(\w+)@',r'"\1"',source)

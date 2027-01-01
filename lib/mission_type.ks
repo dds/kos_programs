@@ -109,6 +109,7 @@ GLOBAL FUNCTION missionTypeConditionalRoots {
     IF (bandKey = "KSC_DEORBIT" OR bandKey = "DESCENT")
             AND SEQUENCE:CONTAINS("ALTITUDE_CHECK") {
         roots:ADD("onion_checkout").
+        roots:ADD("capsule_release").
         roots:ADD("entry_wait").
         roots:ADD("aerobrake_ap_math").
     }

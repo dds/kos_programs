@@ -11,6 +11,7 @@ from check_survey_orbit import source_call
 
 STORAGE = (ROOT/'lib/sample_storage.ks').read_text()
 SOLAR = (ROOT/'lib/solar_return.ks').read_text()
+RELEASE = (ROOT/'lib/capsule_release.ks').read_text()
 ENTRY = (ROOT/'lib/sample_entry.ks').read_text()
 
 
@@ -155,6 +156,7 @@ def solar_fixture():
     bind(env, STORAGE)
     bind(env, (ROOT/'lib/sample_return_math.ks').read_text())
     bind(env, SOLAR.replace("eveIgnition@", "eveIgnition"))
+    bind(env, RELEASE)
     bind(env, ENTRY)
     return env, saved, home
 

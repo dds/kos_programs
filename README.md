@@ -196,10 +196,18 @@ burn costs 33 m/s. It requires a predicted impact within 15 km of the KSC
 pad and a periapsis between 37 and 43 km. If no pass qualifies, the craft
 stays in orbit. Warp is manual and the wait may span several Kerbin days.
 
-The separation alarm is set for five minutes before the 70 km crossing.
-The Onion separates in vacuum, points shield-first and arms its chute.
+The preparation alarm sounds five minutes before the 70 km crossing.
+Keep the craft active at 1× while it stows hardware and points retrograde.
+Both 4A1 Kerbin checkout and northern Tundra use the lunar return separation
+rule. On descent through 53 km ASL, airspeed above 2,700 m/s calls for
+immediate release. At or below that speed, release waits until 50.5 km.
+The controller aims 30° sideways for clearance, then turns shield-first
+and arms the chute after verified separation. Both Kerbin returns coast
+unpowered after deorbit.
+
 Expect about 2.83 km/s orbital and 2.64 km/s surface-relative at entry.
-Compare `STATS checkout entry` and touchdown coordinates with the forecast.
+Compare `STATS checkout entry`, `STATS checkout separated` and touchdown
+coordinates with the forecast.
 Trajectories models the attached stack, so separation and chute drag can
 shift the landing outside the predicted area.
 

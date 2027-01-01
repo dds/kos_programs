@@ -169,49 +169,107 @@ GLOBAL FUNCTION checkoutReturnReady {
         AND ABS(SHIP:APOAPSIS-DEPART_AP) <= SHAPE_ALT_TOL AND ABS(SHIP:PERIAPSIS-DEPART_PE) <= SHAPE_ALT_TOL.
 }
 
-LOCAL FUNCTION _checkoutCanRelease {
+// The same bound KSC plan owns preparation in space and release in air.
+// Check the expensive part tree only on handoff, turn and actual release.
+LOCAL FUNCTION _checkoutEntryOwned {
     LOCAL plan IS stateGet("atmo_deorbit_plan",LEXICON()).
-    RETURN _checkoutReached() AND sampleIdle() AND NOT phaseShouldYield AND sampleOnionReady(FALSE)
+    RETURN _checkoutReached() AND sampleIdle() AND NOT phaseShouldYield
         AND stateGet("phase","") = "DESCENT" AND plan:HASKEY("phase") AND plan["phase"] = "KSC_DEORBIT"
         AND plan:HASKEY("mission") AND plan["mission"] = stateGet("mission_id","")
         AND plan:HASKEY("launch") AND plan["launch"] = stateGetNum("launch_time",0)
-        AND SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT AND SHIP:ALTITUDE > SHIP:BODY:ATM:HEIGHT
+        AND SHIP:PERIAPSIS < SHIP:BODY:ATM:HEIGHT AND SHIP:ALTITUDE >= 35000
         AND SHIP:ORBIT:ECCENTRICITY < 1 AND NOT SHIP:ORBIT:HASNEXTPATCH.
 }
 
-// Keep the power and communications hardware until five minutes before
-// atmospheric interface. A late reboot must not wait through entry.
+// The five-minute alarm starts stow and retrograde alignment only.
 GLOBAL FUNCTION checkoutEntryCoast {
-    IF NOT _checkoutCanRelease() { RETURN. }
+    IF NOT _checkoutEntryOwned() OR SHIP:ALTITUDE <= SHIP:BODY:ATM:HEIGHT
+            OR NOT sampleOnionReady(FALSE) { RETURN. }
     LOCAL remaining IS aerobrakeApEntryEta(SHIP:BODY:ATM:HEIGHT).
     IF remaining > 330 {
-        scienceEntryWait(TIME:SECONDS+remaining-300,"Checkout separation").
+        scienceEntryWait(TIME:SECONDS+remaining-300,"Checkout entry preparation").
     }
+}
+
+LOCAL FUNCTION _checkoutCanRelease {
+    PARAMETER gate, turning.
+    RETURN SHIP:ALTITUDE <= gate AND _checkoutEntryOwned()
+        AND sampleOnionReady(FALSE) AND capsuleReleaseAttitude(turning).
+}
+
+LOCAL FUNCTION _checkoutSeparate {
+    PARAMETER gate, turning.
+    LOCAL flight IS stateGetNum("launch_time",0).
+    // A late boot can arrive at the gate while still acquiring retrograde.
+    // Keep the chosen altitude fixed and allow a short alignment recovery.
+    IF NOT capsuleReleaseAttitude(turning) {
+        LOCK STEERING TO SHIP:SRFRETROGRADE.
+        SET turning TO FALSE.
+        LOCAL untilUt IS TIME:SECONDS+3.
+        UNTIL capsuleReleaseAttitude() OR TIME:SECONDS >= untilUt OR NOT _checkoutEntryOwned() {
+            WAIT 0.1.
+        }
+    }
+    IF stateGetNum("checkout_release",-1) = flight OR NOT _checkoutCanRelease(gate,turning)
+            OR NOT thrustCutoffOk() { RETURN FALSE. }
+    stateSet("checkout_release",flight).
+    IF NOT _checkoutCanRelease(gate,turning) { RETURN FALSE. }
+    LOCAL height IS SHIP:ALTITUDE.
+    LOCAL speed IS SHIP:AIRSPEED.
+    LOCAL offset IS VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR).
+    capsuleFire(SHIP:ROOTPART).
+    LOCK STEERING TO SHIP:SRFRETROGRADE.
+    LOCAL timeout IS TIME:SECONDS+3.
+    UNTIL SHIP:ROOTPART:ISDECOUPLED OR TIME:SECONDS >= timeout { WAIT 0.1. }
+    LOCAL released IS _checkoutCrew() AND SHIP:ROOTPART:ISDECOUPLED.
+    mLogSummary("STATS checkout separated="+released+" altitude="+ROUND(height)
+        +" gate="+gate+" airspeed="+ROUND(speed,1)+" offsetDeg="+ROUND(offset,1)).
+    RETURN released.
+}
+
+LOCAL FUNCTION _checkoutAwaitRelease {
+    LOCAL nominal IS 50500.
+    LOCAL decisionAlt IS capsuleDecisionAltitude(nominal).
+    LOCAL latched IS 0.
+    LOCAL turning IS FALSE.
+    UNTIL SHIP:ALTITUDE < 35000 OR SHIP:VERTICALSPEED >= 0 OR NOT sampleIdle() OR phaseShouldYield {
+        IF SHIP:ALTITUDE <= decisionAlt+3500 {
+            LOCAL gate IS capsuleReleaseGate(nominal,latched).
+            IF latched = 0 AND SHIP:ALTITUDE <= decisionAlt { SET latched TO gate. }
+            IF latched > 0 AND SHIP:ALTITUDE <= gate {
+                RETURN _checkoutSeparate(gate,turning).
+            }
+            IF NOT capsuleTurnDue(gate) OR NOT capsuleReleaseAttitude(turning) {
+                IF turning { LOCK STEERING TO SHIP:SRFRETROGRADE. SET turning TO FALSE. }
+            } ELSE IF NOT turning {
+                IF NOT _checkoutEntryOwned() OR NOT sampleOnionReady(FALSE) OR NOT thrustCutoffOk() {
+                    RETURN FALSE.
+                }
+                LOCK STEERING TO _sampleSideAim().
+                SET turning TO TRUE.
+            }
+        }
+        WAIT 0.1.
+    }
+    RETURN FALSE.
 }
 
 GLOBAL FUNCTION checkoutRelease {
     IF NOT _checkoutCrew() OR NOT SHIP:ROOTPART:ISTYPE("Separator") { RETURN FALSE. }
     IF SHIP:ROOTPART:ISDECOUPLED { RETURN TRUE. }
-    LOCAL flight IS stateGetNum("launch_time",0).
-    IF stateGetNum("checkout_release",-1) = flight OR NOT _checkoutCanRelease() { RETURN FALSE. }
+    IF stateGetNum("checkout_release",-1) = stateGetNum("launch_time",0)
+            OR NOT _checkoutEntryOwned() OR NOT sampleOnionReady(FALSE) { RETURN FALSE. }
     SET SAS TO FALSE.
-    LOCAL aim IS _sampleSideAim().
-    LOCK STEERING TO aim.
-    LOCAL timeout IS TIME:SECONDS+30.
-    UNTIL VANG(SHIP:FACING:FOREVECTOR,aim) < 5 OR TIME:SECONDS >= timeout OR ABORT {
-        WAIT 0.1.
+    LOCK STEERING TO SHIP:SRFRETROGRADE.
+    UNTIL SHIP:ALTITUDE <= SHIP:BODY:ATM:HEIGHT {
+        IF NOT sampleIdle() OR phaseShouldYield OR SHIP:PERIAPSIS >= SHIP:BODY:ATM:HEIGHT {
+            UNLOCK STEERING. RETURN FALSE.
+        }
+        WAIT 0.2.
     }
+    mLogSummary("STATS checkout entry altitude="+ROUND(SHIP:ALTITUDE)
+        +" orbital="+ROUND(SHIP:VELOCITY:ORBIT:MAG,1)+" surface="+ROUND(SHIP:VELOCITY:SURFACE:MAG,1)).
+    IF _checkoutAwaitRelease() { RETURN TRUE. }
     UNLOCK STEERING.
-    IF NOT _checkoutCanRelease() OR VANG(SHIP:FACING:FOREVECTOR,aim) >= 5 {
-        SET SAS TO TRUE.
-        RETURN FALSE.
-    }
-    stateSet("checkout_release",flight).
-    IF NOT _checkoutCanRelease() { RETURN FALSE. }
-    SHIP:ROOTPART:GETMODULE("ModuleAnchoredDecoupler"):DOEVENT("Decouple").
-    SET timeout TO TIME:SECONDS+3.
-    UNTIL SHIP:ROOTPART:ISDECOUPLED OR TIME:SECONDS >= timeout { WAIT 0.1. }
-    LOCAL released IS _checkoutCrew() AND SHIP:ROOTPART:ISDECOUPLED.
-    mLogSummary("STATS checkout separated="+released+" altitude="+ROUND(SHIP:ALTITUDE)).
-    RETURN released.
+    RETURN FALSE.
 }

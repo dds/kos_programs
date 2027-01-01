@@ -207,17 +207,8 @@ def checkout(cfg, tundra):
     env["aerobrakeApEntryEta"]=lambda height:90
     env["checkoutEntryCoast"]()
     assert events==before
-    ship.SRFRETROGRADE, ship.UP=NS(FOREVECTOR=V((1,0,0))),NS(VECTOR=V((0,1,0)))
-    env.update(fixture_unlock=lambda *_:None,COS=lambda x: math.cos(math.radians(x)), SIN=lambda x: math.sin(math.radians(x)))
-    ship.FACING=NS(FOREVECTOR=env["_sampleSideAim"]())
-    def fire(event):
-        assert event=="Decouple" and saved["checkout_release"]==500
-        pod.ISDECOUPLED=True
-        events.append("fire")
-    pod.GETMODULE=lambda _:NS(DOEVENT=fire)
-    assert env["checkoutRelease"]() and env["checkoutRelease"]() and events.count("fire")==1
-    pod.ISDECOUPLED=False
-    assert not env["checkoutRelease"]() and events.count("fire")==1
+    checkout_separation(env,saved,ship,pod)
+    ship.ALTITUDE=parking
     print("PASS: 4A1 crew, active fuel, checkout boost, measured altitude, direct entry coast and one-shot Onion release")
 
     # Tundra first, then lower Pe and Ap in that order.
@@ -278,10 +269,71 @@ def checkout(cfg, tundra):
     saved.update(phase="DESCENT",atmo_deorbit_plan=Record(phase="KSC_DEORBIT",mission="kerbin_checkout",launch=600))
     ship.PERIAPSIS=tundra["REENTRY_PE"]
     ship.ALTITUDE=110000
-    assert not env["_checkoutCanRelease"]()
+    assert not env["_checkoutEntryOwned"]()
     saved["atmo_deorbit_plan"]["mission"]="kerbin_tundra_north"
-    assert env["_checkoutCanRelease"]()
+    assert env["_checkoutEntryOwned"]() and not env["_checkoutCanRelease"](53000,False)
+    checkout_separation(env,saved,ship,pod)
     print("PASS: Tundra crew continuity, visit, two-burn return, active fuel reserve and release ownership")
+
+
+def checkout_separation(env,saved,ship,pod):
+    """Replay 3.11's wake height and a high-speed pass with simulated wheel response."""
+    import math
+    from check_sample_return import V
+    ship.SRFRETROGRADE,ship.UP=NS(FOREVECTOR=V((1,0,0))),NS(VECTOR=V((0,1,0)))
+    ship.FACING=NS(FOREVECTOR=ship.SRFRETROGRADE.FOREVECTOR)
+    env.update(fixture_unlock=lambda:None,COS=lambda x:math.cos(math.radians(x)),
+               SIN=lambda x:math.sin(math.radians(x)),AEROBRAKE_AP_MAX_Q=.1)
+    env['KUNIVERSE'].DEBUGLOG=lambda *_:None
+    for fault in ('slow','fast','boundary','late','late-align','below-floor','ascending','pressure','off-axis',
+                  'abort','node','cutoff','changed','unconfirmed','wrong-crew'):
+        saved.pop("checkout_release",None)
+        ship.ALTITUDE={'late':49900,'late-align':49900,'below-floor':34999}.get(fault,100447)
+        ship.VERTICALSPEED=100 if fault=='ascending' else -100
+        ship.AIRSPEED={'fast':2701,'boundary':2700}.get(fault,2218.7)
+        ship.Q=.15 if fault=='pressure' else .01
+        pod.ISDECOUPLED=False
+        locks,fired=[],[]
+        def steer(lock):
+            locks.append(lock)
+            ship.FACING.FOREVECTOR=(env["_sampleSideAim"]() if "_sampleSideAim" in lock
+                                    else ship.SRFRETROGRADE.FOREVECTOR)
+            if fault in ('off-axis','late-align'):ship.FACING.FOREVECTOR=ship.UP.VECTOR
+        def step(dt):
+            env['TIME'].SECONDS+=dt
+            if fired:return
+            if fault=='late-align':ship.FACING.FOREVECTOR=ship.SRFRETROGRADE.FOREVECTOR
+            if ship.ALTITUDE>70000:ship.ALTITUDE=70000
+            elif ship.ALTITUDE>55000:ship.ALTITUDE=55000
+            else:ship.ALTITUDE-=100*dt
+            if ship.ALTITUDE<53000 and fault=='boundary':ship.AIRSPEED=2800
+            if ship.ALTITUDE<=53100:
+                if fault=='abort':env['ABORT']=True
+                if fault=='node':env['HASNODE']=True
+                if fault=='wrong-crew':saved['checkout_crew']='stranger'
+        def persist(key,value):
+            saved[key]=value
+            if fault=='changed' and key=='checkout_release':env['HASNODE']=True
+        def fire(event):
+            assert event=="Decouple" and saved["checkout_release"]==saved["launch_time"]
+            fired.append(ship.ALTITUDE)
+            if fault!="unconfirmed":pod.ISDECOUPLED=True
+        pod.GETMODULE=lambda _:NS(DOEVENT=fire)
+        env.update(stateSet=persist,fixture_wait=step,fixture_lock=steer,thrustCutoffOk=lambda:fault!='cutoff')
+        crew=saved['checkout_crew']
+        ok=fault in ('slow','fast','boundary','late','late-align')
+        assert env['checkoutRelease']()==ok,(fault,fired,locks)
+        if ok or fault=='unconfirmed':
+            assert fired==[{'fast':53000,'late':49900,'late-align':49890}.get(fault,50500)],(fault,fired)
+            assert 'SRFRETROGRADE' in locks[-1]
+            if not fault.startswith('late'):assert any('_sampleSideAim' in lock for lock in locks)
+            assert env['checkoutRelease']()==ok and len(fired)==1
+        else:
+            assert not fired,(fault,fired)
+        env.update(ABORT=False,HASNODE=False,stateSet=saved.__setitem__)
+        saved['checkout_crew']=crew
+    pod.ISDECOUPLED=False
+    saved.pop('checkout_release',None)
 
 
 def checkout_reboot(tundra):

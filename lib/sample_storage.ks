@@ -293,12 +293,3 @@ GLOBAL FUNCTION sampleIdle {
         AND stateGet("burn_pending","false") <> "true"
         AND stateGet("burn_started","false") <> "true".
 }
-
-// Shared 30-degree turn for lateral clearance of the spent stack.
-GLOBAL FUNCTION _sampleSideAim {
-    LOCAL aft IS SHIP:SRFRETROGRADE:FOREVECTOR.
-    IF ABORT OR phaseShouldYield { RETURN aft. }
-    LOCAL side IS VCRS(SHIP:UP:VECTOR,aft).
-    IF side:MAG < 0.1 { RETURN aft. }
-    RETURN aft*COS(30)+side:NORMALIZED*SIN(30).
-}

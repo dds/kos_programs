@@ -63,20 +63,7 @@ LOCAL FUNCTION _sampleEndTurn {
 
 LOCAL FUNCTION _sampleReleaseAttitude {
     PARAMETER turning IS FALSE.
-    IF aerobrakeEntryOnly() OR stateGet("aerobrake_ap_active",FALSE)
-            OR stateGet("aerobrake_capture_active",FALSE)
-            OR NOT (SHIP:VERTICALSPEED < 0 AND SHIP:Q >= 0 AND SHIP:Q <= AEROBRAKE_AP_MAX_Q) {
-        RETURN FALSE.
-    }
-    LOCAL aft IS SHIP:SRFRETROGRADE:FOREVECTOR.
-    LOCAL noseVec IS SHIP:FACING:FOREVECTOR.
-    IF NOT turning { RETURN VANG(noseVec,aft) <= 5. }
-    // Take the achieved angle at the gate, even with weak wheels. Keep
-    // the 5 degree alignment check along the commanded arc only.
-    LOCAL arc IS _sampleSideAim()-aft.
-    IF arc:MAG < 0.001 { RETURN VANG(noseVec,aft) <= 5. }
-    LOCAL fraction IS MAX(0,MIN(1,VDOT(noseVec-aft,arc)/VDOT(arc,arc))).
-    RETURN VANG(noseVec,aft+arc*fraction) <= 5 AND VANG(noseVec,aft) <= 33.
+    RETURN NOT aerobrakeEntryOnly() AND capsuleReleaseAttitude(turning).
 }
 
 LOCAL FUNCTION _sampleVacuumReleaseSafe {
@@ -95,25 +82,6 @@ LOCAL FUNCTION _sampleDescentReleaseSafe {
         AND _sampleReleaseAttitude(_sampleTurning).
 }
 
-// Latch the airspeed decision at the first descending crossing. A brief
-// alignment delay or the attempt write must not move the gate mid-release.
-LOCAL FUNCTION _sampleDecisionAltitude {
-    PARAMETER nominal.
-    IF nominal = 49500 OR nominal = 50500 { RETURN 53000. }
-    // Preserve fixed 58 km plans and older passive entries.
-    IF nominal = 58000 { RETURN 58000. }
-    RETURN 56000.
-}
-
-LOCAL FUNCTION _sampleFire {
-    PARAMETER dc.
-    IF stateGet("vehicle","") = "4A1" {
-        dc:GETMODULE("ModuleAnchoredDecoupler"):DOEVENT("Decouple").
-    } ELSE {
-        dc:GETMODULE("ModuleDecouple"):DOEVENT("Decouple").
-    }
-}
-
 LOCAL _sampleGate IS 0.
 LOCAL FUNCTION _sampleReleaseOnDescent {
     LOCAL plan IS stateGet("sample_plan",LEXICON()).
@@ -122,30 +90,14 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
     }
     LOCAL gate IS plan["releaseAlt"].
     IF plan:HASKEY("firstPass") AND plan["firstPass"] {
-        LOCAL decisionAlt IS _sampleDecisionAltitude(gate).
+        LOCAL decisionAlt IS capsuleDecisionAltitude(gate).
         IF SHIP:VERTICALSPEED >= 0 {
             SET _sampleGate TO 0. _sampleEndTurn(). RETURN FALSE.
         }
-        // Upgrade the old 49.5 km adaptive plan on linked reboot. Do not
-        // change fixed release, vacuum or powered skip plans.
-        IF decisionAlt = 53000 { SET gate TO 50500. }
-        IF _sampleGate = 0 AND SHIP:ALTITUDE <= decisionAlt {
-            SET _sampleGate TO gate.
-            IF SHIP:AIRSPEED > 2700 { SET _sampleGate TO decisionAlt. }
-            IF decisionAlt = 56000 {
-                mLog("STATS sample-entry gate="+_sampleGate+" altitude="+SHIP:ALTITUDE+" airspeed="+SHIP:AIRSPEED).
-            } ELSE {
-                KUNIVERSE:DEBUGLOG("ENTRY "+SHIP:NAME+" ut="+TIME:SECONDS+" gate="+_sampleGate
-                    +" nominalAlt="+gate+" altitude="+SHIP:ALTITUDE+" airspeed="+SHIP:AIRSPEED+" qAtm="+SHIP:Q
-                    +" err="+VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR)).
-            }
-        }
-        IF _sampleGate > 0 { SET gate TO _sampleGate. }
-        ELSE IF SHIP:AIRSPEED > 2700 { SET gate TO decisionAlt. }
-        IF decisionAlt = 53000 AND SHIP:ALTITUDE > gate {
-            // Allow 10 s at 3 deg/s plus a second to settle.
-            LOCAL lead IS MIN(3500,-11*SHIP:VERTICALSPEED).
-            IF SHIP:ALTITUDE > gate+lead OR NOT _sampleIdentity(plan) OR phaseShouldYield
+        SET gate TO capsuleReleaseGate(gate,_sampleGate).
+        IF _sampleGate = 0 AND SHIP:ALTITUDE <= decisionAlt { SET _sampleGate TO gate. }
+        IF capsuleAdaptiveRelease(plan["releaseAlt"]) AND SHIP:ALTITUDE > gate {
+            IF NOT capsuleTurnDue(gate) OR NOT _sampleIdentity(plan) OR phaseShouldYield
                     OR NOT sampleIdle() OR NOT _sampleReleaseAttitude(_sampleTurning) {
                 _sampleEndTurn().
             } ELSE IF NOT _sampleTurning {
@@ -174,7 +126,7 @@ LOCAL FUNCTION _sampleReleaseOnDescent {
     LOCAL releaseHeight IS SHIP:ALTITUDE.
     LOCAL releaseSpeed IS SHIP:AIRSPEED.
     LOCAL offset IS VANG(SHIP:FACING:FOREVECTOR,SHIP:SRFRETROGRADE:FOREVECTOR).
-    _sampleFire(dc).
+    capsuleFire(dc).
     _sampleEndTurn().
     WAIT 1.
     IF NOT _sampleSeparated(plan) {
@@ -289,7 +241,7 @@ GLOBAL FUNCTION phaseSampleEntry {
     // Both moon return profiles need a stopped engine by the earliest release.
     // A saved 58 km plan still separates there regardless of airspeed.
     LOCAL assistedGate IS firstPass AND plan:HASKEY("releaseAlt")
-        AND (plan["releaseAlt"] = 58000 OR plan["releaseAlt"] = 49500 OR plan["releaseAlt"] = 50500).
+        AND (plan["releaseAlt"] = 58000 OR capsuleAdaptiveRelease(plan["releaseAlt"])).
     IF firstPass AND (NOT plan:HASKEY("releaseAlt") OR NOT (AEROBRAKE_CORRECTION_PE_MIN > 35000
             AND AEROBRAKE_CORRECTION_PE_MIN <= REENTRY_PE AND REENTRY_PE <= AEROBRAKE_CORRECTION_PE_MAX
             AND AEROBRAKE_CORRECTION_PE_MAX < plan["releaseAlt"] AND (plan["releaseAlt"] <= 56000 OR assistedGate))
@@ -415,7 +367,7 @@ GLOBAL FUNCTION phaseSampleEntry {
                 AND AEROBRAKE_AP_STAGE_TAGS:LENGTH = 0 {
             LOCAL priorDeferral IS LOG_ARCHIVE_DEFERRED.
             SET LOG_ARCHIVE_DEFERRED TO 1.
-            LOCAL decisionAlt IS _sampleDecisionAltitude(plan["releaseAlt"]).
+            LOCAL decisionAlt IS capsuleDecisionAltitude(plan["releaseAlt"]).
             // Preserve the 55 km engine clearance budget for the lateral turn.
             LOCAL assist IS aerobrakeApAssist(SHIP:BODY:ATM:HEIGHT,peLow,peHigh,REENTRY_PE,MAX(55000,decisionAlt)).
             IF NOT thrustCutoffOk() { RETURN. }
@@ -446,7 +398,7 @@ GLOBAL FUNCTION phaseSampleEntry {
         mLogError("Pre-entry release interlock changed. No automatic retry.").
         yieldToPrompt(). RETURN.
     }
-    _sampleFire(dc).
+    capsuleFire(dc).
     WAIT 1.
     IF NOT _sampleSeparated(plan) {
         mLogError("Sample capsule separation unconfirmed. Check shield exposure.").

@@ -49,8 +49,8 @@ def check_reference():
     assert 'mLogSummary("STATS sample-entry touchdown ' in DESCENT
     assert 'mLogSummary("STATS sample-entry interface ' in aero.AERO
     release = function_body(ENTRY,'_sampleReleaseOnDescent')
-    assert function_body(ENTRY,'_sampleFire').count('DOEVENT("Decouple")') == 2
-    assert release.index('_sampleFire(dc)') < release.index('_sampleEndTurn().',release.index('_sampleFire(dc)')) < release.index('WAIT 1') < release.index('capsuleTrackLog()')
+    assert function_body((ROOT/'lib/capsule_release.ks').read_text(),'capsuleFire').count('DOEVENT("Decouple")') == 2
+    assert release.index('capsuleFire(dc)') < release.index('_sampleEndTurn().',release.index('capsuleFire(dc)')) < release.index('WAIT 1') < release.index('capsuleTrackLog()')
     assert not any(token in mask(CMD).upper() for token in
                    ('ADD ', 'REMOVE ', 'NODE(', 'LOCK ', 'STATESET(', 'REBOOT.', 'STAGE.'))
     print('PASS: pre-assist reference corrects body spin and dateline, declines invalid paths and leaves controls alone')
