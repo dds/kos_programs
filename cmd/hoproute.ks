@@ -3,7 +3,7 @@
 // RUNPATH("0:/cmd/hoproute.ks", LIST(LIST(lat1,lng1),LIST(lat2,lng2)), 700).
 @LAZYGLOBAL OFF.
 PARAMETER sites.
-PARAMETER returnReserveDv IS 700.
+PARAMETER returnReserveDv IS -1.
 PARAMETER toleranceM IS -1.
 PARAMETER pitchDeg IS 45.
 PARAMETER maxBurnSeconds IS 90.
@@ -19,7 +19,7 @@ LOCAL FUNCTION _cmdHoproute {
         PRINT "Hop route requires airless surface contact, no node, Abort clear and all throttles off.".
         RETURN.
     }
-    IF sites:LENGTH = 0 OR sites:LENGTH > 16 OR returnReserveDv < 0
+    IF sites:LENGTH = 0 OR sites:LENGTH > 16
             OR pitchDeg < 20 OR pitchDeg > 80
             OR maxBurnSeconds <= 0 OR maxApKm <= 0 OR hopTwr <= 1 {
         PRINT "Invalid route or limits; use 1-16 sites, positive limits, pitch 20-80 and vertical TWR >1.".
@@ -38,13 +38,16 @@ LOCAL FUNCTION _cmdHoproute {
     IF stateGet("hop_route_active",FALSE) {
         PRINT "A route is already active; use the printed local hop commands at surface review.". RETURN.
     }
-    // Resolve omitted arguments only after loading the mission's site tolerance.
+    // Resolve omitted arguments only after loading the mission.
+    IF returnReserveDv = -1 { SET returnReserveDv TO HOP_RETURN_RESERVE_DV. }
+    IF NOT (returnReserveDv >= 0) { PRINT "Invalid hop reserve.". RETURN. }
     IF toleranceM = -1 { SET toleranceM TO HOP_TOLERANCE. }
     IF NOT (toleranceM >= 50) { PRINT "Hop tolerance must be at least 50 m.". RETURN. }
     IF SEQUENCE:LENGTH = 0 { PRINT "Current mission has no return/finish sequence to preserve.". RETURN. }
     IF NOT vesselLandingPrepareRoles() { PRINT "Invalid landing/return stage roles.". RETURN. }
     SET HOP_PITCH TO pitchDeg.
     SET HOP_MAX_AP_KM TO maxApKm.
+    LOCAL previousReserve IS HOP_RETURN_RESERVE_DV.
     SET HOP_RETURN_RESERVE_DV TO returnReserveDv.
     LOCAL previousLat IS SHIP:LATITUDE.
     LOCAL previousLng IS SHIP:LONGITUDE.
@@ -52,14 +55,18 @@ LOCAL FUNCTION _cmdHoproute {
     FOR site IN sites {
         LOCAL legRange IS geoDistance(previousLat,previousLng,site[0],site[1]).
         IF NOT hopRouteRangeOk(legRange) { RETURN. }
-        IF firstLeg AND NOT hopRouteFuelOk(legRange) { RETURN. }
+        IF firstLeg AND (NOT hopRouteFuelOk(legRange) OR NOT hopConditionsOk(site)) { RETURN. }
         SET firstLeg TO FALSE.
         IF NOT hopSiteSlopeOk(site) { RETURN. }
         SET previousLat TO site[0]. SET previousLng TO site[1].
     }
-    hopArmRoute(sites,toleranceM,maxBurnSeconds,hopTwr,0).
-    PRINT "Route saved; return mission retained. Review sites/limits before REBOOT. to launch.".
-    PRINT "Every settled landing prints local continue/waypoint/economy-return commands, then returns to the prompt.".
+    LOCAL visitId IS 0.
+    IF sites:LENGTH = 1 AND SEQUENCE:CONTAINS("SURFACE_REVIEW") AND NOT SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP") {
+        SET visitId TO stateGetNum("surface_visit",0)+1.
+    }
+    hopArmRoute(sites,toleranceM,maxBurnSeconds,hopTwr,visitId,previousReserve).
+    PRINT "Route saved. Review sites/limits before REBOOT. to launch.".
+    PRINT "Each settled landing stops for science and operator review.".
 }
 
 _cmdHoproute().

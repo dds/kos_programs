@@ -8,13 +8,14 @@ from check_runtime_contracts import KList, run
 
 def check_ike_cache():
     source=function_body((ROOT/'lib/landing_deorbit.ks').read_text(),'_ikeLandingReady')
+    cache=function_body((ROOT/'lib/landing_config.ks').read_text(),'ikeDescentCached')
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     roots=['core',*phases['land_assist'],*phases['land']]
     conditional=function_body((ROOT/'lib/mission_type.ks').read_text(),'missionTypeConditionalRoots')
     def extra(band):
         return run(conditional,dict(bandKey=band,LANDING_FLEXIBLE_SITE=0,SCIENCE_MANUAL=1,
-                   SEQUENCE=KList(['LAND_ASSIST','SURFACE_SCIENCE','DONE']),LIST=lambda *xs:KList(xs)))
-    for fault in ('ok','assist','landing_brake','landing_coast','payload_landing','power','zero','stale',
+                   SEQUENCE=KList(['LAND_ASSIST','SURFACE_SCIENCE','SURFACE_REVIEW','DONE']),LIST=lambda *xs:KList(xs)))
+    for fault in ('ok','assist','landing_brake','landing_coast','payload_landing','power','surface_review','hop_plan','zero','stale',
                   'craft/Espoir','missions/Espoir/ike_lander_ops','policy','separator'):
         state={}
         env=dict(LANDING_RELEASE_AFTER_BRAKE=int(fault!='policy'),LANDING_RELEASE_DECOUPLER_TAG='lander_decoupler',
@@ -30,6 +31,7 @@ def check_ike_cache():
                  BOOT_SYNC_SKIPPED=KList(['landing_main'] if fault=='stale' else []),
                  OPEN=lambda key:NS(SIZE=0 if key=='landing_main' and fault=='zero' else 100),
                  landingOrbitContext=lambda:'Ike:ike_lander_ops:1000',stateSet=state.__setitem__)
+        env['ikeDescentCached']=lambda mid:run(cache,dict(env,mid=mid))
         assert run(source,env)==(fault in ('ok','assist')),fault
         assert ('ike_landing_ready' in state)==(fault=='ok')
     print('PASS: only a complete local Ike descent and enabled release can arm the saved handoff')

@@ -294,6 +294,14 @@ def check_legacy_ops_upgrade():
                         env.update(SHIP=NS(STATUS='SUB_ORBITAL'),stateGet=saved.get)
                         execute(function_body(BOOT,'bootMissionProfileIntent'),env)
                         assert env['LANDING_RELEASE_AFTER_BRAKE']==int(launch=='1000')
+    profile_=profile('ike_lander')
+    env=dict(legacy,cn='Espoir',mid='ike_lander_ops',SHIP=NS(STATUS='LANDED'),
+             stateGet={}.get,LIST=lambda *xs:Items(xs))
+    execute(function_body(BOOT,'bootMissionProfileIntent'),env)
+    assert env['SEQUENCE']==profile_['IKE_FLYBY_SEQUENCE']
+    for key in ('HOP_TOLERANCE','HOP_RETURN_RESERVE_DV','HOP_LANDING_RESERVE_DV','HOP_MIN_EC',
+                'LANDING_LIGHT_MODE','LANDING_SUN_MIN_ELEV','LANDING_KERBIN_MIN_ELEV','LANDING_RADIO_MODE'):
+        assert env[key]==profile_['IKE_MISSION_SETTINGS'][key],key
     deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
     ordinary=closure(phases['science_entry'],deps)
     assert 'entry_landing' not in ordinary and 'atmo_deorbit' not in ordinary

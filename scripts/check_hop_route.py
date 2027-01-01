@@ -63,7 +63,7 @@ def fixture():
                      VELOCITY=NS(SURFACE=NS(MAG=0))),
              STAGE=NS(DELTAV=NS(VACUUM=1300)),MIN=min,MAX=max,SQRT=math.sqrt,FLOOR=math.floor,
              SIN=lambda value:math.sin(math.radians(value)),HOP_PITCH=45,HOP_MAX_AP_KM=5,HOP_TOLERANCE=100,
-             HOP_RETURN_RESERVE_DV=700,HOP_LANDING_RESERVE_DV=180,SURFACE_RETURN_MIN_DV=0,
+             HOP_MIN_EC=0,HOP_RETURN_RESERVE_DV=700,HOP_LANDING_RESERVE_DV=180,SURFACE_RETURN_MIN_DV=0,
              ABORT=False,HASNODE=False,TIME=NS(SECONDS=0),ABS=abs,CHAR=chr,TAN=lambda value:math.tan(math.radians(value)),
              LANDING_TERRAIN_MAX_SLOPE=5,landingTerrainGrade=lambda *args:0,
              vesselLandingPrepareRoles=lambda:True,selectedWaypoint=lambda:0,ROUND=round,bootLibBandForPhase=lambda name:'RETURN_SETUP',fixture_settle=lambda:None,
@@ -76,7 +76,7 @@ def fixture():
         def GETCHAR(self):return keys.pop(0)
     env['TERMINAL']=NS(INPUT=Input())
     for name in ('hopCeilingM','hopRangeLimitM','hopRouteRangeOk','hopRouteBudget','hopRouteFuelOk',
-                 'hopSiteSlopeOk','_hopSurfaceReady','hopDestinationAllowed','hopArmRoute',
+                 'hopConditionsOk','hopSiteSlopeOk','_hopSurfaceReady','hopDestinationAllowed','hopArmRoute',
                  '_hopScheduleSite','hopContinue','hopWaypoint','hopReturn',
                  'hopReviewPhase','hopRouteRestoreSettings','hopSelectSite','hopFinishRoute'):
         env[name]=lambda *args,name=name:execute(name,env,*args)
@@ -280,6 +280,7 @@ def check_route_command_execution():
                    LANDING_FLEXIBLE_SITE=1,LANDING_ECONOMY_BRAKE=1,LANDING_STAGE_BRAKE_CREDIT=1,
                    LANDING_POWERED_LEAD=0,LANDING_STAGE_DISCARD_HSPEED=0,RELOAD_AFTER_LAND_ASSIST=0,LANDING_TERRAIN_MAX_SLOPE=5,
                    ABS=abs,TAN=lambda value:math.tan(math.radians(value)),landingTerrainGrade=lambda *args:0)
+        if failure=='valid':env['HOP_RETURN_RESERVE_DV']=1100
         if failure=='abort':env['ABORT']=True
         if failure=='node':env['HASNODE']=True
         if failure=='not-landed':env['SHIP'].STATUS='FLYING'
@@ -300,6 +301,7 @@ def check_route_command_execution():
         assert state['hop_route_active']==(failure=='valid'),failure
         if failure=='valid':
             assert updates['HOP_TOLERANCE']==750 and state['hop_route_restore']['HOP_TOLERANCE']==100
+            assert state['hop_route_restore']['HOP_RETURN_RESERVE_DV']==1100
             assert state['phase']=='HOP' and state['hop_route_restore']['SEQUENCE']==['LAND_ASSIST','SURFACE_RETURN_SETUP']
             assert 'mission_id' not in state and updates['HOP_RETURN_RESERVE_DV']==700
     print('PASS: actual command configures without launching, retains restore intent, and rejects Abort/nodes/non-surface/atmosphere/throttle/terrain/range/insufficient permitted-stage fuel before saving a route')
@@ -322,7 +324,7 @@ def check_selected_waypoint_command():
         # to the command on return. Keep child scripts in their own scopes.
         try:ks.run(nodes,env if nodes is command_nodes or nodes is route_nodes else dict(env))
         except ks.Returned as result:return result.value
-    for fault in ('valid','numeric','active','missing','unselected','foreign','abort','node',
+    for fault in ('valid','numeric','ike','ike-dark','active','missing','unselected','foreign','abort','node',
                   'airborne','moving','atmosphere','raw','pilot','physical','profile',
                   'identity','fuel','terrain','active-wrong-phase','radius','radius-active','radius-flat',
                   'radius-steep','radius-low-fuel','radius-moved','radius-warp','radius-node',
@@ -343,6 +345,14 @@ def check_selected_waypoint_command():
                    LANDING_USE_WAYPOINTS=0,LANDING_FLEXIBLE_SITE=0,LANDING_ECONOMY_BRAKE=1,
                    LANDING_STAGE_BRAKE_CREDIT=1,LANDING_POWERED_LEAD=1,LANDING_STAGE_DISCARD_HSPEED=0,
                    RELOAD_AFTER_LAND_ASSIST=0)
+        if fault.startswith('ike'):
+            state['mission_id']='ike_lander_ops'
+            env['SHIP'].BODY.NAME=wp.BODY.NAME='Ike'
+            env['SHIP'].DELTAV.VACUUM=550
+            env.update(SEQUENCE=Items(['LAND_ASSIST','SURFACE_SCIENCE','SURFACE_REVIEW','DONE']),
+                       HOP_RETURN_RESERVE_DV=100,HOP_MIN_EC=.75,LANDING_LIGHT_TIME_MARGIN=300,
+                       shipPowerFraction=lambda unknown:.8,landingLightAt=lambda *_:dict(OK=True),
+                       landingLightWindow=lambda *_:dict(OK=fault=='ike',REASON='eclipse',SUN=45,KERBIN=17))
         env['selectedWaypoint']=lambda:invoke(waypoint_nodes,env)
         def runpath(path,*args):
             runs.append(path)
@@ -396,10 +406,10 @@ def check_selected_waypoint_command():
         rebooted=False
         try:invoke(command_nodes,env)
         except Reboot:rebooted=True
-        accepted=fault in ('valid','numeric','active','radius','radius-active','radius-flat')
+        accepted=fault in ('valid','numeric','ike','active','radius','radius-active','radius-flat')
         assert bool(updates)==accepted,fault
         assert rebooted==(fault=='active'),fault
-        assert state['mission_id']==('' if fault=='identity' else 'minmus_contract_lander_return')
+        assert state['mission_id']==('ike_lander_ops' if fault.startswith('ike') else '' if fault=='identity' else 'minmus_contract_lander_return')
         if accepted:
             assert state['phase']=='HOP'
             dest=[updates['HOP_TARGET_LAT'],updates['HOP_TARGET_LNG']]
@@ -411,7 +421,8 @@ def check_selected_waypoint_command():
                 assert state['hop_route_sites'][1]==dest and '0:/cmd/hoproute.ks' not in runs
             else:
                 assert state['hop_route_restore']['SEQUENCE']==env['SEQUENCE']
-                assert updates['HOP_RETURN_RESERVE_DV']==700 and state['hop_route_sites']==[dest]
+                assert updates['HOP_RETURN_RESERVE_DV']==(100 if fault=='ike' else 700) and state['hop_route_sites']==[dest]
+                assert state['hop_science_visit']==int(fault=='ike')
                 assert updates['HOP_MAX_AP_KM']==6.5
                 assert updates['HOP_TOLERANCE']==100
         if fault in ('radius-zero','radius-huge','radius-invalid'):
@@ -595,6 +606,55 @@ def check_extended_hop():
           f'launch={arc["DV"]:.1f}m/s. Range, stage, thrust, time and ridge checks enforced.')
 
 
+def check_ike_conditions():
+    from check_espoir_fleet import profile
+    from check_landing_light import environment
+    cfg=profile('ike_lander')['IKE_MISSION_SETTINGS']
+    env,state,_,events,_=fixture()
+    env.update(cfg)
+    ship=env['SHIP']
+    ship.BODY.NAME='Ike'
+    ship.BODY.RADIUS=130000
+    ship.BODY.MU=1.8568369e10
+    ship.LONGITUDE=0
+    assert abs(env['hopRouteBudget'](5000)-502.36)<.1
+    env.update(shipPowerFraction=lambda unknown:.75)
+    for sun,home,reason in [(0,-15,''),(-59,-15,'sun-below-margin'),(0,-73,'kerbin-below-margin'),
+                            (-80,-15,'sun-below-margin'),(0,-85,'kerbin-below-margin')]:
+        # During the next 600 s the destination rotates through the limit
+        # in the second and third cases. Both sites are initially fine.
+        light=environment(rotation=65518,sun_longitude=sun,kerbin_longitude=home)
+        light.update(cfg)
+        light['SHIP'].BODY.NAME='Ike'
+        env.update({key:light[key] for key in ('landingLightAt','landingLightWindow','TIME','LANDING_LIGHT_TIME_MARGIN')})
+        if sun==-59 or home==-73:
+            assert light['landingLightAt'](0,.5,env['TIME'].SECONDS)['OK']
+        assert env['hopDestinationAllowed']([0,.5])==bool(not reason)
+        if reason:
+            sample=light['landingLightWindow'](0,.5,env['TIME'].SECONDS+300)
+            assert sample['REASON']==reason
+    # Execute the pre-ignition segment again after arming and losing charge.
+    phase=function_body(HOP,'phaseHop').split('SET HOP_PITCH TO arc')[0]
+    phase=phase.replace('WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.','fixture_settle().')
+    assert 'hopConditionsOk(' in phase and 'LOCK THROTTLE' not in phase
+    state.update(phase='HOP',hop_route_body='Ike',hop_inflight=False,vehicle='Espoir',mission_id='ike_lander_ops')
+    ship.ENGINES=[]
+    env['STAGE'].NUMBER=0
+    env.update(shipPowerFraction=lambda unknown:.74,HOP_TARGET_LAT=0,HOP_TARGET_LNG=.5,
+               ADDONS=NS(TR=NS(AVAILABLE=True,SETTARGET=lambda *_:None)),LATLNG=lambda *site:site,
+               _hopApplyPending=lambda:True,vesselLandingThrust=lambda:3,vesselLandingStageFloor=lambda:0,
+               _hopTerrainPlan=lambda *_:dict(OK=True,CAP=1000,FLOOR=100,DV=35))
+    for cached in (False,True):
+        events.clear()
+        env['ikeDescentCached']=lambda mid:events.append(mid) or cached
+        env['shipPowerFraction']=lambda unknown:events.append('charge') or .74
+        try:ks.run(without_prints(ks.parse(phase)),env)
+        except ks.Returned:pass
+        assert events==['cutoff','ike_lander_ops']+(['charge'] if cached else [])+['yield']
+        assert not state['hop_inflight']
+    print('PASS: Ike hop budget, current and future Sun and Kerbin, and pre-ignition battery hold')
+
+
 def check_uphill_handoff():
     from check_landing_braking import fixture as landing
     env,ctx=landing(.49,8,33,0,687)
@@ -641,6 +701,7 @@ def check_uphill_handoff():
 
 
 if __name__=='__main__':
+    check_ike_conditions()
     check_downhill_cutoff()
     check_terrain_arc()
     check_extended_hop()

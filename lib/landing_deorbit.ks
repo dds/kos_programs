@@ -37,21 +37,7 @@ LOCAL FUNCTION _ikeLandingReady {
             RETURN FALSE.
         }
     }
-    LOCAL roots IS bootLibBandRoots("LANDING").
-    missionAppendUnique(roots,missionTypeConditionalRoots("LANDING")).
-    missionAppendUnique(roots,missionExtraLibs()).
-    missionAppendUnique(roots,LIST("boot_lib","resume","rocket_craft","craft/Espoir","missions/Espoir/"+mid)).
-    LOCAL libs IS LIST().
-    LOCAL deps IS dependencyLibs().
-    FOR ln IN roots { bootLibAppendResolved(libs,ln,deps). }
-    FOR ln IN libs {
-        LOCAL path_ IS bootLocalScriptPath(ln).
-        IF path_ = "" OR bootLibArchiveOnly(ln) OR BOOT_SYNC_SKIPPED:CONTAINS(ln) OR OPEN(path_):SIZE <= 0 {
-            mLogError("Ike descent cache incomplete ("+ln+"). Check free space and reboot with a link before deorbit.").
-            RETURN FALSE.
-        }
-    }
-    mLogSummary("STATS ike descent cache="+libs:LENGTH+" free="+CORE:VOLUME:FREESPACE).
+    IF NOT ikeDescentCached(mid) { RETURN FALSE. }
     IF mid = "ike_lander_ops" { stateSet("ike_landing_ready",landingOrbitContext()). }
     RETURN TRUE.
 }

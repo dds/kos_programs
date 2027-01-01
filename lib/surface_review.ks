@@ -61,7 +61,7 @@ LOCAL FUNCTION _surfaceReviewHop {
     SET HOP_MAX_AP_KM TO 6.5.
     SET HOP_RETURN_RESERVE_DV TO MAX(HOP_RETURN_RESERVE_DV,SURFACE_RETURN_MIN_DV).
     PRINT "Hop to "+wp:NAME+" ("+ROUND(site[0],4)+", "+ROUND(site[1],4)+")".
-    PRINT "Range "+ROUND(distance,0)+" m. Return reserve "+HOP_RETURN_RESERVE_DV+" m/s.".
+    PRINT "Range "+ROUND(distance,0)+" m. Reserve "+HOP_RETURN_RESERVE_DV+" m/s.".
     IF NOT hopDestinationAllowed(site) { RETURN. }
     UNTIL NOT TERMINAL:INPUT:HASCHAR { TERMINAL:INPUT:GETCHAR(). }
     PRINT "Y to reboot and fly this hop. Any other key cancels.".
@@ -72,7 +72,8 @@ LOCAL FUNCTION _surfaceReviewHop {
         RETURN.
     }
     IF NOT hopDestinationAllowed(site) OR NOT _surfaceReviewReady() { RETURN. }
-    hopArmRoute(LIST(site),HOP_TOLERANCE,HOP_MAX_BURN_SECONDS,HOP_TWR,stateGetNum("surface_visit",0)+1).
+    hopArmRoute(LIST(site),HOP_TOLERANCE,HOP_MAX_BURN_SECONDS,HOP_TWR,
+        stateGetNum("surface_visit",0)+1,HOP_RETURN_RESERVE_DV).
     REBOOT.
 }
 
@@ -94,8 +95,10 @@ LOCAL FUNCTION _surfaceReviewCommands {
 }
 
 GLOBAL FUNCTION phaseSurfaceReview {
+    LOCAL returning IS SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP").
     IF NOT _surfaceReviewSettled() OR NOT SEQUENCE:CONTAINS("SURFACE_SCIENCE")
-            OR NOT SEQUENCE:CONTAINS("SURFACE_RETURN_SETUP") {
+            OR (NOT returning AND NOT (SHIP:BODY:NAME = "Ike" AND SEQUENCE:LENGTH >= 2
+                AND SEQUENCE[SEQUENCE:LENGTH-2] = "SURFACE_REVIEW" AND SEQUENCE[SEQUENCE:LENGTH-1] = "DONE")) {
         mLogError("Surface review requires a settled idle landing; mission and nodes retained.").
         yieldToPrompt(). RETURN.
     }
@@ -117,9 +120,13 @@ GLOBAL FUNCTION phaseSurfaceReview {
     UNTIL NOT _surfaceReviewReady() {
         UNTIL NOT TERMINAL:INPUT:HASCHAR { TERMINAL:INPUT:GETCHAR(). }
         PRINT "SURFACE REVIEW   "+SHIP:BODY:NAME+"   "+ROUND(SHIP:DELTAV:VACUUM,0)+" m/s".
-        PRINT "1  Proceed to surface return setup".
+        IF returning {
+            PRINT "1  Proceed to surface return setup".
+        } ELSE {
+            PRINT "1  Finish mission here (DONE)".
+        }
         PRINT "2  Hop to the selected waypoint".
-        PRINT "3  Exit to the kOS prompt".
+        PRINT "3  Manual science / kOS prompt".
         LOCAL choice IS _surfaceReviewKey().
         IF NOT _surfaceReviewReady() { BREAK. }
         IF choice = "1" {

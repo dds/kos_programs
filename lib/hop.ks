@@ -211,9 +211,11 @@ GLOBAL FUNCTION phaseHopReview {
     _hopWritePromptCommand().
     LOCAL quote IS CHAR(34).
     LOCAL runCommand IS "RUNPATH(" + quote + "1:/run/hop" + quote.
-    PRINT "Continue next route site / original return: " + runCommand + ").".
+    PRINT "Continue to next site or finish route: " + runCommand + ").".
     PRINT "Hop to selected navigation waypoint: " + runCommand + "," + quote + "waypoint" + quote + ").".
-    PRINT "End hops; economy return to Kerbin now: " + runCommand + "," + quote + "return" + quote + ").".
+    IF SHIP:BODY:NAME = "Mun" OR SHIP:BODY:NAME = "Minmus" {
+        PRINT "End hops; economy return to Kerbin now: " + runCommand + "," + quote + "return" + quote + ").".
+    }
     yieldToPrompt().
 }
 

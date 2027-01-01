@@ -70,7 +70,7 @@ GLOBAL FUNCTION dependencyLibs {
         "launch_window", LIST(),
         "ascent", LIST("launch_circ"),
         "hop", LIST("hop_plan"),
-        "hop_plan", LIST("utils", "thrust_cutoff", "landing_config", "landing_math", "vessel_hardware"),
+        "hop_plan", LIST("utils", "thrust_cutoff", "landing_light_math", "power", "vessel_hardware"),
         "hop_control", LIST("hop", "payload_landing"),
         "hop_route", LIST("hop", "science"),
         "maneuver", LIST("countdown", "orbit_nodes", "thrust_cutoff", "burn_limits"),

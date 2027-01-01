@@ -247,6 +247,11 @@ GLOBAL FUNCTION phaseHop {
     LOCAL maxAp IS SHIP:ALTITUDE+MIN(configMaxAp,arc["CAP"]).
     LOCAL minAp IS SHIP:ALTITUDE+arc["FLOOR"].
     IF NOT hopRouteFuelOk(startDist,arc["DV"]) { yieldToPrompt(). RETURN. }
+    IF SHIP:BODY:NAME = "Ike" AND stateGet("vehicle","") = "Espoir" {
+        IF NOT ikeDescentCached(stateGet("mission_id","")) { yieldToPrompt(). RETURN. }
+    }
+    // An armed hop may have waited for a reboot. Check again while still idle.
+    IF NOT hopConditionsOk(LIST(HOP_TARGET_LAT,HOP_TARGET_LNG)) { yieldToPrompt(). RETURN. }
     SET HOP_PITCH TO arc["PITCH"].
     // The radius for skipping a nearby site is too loose for launch cutoff.
     // A downhill hop still loses downrange travel during powered braking.

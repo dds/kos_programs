@@ -122,7 +122,7 @@ def check_return_cache():
     band_table = Map({k.upper():KList(p.upper() for p in ps) for k,ps in bands.items()})
     env = flags('')
     env.update(profile('mun_lander_return'))
-    env.update(SHIP=NS(BODY=NS(ATM=NS(EXISTS=False))), MISSION_ASSIST_ROUTE=KList(),
+    env.update(SHIP=NS(BODY=NS(NAME='Mun',ATM=NS(EXISTS=False))), MISSION_ASSIST_ROUTE=KList(),
                LIST=lambda *xs:KList(xs), dependencyBands=lambda:band_table,
                bootLibPhaseRoots=lambda pn:KList(phases[pn.lower()]),
                bootLibBandForPhase=lambda pn,default:next((b for b,ps in band_table.items() if pn in ps),default),
@@ -164,6 +164,14 @@ def check_return_cache():
     after=loaded('SURFACE_SCIENCE') | loaded('SURFACE_REVIEW') | loaded('RETURN_SETUP') | loaded('HOP')
     assert after <= retained('LANDING')
     assert after | loaded('LANDING') <= retained('HOP')
+    env['SHIP'].BODY.NAME='Ike'
+    env['SCIENCE_MANUAL']=1
+    for band in ('HOP','LANDING'):
+        cached=retained(band)
+        assert {'hop_control','surface_review','science_surface','power','landing_light_math'} <= cached
+        assert 'return_setup' not in cached
+    env['SHIP'].BODY.NAME='Mun'
+    env['SCIENCE_MANUAL']=0
     env['stateGetNum']=lambda *_:0
     assert 'science_surface' not in retained('HOP') | retained('LANDING')
     env.update(MISSION_TYPE='surface_return', LAUNCH_PLANE_MODE='', CAPTURE_LAN=-1,

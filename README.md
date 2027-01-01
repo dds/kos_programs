@@ -347,8 +347,9 @@ short and long KSC distances and compare against
 body. Run it while landed, idle and linked. Reboot to launch. `cmd/hop` is
 the one-site form. These rocket hops are separate from FDR1's RCS drone missions.
 
-Both commands inherit the mission's site tolerance (100 m for 4A1 landers)
-unless you specify one. Already within that radius, the craft skips the hop.
+Both commands inherit the mission's site tolerance (100 m for 4A1 and
+Espoir Ike landers) and fuel reserve unless you specify them. Already
+within that radius, the craft skips the hop.
 Once airborne, the launch burn aims for a Trajectories impact within **100 m**
 or the tighter site tolerance, including on older routes saved with 750 m.
 This is a ballistic prediction. Braking changes the touchdown point. Check
@@ -381,8 +382,9 @@ and `REBOOT.`. After touchdown and surface science, select the next waypoint.
 Use **2** in the [surface review menu](#surface-review-menu) to repeat
 science after each hop. For manual hop review, choose **3** if the menu
 is open, then run `RUNPATH("0:/cmd/hop.ks").` and `REBOOT.`. No
-coordinates need typing. The first hop uses the usual 700 m/s return allowance
-and preserves the original mission's return sequence. After each hop, select
+coordinates need typing. The default reserve is 700 m/s. Espoir Ike uses
+100 m/s and resumes the science menu after a one-site hop. On other manual
+routes the original mission's sequence is saved. After each hop, select
 another waypoint and use the locally printed
 `RUNPATH("1:/run/hop","waypoint").`; it validates the leg and reboots to fly
 without an additional manual reboot. With a link, `cmd/hop.ks` with no
@@ -2374,6 +2376,13 @@ stay on. There is no timeout or default launch. Press one key at 1×.
 3. **Exit to the kOS prompt** keeps the review checkpoint. Use `REBOOT.`
    to reopen the menu. The prompt also lists manual commands.
 
+On the **one-way Espoir Ike lander**, option **1** ends the mission on
+Ike. Use **2** then **Y** for a selected waypoint, or **3** for manual
+science at the prompt. A one-site `RUNPATH("0:/cmd/hop.ks").` followed by
+`REBOOT.` also returns to a fresh ten-minute manual science session and
+this menu after touchdown. Explicit multi-site routes keep their local
+continue and waypoint commands between legs.
+
 For a tipped lander on an airless moon, choose **3** and make a quicksave.
 At 1×, leave the legs deployed, use the upright control point, disable SAS,
 RCS and other attitude controllers, and set zero throttle. Once stationary,
@@ -2691,6 +2700,16 @@ and leave 700 m/s on the retained stage. Before committing, the probe
 checks the local descent files and requires at least `SOLAR_HOLD_EC`
 (75% by default) at the final pre-burn check. A failed power check
 preserves the node. Recharge and review it before retrying.
+
+For **hops on Ike**, a linked reboot updates the existing operations
+profile. The hop budget keeps 100 m/s of contingency fuel plus 180 m/s
+for landing, in addition to three times the larger of the estimated
+launch costs. Start with a short flat hop. Selection and launch require
+75% charge, Sun at least 30° high and direct Kerbin elevation of at least
+15°. Guidance checks the departure site now and samples the destination
+from now to ten minutes ahead, including Duna shadow and occultation.
+The launch check also verifies the local descent files. A hold during
+`HOP` keeps the selected site armed. Reboot only when ready to fly it.
 
 The local `kerbin_lander` also requires a sunlit site, but does not apply the
 moon-to-Kerbin center/horizon test while already at Kerbin. Actual communication

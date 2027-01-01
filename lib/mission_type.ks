@@ -296,7 +296,8 @@ GLOBAL FUNCTION missionTypeCacheRoots {
     // A confirmed one-site science hop restores its original mission after
     // HOP_REVIEW. Retain those files through launch and the airborne reboot.
     IF manualRoute AND stateGetNum("hop_science_visit",0) > 0 {
-        LOCAL saved IS LIST("hop_control","science_surface","surface_review","return_setup").
+        LOCAL saved IS LIST("hop_control","science_surface","surface_review").
+        IF SHIP:BODY:NAME <> "Ike" { saved:ADD("return_setup"). }
         missionAppendUnique(saved,missionTypeConditionalRoots("SURFACE_SCIENCE")).
         IF bandKey = "HOP" {
             missionAppendUnique(saved,LIST("landing_main","landing_coast","landing_brake")).

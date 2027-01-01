@@ -70,7 +70,7 @@ LOCAL FUNCTION _cmdHop {
         SET targetLat TO lat.
         SET targetLng TO lng.
     }
-    RUNPATH("0:/cmd/hoproute.ks",LIST(LIST(targetLat,targetLng)),700,
+    RUNPATH("0:/cmd/hoproute.ks",LIST(LIST(targetLat,targetLng)),-1,
         toleranceM,pitchDeg,maxBurnSeconds,maxApKm,hopTwr).
 }
 

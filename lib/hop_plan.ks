@@ -14,6 +14,32 @@ GLOBAL HOP_MIN_THRUST_LIMIT IS 1.
 
 GLOBAL HOP_RETURN_RESERVE_DV IS 700.
 GLOBAL HOP_LANDING_RESERVE_DV IS 180.
+// A positive floor opts in to the mission's light and radio checks as well.
+GLOBAL HOP_MIN_EC IS 0.
+
+GLOBAL FUNCTION hopConditionsOk {
+    PARAMETER site.
+    IF HOP_MIN_EC = 0 { RETURN TRUE. }
+    LOCAL charge IS shipPowerFraction(0).
+    IF NOT (charge >= HOP_MIN_EC AND HOP_MIN_EC > 0 AND charge <= 1) {
+        mLogError("HOP held: battery "+ROUND(100*charge,1)+"% needs "+ROUND(100*HOP_MIN_EC,1)+"%.").
+        RETURN FALSE.
+    }
+    LOCAL place IS "departure".
+    LOCAL nowUt IS TIME:SECONDS.
+    LOCAL view IS landingLightAt(SHIP:LATITUDE,SHIP:LONGITUDE,nowUt).
+    IF view["OK"] {
+        // Sample forward from launch, including the expected landing window.
+        SET place TO "destination".
+        SET view TO landingLightWindow(site[0],site[1],nowUt+MAX(60,LANDING_LIGHT_TIME_MARGIN)).
+    }
+    IF NOT view["OK"] {
+        mLogError("HOP held: "+place+" "+view["REASON"]+" Sun="+ROUND(view["SUN"],1)
+            +" Kerbin="+ROUND(view["KERBIN"],1)+" deg.").
+        RETURN FALSE.
+    }
+    RETURN TRUE.
+}
 
 GLOBAL FUNCTION hopRouteRestoreSettings {
     RETURN LEXICON("SEQUENCE",SEQUENCE,"TARGET_LAT",TARGET_LAT,"TARGET_LNG",TARGET_LNG,
@@ -90,18 +116,20 @@ GLOBAL FUNCTION hopDestinationAllowed {
     }
     LOCAL distance IS geoDistance(SHIP:LATITUDE,SHIP:LONGITUDE,site[0],site[1]).
     IF NOT hopRouteRangeOk(distance) OR NOT hopRouteFuelOk(distance) { RETURN FALSE. }
-    RETURN hopSiteSlopeOk(site).
+    RETURN hopSiteSlopeOk(site) AND hopConditionsOk(site).
 }
 
 // The command and surface menu validate before committing the same route.
-// Only a menu hop requests a fresh science session after settled touchdown.
+// A positive visit requests a fresh science session after settled touchdown.
 GLOBAL FUNCTION hopArmRoute {
     PARAMETER sites.
     PARAMETER toleranceM.
     PARAMETER maxBurnSeconds.
     PARAMETER hopTwr.
     PARAMETER scienceVisit.
+    PARAMETER previousReserve.
     LOCAL restore IS hopRouteRestoreSettings().
+    SET restore["HOP_RETURN_RESERVE_DV"] TO previousReserve.
     stateSet("hop_science_visit",scienceVisit).
     stateSet("hop_route_restore",restore).
     stateSet("hop_route_sites",sites).

@@ -159,6 +159,10 @@ original investigations, completed changes and superseded plans. Use the
   high Sun, Kerbin view, battery check, stage 1 → 0 handoff, Spider flare,
   touchdown miss and actual roof panel flow. Both saved mass budgets pass
   synthetic flat-ground forecasts. Native descent remains untested.
+  After the ten-minute manual science dwell, try a short flat Ike hop
+  with option 2 and Y. Check the 100 m waypoint tolerance, 100 + 180 m/s
+  reserves, fresh charge and visibility checks, cached LAND_ASSIST,
+  actual miss, and the next science alarm and menu. Option 1 ends on Ike.
 - [ ] **Espoir-Duna-Lander2** — Boot 030 rejected a 0.0972 m/s trim with
   actual Pe 68.749 km and inclination 89.457°. Verify the next sub-minimum
   Duna polar trim within 1° logs `below-minimum-safe-handoff`, keeps the

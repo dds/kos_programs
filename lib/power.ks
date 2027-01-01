@@ -22,9 +22,10 @@ LOCAL FUNCTION _shipElectricChargeCapacity {
 }
 
 GLOBAL FUNCTION shipPowerFraction {
+    PARAMETER unknownFraction IS 1.
     LOCAL cap IS _shipElectricChargeCapacity().
     IF cap > 0 { RETURN _shipElectricChargeAmount() / cap. }
-    RETURN 1.
+    RETURN unknownFraction.
 }
 
 // True when the ship's net ElectricCharge rises over dT seconds.

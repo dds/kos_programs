@@ -331,6 +331,18 @@ GLOBAL FUNCTION bootMissionProfileIntent {
     }
     IF cn = "Espoir" AND mid = "ike_lander_ops" {
         SET SCIENCE_MANUAL TO 1.
+        // Generated profiles stay aboard. Restore the menu even on a landed
+        // reboot. Active route overrides are applied after profile intent.
+        SET SEQUENCE TO LIST("XING","BPLANE","COAST_1HALF","REFINE_BPLANE","COAST_2HALF",
+            "CAPTURE","LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST","SURFACE_SCIENCE","SURFACE_REVIEW","DONE").
+        SET HOP_TOLERANCE TO 100. SET HOP_RETURN_RESERVE_DV TO 100.
+        SET HOP_LANDING_RESERVE_DV TO 180. SET HOP_MIN_EC TO 0.75.
+        IF SHIP:STATUS = "LANDED" {
+            SET LANDING_SUN_MIN_ELEV TO 30. SET LANDING_SUN_MAX_ELEV TO 90.
+            SET LANDING_SUN_PREFERRED_ELEV TO 90.
+            SET LANDING_LIGHT_MODE TO "SUNLIT". SET LANDING_RADIO_MODE TO "DIRECT".
+            SET LANDING_KERBIN_MIN_ELEV TO 15.
+        }
         // Carry the validated release through the LAND_ASSIST reboot. Do
         // not introduce it on an older descent already in progress.
         IF stateGet("ike_landing_ready","") = "Ike:ike_lander_ops:"+stateGet("launch_time","") {
@@ -370,8 +382,6 @@ GLOBAL FUNCTION bootMissionProfileIntent {
             SET TARGET_DEORBIT_PASS_LOOKAHEAD_ROTATIONS TO 2. SET TARGET_DEORBIT_SCAN_ORBITS TO 8.
             SET TARGET_DEORBIT_NORMAL_DV_CAP TO 110. SET TARGET_DEORBIT_RESERVE_DV TO 700.
             SET DEORBIT_CROSSTRACK_AUTHORITY_KM TO 2.
-            SET SEQUENCE TO LIST("XING","BPLANE","COAST_1HALF","REFINE_BPLANE","COAST_2HALF",
-                "CAPTURE","LANDING_REVIEW","LAND_DEORBIT","LAND_ASSIST","SURFACE_SCIENCE","DONE").
         }
     }
 }

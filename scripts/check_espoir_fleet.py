@@ -122,7 +122,9 @@ def check_profiles_and_dependencies():
             assert cfg['LANDING_TARGET_REVIEW_REQUIRED'] == cfg['ENTRY_POWERED_LANDING'] == 1
         if name == 'ike_lander':
             leg = legs[-1]
-            assert leg['SEQUENCE'][-6:] == ['CAPTURE','LANDING_REVIEW','LAND_DEORBIT','LAND_ASSIST','SURFACE_SCIENCE','DONE']
+            assert leg['SEQUENCE'][-7:] == ['CAPTURE','LANDING_REVIEW','LAND_DEORBIT','LAND_ASSIST','SURFACE_SCIENCE','SURFACE_REVIEW','DONE']
+            assert leg['HOP_RETURN_RESERVE_DV']==leg['HOP_TOLERANCE']==100
+            assert leg['HOP_LANDING_RESERVE_DV']==180 and leg['HOP_MIN_EC']==.75
             assert leg['CAPTURE_PE'] == leg['TARGET_AP'] == 25000
             assert leg['CAPTURE_RESERVE_DV'] == leg['BPLANE_CAPTURE_MARGIN'] == 650
             assert leg['LANDING_RADIO_MODE'] == 'DIRECT' and leg['LANDING_REQUIRE_KERBIN'] == 1
@@ -441,6 +443,7 @@ def check_surface_power_provider():
     assert env['shipPowerFraction']()==0
     charge.CAPACITY=0
     assert env['shipPowerFraction']()==1 # Existing capacity-free semantics.
+    assert env['shipPowerFraction'](0)==0
     print('PASS: real electrical provider resolves from a fresh surface environment, reads EC only and supports the actual science session without a solar attitude dependency')
 
 

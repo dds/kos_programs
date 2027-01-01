@@ -484,6 +484,7 @@ def check_surface_review_stop():
     source=source.replace('WAIT 0.2.', 'read_key().').replace('REBOOT.', 'reboot().')
     for fault in ('prompt','node','abort','moving','wrong-body','thrust','pilot','pending','burn','deorbit','cutoff',
                   'return','missing','cancel','changed','switch','warp','near','slope','fuel','hop','mun-hop',
+                  'ike-hop','ike-prompt','ike-finish','ike-low',
                   'recover','recover-node','recover-context','recover-old','recover-position','recover-cutoff'):
         profile='mun_lander_return' if fault in ('fuel','mun-hop') else 'minmus_contract_lander_return'
         env,ship,state,events,updates,world=fixture(True,profile)
@@ -499,7 +500,7 @@ def check_surface_review_stop():
             def GETCHAR(self):return fleet.Text(keys.pop(0))
         fresh=iter({'return':'1','recover':'1','prompt':'x3','switch':'1','warp':'1','missing':'23',
                     'changed':'2Y3','cancel':'2N3','near':'23','slope':'23','fuel':'23',
-                    'hop':'2y','mun-hop':'2Y'}.get(fault,''))
+                    'hop':'2y','mun-hop':'2Y','ike-hop':'2Y','ike-prompt':'3','ike-finish':'1','ike-low':'23'}.get(fault,''))
         def read_key():
             key=next(fresh)
             if fault=='changed' and key=='Y':world['waypoint']=hop.waypoint(1,3)
@@ -526,6 +527,19 @@ def check_surface_review_stop():
                  LANDING_POWERED_LEAD=1,LANDING_STAGE_DISCARD_HSPEED=0,RELOAD_AFTER_LAND_ASSIST=0,
                  HOP_MAX_AP_KM=6.5,HOP_RETURN_RESERVE_DV=max(700,env['SURFACE_RETURN_MIN_DV']),
                  bootLibBandForPhase=lambda phase:phase)
+        if fault.startswith('ike-'):
+            cfg=fleet.profile('ike_lander')
+            state['mission_id']='ike_lander_ops'
+            ship.BODY.NAME='Ike'
+            ship.BODY.MU=1.8568369e10
+            ship.BODY.RADIUS=130000
+            ship.DELTAV.VACUUM=500
+            env.update(SEQUENCE=cfg['IKE_FLYBY_SEQUENCE'],MISSION_EXCURSIONS=0,SURFACE_RETURN_MIN_DV=0)
+            for key in ('HOP_TOLERANCE','HOP_RETURN_RESERVE_DV','HOP_LANDING_RESERVE_DV','HOP_MIN_EC'):
+                h[key]=env[key]=cfg['IKE_MISSION_SETTINGS'][key]
+            h.update(shipPowerFraction=lambda unknown:.74 if fault=='ike-low' else .75,
+                     LANDING_LIGHT_TIME_MARGIN=300,landingLightAt=lambda *_:dict(OK=True),
+                     landingLightWindow=lambda *_:dict(OK=True))
         env['hopDestinationAllowed']=lambda site:hop_call('hopDestinationAllowed',site)
         env['hopArmRoute']=lambda *args:hop_call('hopArmRoute',*args)
         for name in re.findall(r'LOCAL FUNCTION (\w+)',source):
@@ -550,13 +564,16 @@ def check_surface_review_stop():
         entry.call(source,'phaseSurfaceReview',env)
         if fault.startswith('recover'):
             assert ('deorbit_burn_started' in state)==(fault!='recover'),fault
-        if fault in ('return','recover'):
+        if fault.startswith('ike-'):
+            assert any('Finish mission here' in row for row in printed)
+            assert not any('surface return setup' in row or 'Return to Kerbin' in row for row in printed)
+        if fault in ('return','recover','ike-finish'):
             assert events[-1]=='advance' and not updates
             continue
-        if fault in ('hop','mun-hop'):
+        if fault in ('hop','mun-hop','ike-hop'):
             assert 'reboot' in events and state['phase']=='HOP' and state['hop_route_sites']==[[1,2]]
             assert updates['SEQUENCE']==['HOP','LAND_ASSIST','HOP_REVIEW']
-            assert updates['HOP_RETURN_RESERVE_DV']==(1100 if fault=='mun-hop' else 700)
+            assert updates['HOP_RETURN_RESERVE_DV']=={'mun-hop':1100,'hop':700,'ike-hop':100}[fault]
             state.update(phase='HOP_REVIEW',hop_inflight=True)
             try:hop.execute('phaseHopReview',h)
             except hop.Reboot:pass
