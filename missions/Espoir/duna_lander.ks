@@ -20,7 +20,8 @@ SET TRANSFER_SCAN_SAMPLES_PER_ORBIT TO 16.
 SET BPLANE_ARRIVAL_MODE TO "ORBIT".
 SET CAPTURE_PE TO 70000.
 SET CAPTURE_MIN_PE TO 68000.
-SET CAPTURE_MAX_PE TO 72000.
+// A high arrival circularizes at the actual Pe. SHAPE lowers both apsides.
+SET CAPTURE_MAX_PE TO 80000.
 SET CAPTURE_INC TO 90.
 SET CAPTURE_DIR TO "POLAR".
 SET CAPTURE_LAN TO -1.
@@ -29,8 +30,10 @@ SET TARGET_AP TO 70000.
 SET BPLANE_PE_ONLY TO 0.
 SET BPLANE_REQUIRE_PLANE TO 1.
 SET BPLANE_ANG_TOL TO 0.5.
-// SHAPE can finish a small polar trim after capture if the node is too small to fly.
-SET BPLANE_MINIMUM_ANG_TOL TO 1.
+// Only a skipped sub-minimum correction can use the wider handoff.
+// At 68–80 km a 2 degree turn and resize cost under 45 m/s together.
+SET BPLANE_MINIMUM_ANG_TOL TO 2.
+SET BPLANE_MINIMUM_PE_TOL TO 10000.
 SET BPLANE_PE_TOL TO 2000.
 SET BPLANE_DV_CAP TO 150.
 SET REFINE_BPLANE_DV_CAP TO 50.

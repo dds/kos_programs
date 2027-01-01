@@ -218,17 +218,18 @@ def check_lander_plane_handoff():
     print('PASS: Lander3 0.0669 and 0.0746 m/s skips advance to SOI coast within 2 degrees, preserving regular plane, SHAPE and fuel checks')
 
 
-def check_duna_lander2():
-    # Lander2 boot 030 and Surveyor1 boot 031. The legacy duna_impactor
-    # profile still owns Lander2's flight.
-    for name in ('duna_impactor','duna_lander','duna_orbital_surveyor'):
+def check_duna_arrivals():
+    # Lander1 boot 023, Lander2 boot 030 and Surveyor1 boot 031.
+    for name,lander1 in (('duna_impactor',True),('duna_lander',True),
+                         ('duna_impactor',False),('duna_orbital_surveyor',False)):
         env,saved,events,alarms,duna,hit,node,removed,cfg=lander_fixture(name)
         survey=name=='duna_orbital_surveyor'
         assert cfg['BPLANE_ANG_TOL']==(.2 if survey else .5)
         assert cfg['BPLANE_PE_TOL']==2000 and cfg['CAPTURE_PE']==cfg['SHAPE_PE']==70000
         assert cfg['TARGET_AP']==cfg['SHAPE_AP']==(90000 if survey else 70000)
-        assert cfg.get('BPLANE_MINIMUM_PE_TOL',-1)==(10000 if survey else -1)
-        assert cfg['BPLANE_MINIMUM_ANG_TOL']==1 and cfg['BPLANE_REQUIRE_PLANE']==1
+        assert cfg['BPLANE_MINIMUM_PE_TOL']==10000 and cfg['CAPTURE_MAX_PE']==80000
+        angle=1 if survey else 2
+        assert cfg['BPLANE_MINIMUM_ANG_TOL']==angle and cfg['BPLANE_REQUIRE_PLANE']==1
         assert cfg['SHAPE_INC']==90 and cfg['SHAPE_ANG_TOL']==.5
         saved['mission_id']=name
         saved['bplane_retry_wait'].update(mission=name,target='Duna',checkpoint='final')
@@ -242,36 +243,50 @@ def check_duna_lander2():
         patch=hit['patch']
         patch.ETA=mid.EventEta(env['TIME'],9520123.1)
         patch.PERIAPSIS,patch.INCLINATION,patch.ECCENTRICITY=68749,89.457,3.06309
+        node.DELTAV.MAG=.097176609
+        expected_cost=894
+        if lander1:
+            env['SHIP'].DELTAV.VACUUM=2266.9
+            env['TIME'].SECONDS=10018380.7
+            hit['entryUt']=10019280.6
+            patch.ETA=mid.EventEta(env['TIME'],10065871.71)
+            patch.PERIAPSIS,patch.INCLINATION,patch.ECCENTRICITY=74950,88.68,2.318864
+            node.DELTAV.MAG=.2231681
+            expected_cost=718
+            assert cfg['MISSION_ASSIST_ROUTE'][-1]['MAX_PE']==70000
+            assert cfg['MISSION_ASSIST_SETTINGS']['CAPTURE_MAX_PE']==72000
+            assert cfg['SEQUENCE'][cfg['SEQUENCE'].index('CAPTURE')+1]=='SHAPE'
         if survey:
             env['SHIP'].DELTAV.VACUUM=2800.6
             env['TIME'].SECONDS=9486885.4
             hit['entryUt']=9487679.6
             patch.ETA=mid.EventEta(env['TIME'],9525010.9)
             patch.PERIAPSIS,patch.INCLINATION,patch.ECCENTRICITY=78720,90.74,3.11001
+            node.DELTAV.MAG=.276101108
+            expected_cost=887
         env.update(BPLANE_MINIMUM_PE_TOL=cfg.get('BPLANE_MINIMUM_PE_TOL',-1),BPLANE_CAPTURE_MARGIN=-1)
         cost=function_body(mid.SOURCE,'bplaneCaptureCost').replace('PARAMETER patch, targetBody.','')
         env['bplaneCaptureCost']=lambda p,t:run(cost,dict(env,patch=p,targetBody=t))
-        node.DELTAV.MAG=.276101108 if survey else .097176609
-        assert abs(env['bplaneCaptureCost'](patch,duna)-(887 if survey else 894))<1
+        assert abs(env['bplaneCaptureCost'](patch,duna)-expected_cost)<1
         assert not env['_bplaneCurrentCorridorOk'](duna,70000,90,-1)
         run(function_body(mid.SOURCE,'phaseRefineBplane'),env)
         assert saved['phase']=='COAST_2HALF' and 'bplane_retry_wait' not in saved
         assert removed==[node] and not env['HASNODE'] and not env['phaseShouldYield']
         assert alarms['SOI Duna'][0]==hit['entryUt']
         ok=lambda:env['_bplaneMinimumArrivalOk'](duna,70000,90,-1)
-        ceiling=80000 if survey else 72000
-        for pe,inc,expected in ((68000,89,True),(ceiling,91,True),(67999,90,False),
-                                (ceiling+1,90,False),(68749,88.999,False),(68749,91.001,False),
-                                (78720,90.74,survey)):
+        for pe,inc,expected in ((68000,90-angle,True),(80000,90+angle,True),(67999,90,False),
+                                (80001,90,False),(68749,90-angle-.001,False),(68749,90+angle+.001,False),
+                                (74950,88.68,not survey)):
             patch.PERIAPSIS,patch.INCLINATION=pe,inc
             assert ok()==expected,(name,pe,inc)
-        if not survey:patch.PERIAPSIS,patch.INCLINATION=68749,89.457
+        patch.PERIAPSIS,patch.INCLINATION=74950,90
+        assert ok()
         patch.HASNEXTPATCH,patch.NEXTPATCHETA=True,2000
         assert not ok()  # Ike cuts the patch short before the predicted Pe.
         patch.HASNEXTPATCH=False
         env['SHIP'].DELTAV.VACUUM=env['bplaneCaptureCost'](patch,duna)+cfg['BPLANE_TRIM_RESERVE_DV']-1
         assert not ok()
-    print('PASS: Duna Lander2 and Surveyor1 skips hand off to SOI coast, preserving capture, plane, Ike and fuel gates')
+    print('PASS: Duna Landers 1 and 2 and Surveyor1 skip tiny trims and retain SOI timing, capture, plane, Ike and fuel gates')
 
 
 def check_ike_carrier_duna_approach():
@@ -376,7 +391,7 @@ if __name__=='__main__':
     check_both_phases_and_solver_modes()
     check_reported_lander_upper_miss()
     check_lander_plane_handoff()
-    check_duna_lander2()
+    check_duna_arrivals()
     check_ike_carrier_duna_approach()
     check_ike_surveyor2()
     check_capture_corridor_fences_minimum_handoff()

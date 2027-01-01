@@ -169,11 +169,11 @@ original investigations, completed changes and superseded plans. Use the
   with option 2 and Y. Check the 100 m waypoint tolerance, 100 + 180 m/s
   reserves, fresh charge and visibility checks, cached LAND_ASSIST,
   actual miss, and the next science alarm and menu. Option 1 ends on Ike.
-- [ ] **Espoir-Duna-Lander2** — Boot 030 rejected a 0.0972 m/s trim with
-  actual Pe 68.749 km and inclination 89.457°. Verify the next sub-minimum
-  Duna polar trim within 1° logs `below-minimum-safe-handoff`, keeps the
-  SOI alarm and enters COAST_2HALF. Check capture cost against the predicted
-  894 m/s for this lander and confirm SHAPE finishes within 0.5°.
+- [ ] **Espoir-Duna-Lander1 and 2** — Replay accepts the skipped 0.2232 m/s
+  trim at 74.95 km and 88.68° (boot 023) and 0.0972 m/s at 68.749 km and
+  89.457° (boot 030). Verify `below-minimum-safe-handoff`, SOI alarm and
+  COAST_2HALF in flight. Compare powered capture against 718 and 894 m/s
+  respectively, then verify SHAPE reaches 70 km polar within 0.5°.
 - [x] **Espoir-Duna-Surveyor1** captured for 887.1 m/s and finished
   mapping in a 70.1 × 90.1 km polar orbit.
 - [ ] **Duna high polar retask** — Verify the raise from apoapsis, Ike

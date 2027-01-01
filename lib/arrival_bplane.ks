@@ -127,11 +127,15 @@ LOCAL FUNCTION _bplaneMinimumArrivalOk {
     LOCAL pe IS patch:PERIAPSIS.
     LOCAL tolerance IS BPLANE_PE_TOL.
     IF BPLANE_MINIMUM_PE_TOL >= 0 { SET tolerance TO BPLANE_MINIMUM_PE_TOL. }
-    IF NOT (pe > 0 AND ABS(pe-wantPe) <= tolerance
-            AND pe < targetBody:SOIRADIUS-targetBody:RADIUS) { RETURN FALSE. }
     // A no-burn orbital handoff must be accepted by the following capture.
     // Entry/flyby goals do not inherit orbital-capture corridor restrictions.
-    IF BPLANE_ARRIVAL_MODE = "ORBIT" AND NOT capturePeriapsisOk(pe) { RETURN FALSE. }
+    IF NOT (pe > 0 AND ABS(pe-wantPe) <= tolerance
+            AND pe < targetBody:SOIRADIUS-targetBody:RADIUS)
+            OR (BPLANE_ARRIVAL_MODE = "ORBIT" AND NOT capturePeriapsisOk(pe)) {
+        mLog("STATS bplane minimum-handoff rejected=periapsis peM="+pe+" targetM="+wantPe
+            +" toleranceM="+tolerance+" captureMinM="+CAPTURE_MIN_PE+" captureMaxM="+CAPTURE_MAX_PE).
+        RETURN FALSE.
+    }
     LOCAL planeErr IS _bplaneElementPlaneError(patch:INCLINATION,patch:LAN,wantInc,wantLan).
     IF NOT (planeErr >= 0 AND planeErr < 1e30) { RETURN FALSE. }
     LOCAL planeTol IS BPLANE_ANG_TOL.

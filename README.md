@@ -3781,11 +3781,12 @@ On the Espoir Ike surveyor’s transfer from Duna, the solver still aims
 within 0.2° of polar. A skipped trim can proceed to capture within the
 mapping tolerance of 0.5° and a live Pe of 68–72 km. With a link, reboot
 an older surveyor held in `REFINE_BPLANE` to recheck the encounter.
-For Espoir polar Duna landers and surveyors, a skipped trim may leave
-up to 1° of plane error. The live Pe must be 68–72 km for landers or
-68–80 km for surveyors. Surveyors still aim for 70 km and can lower Pe
-from the 90 km apoapsis after capture. SHAPE keeps its 0.5° tolerance.
-This does not authorize an atmospheric pass.
+For Espoir polar Duna landers and surveyors, a skipped trim requires a
+live Pe of 68–80 km. Landers allow up to 2° of plane error at handoff
+and surveyors allow 1°. A lander arriving above 70 km circularizes at its
+actual Pe, then SHAPE lowers both apsides and finishes the polar turn.
+Surveyors can lower Pe from their 90 km apoapsis. Both keep the 0.5°
+final plane tolerance. Atmospheric passes still require explicit approval.
 RO9 Kolniya
 and Tundra profiles allow1500m and use matching7.8–10.8km capture limits.
 Their required1deg arrival-plane limit and final100m/0.1deg SHAPE objective
