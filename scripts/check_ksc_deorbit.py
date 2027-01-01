@@ -141,6 +141,54 @@ def check_tundra_return():
     print('PASS: Tundra KSC return uses the parking pass solver and requires checkout verification')
 
 
+def check_tundra_terrain():
+    # 3.11 boot 015 supplied the seed geometry. Terrain and neighbouring
+    # Trajectories responses are synthetic because that log omitted both.
+    for fault in ('ok','target','all-steep','fuel','takeover','recheck','budget'):
+        phase,env,ship,state,events,nodes,world=fixture('4A1/kerbin_tundra_north')
+        ship.PERIAPSIS,ship.APOAPSIS=109300,111200
+        env['STAGE'].DELTAV.VACUUM=65 if fault=='fuel' else 140
+        env['checkoutReturnReady']=lambda:True
+        world['pe']=40068.41
+        seed=9626049.94
+        env['TIME'].SECONDS=9595512.8
+        env['_atmoPasses']=lambda ctx:atmo.KList([entry.Map(UT=seed+500,DIST=0)])
+        def fit(ctx,epoch,retro):
+            if fault=='budget':ctx['TRIALS']=env['ATMO_DEORBIT_TRIALS']-1
+            return env['_atmoPut'](ctx,seed,15,-59.48)
+        env['_atmoFit']=fit
+        samples=[]
+        class Forecast:
+            AVAILABLE=ISVERTWOTWO=HASIMPACT=True
+            TIMETILLIMPACT=property(lambda _:nodes[0].TIME+981.16-env['TIME'].SECONDS)
+            def SETTARGET(self,geo):pass
+            @property
+            def IMPACTPOS(self):
+                shift=nodes[0].TIME-seed
+                samples.append(shift)
+                return NS(LAT=.27395765+.17*shift,LNG=-74.85889658)
+        env['ADDONS'].TR=Forecast()
+        def terrain(lat,lng,step):
+            if lat==env['TARGET_LAT']:return .2 if fault=='target' else 0
+            if fault=='takeover':nodes[0].NORMAL=9
+            if fault=='all-steep' or (fault=='recheck' and len(samples)>2):return .2
+            return .2 if lat>.2 else .01
+        env['landingTerrainGrade']=terrain
+        phase()
+        if fault=='ok':
+            plan=state['atmo_deorbit_plan']
+            assert plan['ut']==seed-1 and plan['normal']==15 and events.count('burn')==1
+            assert samples==[0,-1,-1,-1] and not nodes
+        else:
+            assert 'burn' not in events and state['phase']=='KSC_DEORBIT'
+            if fault=='takeover':assert len(nodes)==1 and nodes[0].NORMAL==9
+            elif fault=='recheck':assert len(nodes)==1 and nodes[0].TIME==seed-1
+            else:
+                assert not nodes
+                assert len(samples)==(7 if fault=='all-steep' else 1),(fault,samples)
+    print('PASS: 3.11 KSC footprint retries steep impacts only, respects fuel, trial budget, takeover and fresh validation')
+
+
 def check_high_return():
     import math
     for fault in ('ok','altitude','no-hit','outside','changed','fuel','retry','slow','skip','stale','takeover'):
@@ -246,4 +294,5 @@ if __name__=='__main__':
     check_kerbin()
     check_high_return()
     check_tundra_return()
+    check_tundra_terrain()
     check_stays()

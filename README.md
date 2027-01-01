@@ -225,7 +225,11 @@ The return lowers Pe at Ap and then circularizes at 110 km, keeping the
 inclination. This costs about 980 m/s. The planner reserves another
 120 m/s for KSC targeting and margin. It searches up to 64 orbits for a
 pass with a Trajectories prediction within 15 km of KSC and Pe of 37–43 km.
-If none qualifies it holds in orbit. Capsule separation and parachute
+If the predicted impact slope is too steep, the planner also checks burn
+times 1, 2 and 4 seconds earlier and later on that pass. The target, slope
+limit and trial budget stay fixed. If no pass qualifies, the craft holds in
+orbit and reports the closest rejection. With no pending node or burn,
+use `REBOOT.` at 1× to retry in `KSC_DEORBIT`. Capsule separation and parachute
 descent can shift the actual landing.
 
 If the 4A1 checkout or Tundra flight stops during a scheduled

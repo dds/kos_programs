@@ -23,9 +23,10 @@ original investigations, completed changes and superseded plans. Use the
   the apex limit binds first. For a safe closing handoff inside 750 m
   look for `hop closing within stopping limits` (boot 021 baseline).
 
-- [ ] **4A1 northern Tundra** — Verify contract credit at the science hold,
-  record active-stage fuel, then compare the 110 km KSC forecast with
-  touchdown after Onion separation and chute deployment.
+- [ ] **4A1 northern Tundra** — 3.11 completed the contract and returned
+  to 109 × 111 km. Boot 015 rejected a 5.01 km miss without naming the
+  check. Verify the new rejection log and same-pass terrain retries, then
+  compare the forecast with touchdown after Onion separation and chute deployment.
 
 - [ ] **4A1 Mun Lander 3.7** — Boot 012 used 64 trials on three quarter-orbit
   turns. The best impact led the site by 6,657 m with 8 m cross-track error.

@@ -27,7 +27,7 @@ def fixture():
         LIST=lambda *xs:KList(xs),LATLNG=lambda lat,lng:Geo(lat,lng,body),
         stateSet=lambda key,value:state.update({key:value}),stateRemove=lambda key:state.pop(key,None),
         fixture_settle=lambda:None,landingTerrainGrade=lambda *_:world['slope'],
-        landingPlanningLight=lambda *_:entry.Map(OK=world['light']),
+        landingPlanningLight=lambda *_:entry.Map(OK=world['light'],REASON='ok' if world['light'] else 'sun-below-margin'),
         landingOrbitContext=lambda:'parked',landingReviewOrbitSafe=lambda:True,
         maneuverBurnInterrupted=lambda:False,bootCacheNextBand=lambda:None,
         launchSeq=KList(['ATMO_DEORBIT','SCIENCE_ENTRY','SURFACE_SCIENCE','DONE']))

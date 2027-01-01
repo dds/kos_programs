@@ -98,7 +98,7 @@ LOCAL FUNCTION _atmoForecast {
 
 LOCAL FUNCTION _atmoPut {
     PARAMETER ctx, epoch, normal, prograde.
-    LOCAL out IS LEXICON("VALID",FALSE,"DIST",1e30).
+    LOCAL out IS LEXICON("VALID",FALSE,"DIST",1e30,"REASON","trial-limits").
     IF NOT _atmoOwns(ctx) { SET ctx["CANCELLED"] TO TRUE. RETURN out. }
     IF ctx["TRIALS"] >= ATMO_DEORBIT_TRIALS OR epoch < ctx["LOW"] OR epoch > ctx["HIGH"]
             OR epoch <= TIME:SECONDS+300 OR ABS(normal) > ATMO_DEORBIT_NORMAL_CAP
@@ -293,19 +293,54 @@ LOCAL FUNCTION _atmoPasses {
 
 LOCAL FUNCTION _atmoAccepted {
     PARAMETER result, lat, lng, nd.
-    IF NOT result["VALID"] OR NOT (result["DIST"] <= ATMO_DEORBIT_TOLERANCE
-            AND result["PE"] > 0 AND result["PE"] < SHIP:BODY:ATM:HEIGHT
-            AND ABS(result["PE"]-ATMO_DEORBIT_PE) <= ATMO_DEORBIT_PE_TOLERANCE
-            AND ABS(nd:NORMAL) <= ATMO_DEORBIT_NORMAL_CAP
+    IF NOT result["VALID"] { RETURN FALSE. }
+    SET result["REASON"] TO "distance".
+    IF NOT (result["DIST"] <= ATMO_DEORBIT_TOLERANCE) { RETURN FALSE. }
+    SET result["REASON"] TO "entry-pe".
+    IF NOT (result["PE"] > 0 AND result["PE"] < SHIP:BODY:ATM:HEIGHT
+            AND ABS(result["PE"]-ATMO_DEORBIT_PE) <= ATMO_DEORBIT_PE_TOLERANCE) { RETURN FALSE. }
+    SET result["REASON"] TO "burn-limits".
+    IF NOT (ABS(nd:NORMAL) <= ATMO_DEORBIT_NORMAL_CAP
             AND nd:DELTAV:MAG >= 0.3 AND nd:DELTAV:MAG <= ATMO_DEORBIT_DV_CAP) { RETURN FALSE. }
     LOCAL ready IS entryLandingPreflight(nd:DELTAV:MAG).
-    IF NOT ready["OK"] { RETURN FALSE. }
-    LOCAL targetGrade IS landingTerrainGrade(lat,lng,100).
-    LOCAL impactGrade IS landingTerrainGrade(result["LAT"],result["LNG"],100).
-    IF NOT (targetGrade >= 0 AND targetGrade <= TAN(LANDING_TERRAIN_MAX_SLOPE)
-            AND impactGrade >= 0 AND impactGrade <= TAN(LANDING_TERRAIN_MAX_SLOPE)) { RETURN FALSE. }
+    IF NOT ready["OK"] { SET result["REASON"] TO ready["REASON"]. RETURN FALSE. }
+    LOCAL limitGrade IS TAN(LANDING_TERRAIN_MAX_SLOPE).
+    SET result["REASON"] TO "target-slope".
+    LOCAL grade IS landingTerrainGrade(lat,lng,100).
+    IF NOT (grade >= 0 AND grade <= limitGrade) {
+        mLogSummary("STATS atmo-deorbit target grade="+grade+" limit="+limitGrade).
+        RETURN FALSE.
+    }
+    SET result["REASON"] TO "impact-slope".
+    SET grade TO landingTerrainGrade(result["LAT"],result["LNG"],100).
+    IF NOT (grade >= 0 AND grade <= limitGrade) {
+        mLogSummary("STATS atmo-deorbit impact grade="+grade+" limit="+limitGrade+" burnUT="+result["UT"]).
+        RETURN FALSE.
+    }
     LOCAL light IS landingPlanningLight(lat,lng,result["IMPACT_UT"],TRUE).
+    SET result["REASON"] TO light["REASON"].
     RETURN light["OK"].
+}
+
+// A parking-orbit pass can cross several hills inside the KSC radius.
+// Shift the unflown burn on this pass only. Never move the requested site
+// or edit a retained node, a fixed-apoapsis return or a preburn forecast.
+LOCAL FUNCTION _atmoNearby {
+    PARAMETER ctx, seed.
+    LOCAL nd IS ctx["NODE"].
+    FOR offset IN LIST(-1,1,-2,2,-4,4) {
+        IF ctx["TRIALS"] >= ATMO_DEORBIT_TRIALS OR NOT _atmoOwns(ctx) { BREAK. }
+        LOCAL epoch IS seed["UT"]+offset.
+        IF epoch >= ctx["LOW"] AND epoch <= ctx["HIGH"] {
+            LOCAL hit IS _atmoPut(ctx,epoch,seed["NORMAL"],seed["PROGRADE"]).
+            IF ctx["CANCELLED"] { BREAK. }
+            IF _atmoAccepted(hit,ctx["LAT"],ctx["LNG"],nd) {
+                mLogSummary("STATS atmo-deorbit terrain retry shiftSec="+offset+" distance="+hit["DIST"]).
+                RETURN hit.
+            }
+        }
+    }
+    RETURN LEXICON().
 }
 
 GLOBAL FUNCTION atmoLandingNodeReady {
@@ -330,7 +365,7 @@ GLOBAL FUNCTION atmoLandingNodeReady {
     LOCAL accepted IS _atmoAccepted(result,lat,lng,nd).
     IF NOT _atmoOwns(ctx) { RETURN FALSE. }
     mLogSummary("STATS atmo-deorbit validation accepted=" + accepted + " distance=" + result["DIST"]
-        + " tolerance=" + ATMO_DEORBIT_TOLERANCE).
+        + " tolerance=" + ATMO_DEORBIT_TOLERANCE + " reason=" + result["REASON"]).
     RETURN accepted.
 }
 
@@ -427,6 +462,8 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
         LOCAL retro IS MAX(2,SQRT(SHIP:BODY:MU/apo)-SQRT(2*SHIP:BODY:MU*pe/(apo*(apo+pe)))).
         IF direct { SET retro TO -_atmoApoImpulse(ATMO_DEORBIT_PE,0). }
         LOCAL accepted IS FALSE.
+        LOCAL closest IS 1e30.
+        LOCAL rejection IS "no-impact".
         UNTIL passes:LENGTH = 0 OR accepted OR ctx["TRIALS"] >= ATMO_DEORBIT_TRIALS-4 OR NOT _atmoFrame(ctx) {
             LOCAL best IS 0. LOCAL index IS 1.
             UNTIL index >= passes:LENGTH {
@@ -450,10 +487,23 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
             LOCAL result IS _atmoFit(ctx,epoch,retro).
             IF direct AND ctx:HASKEY("REFERENCE_P") { SET retro TO -ctx["REFERENCE_P"]. }
             IF NOT _atmoOwns(ctx) { _atmoHold("planning-context-changed"). RETURN. }
+            LOCAL candidateDv IS nd:DELTAV:MAG.
             SET accepted TO _atmoAccepted(result,TARGET_LAT,TARGET_LNG,nd).
+            IF NOT accepted AND phase = "KSC_DEORBIT" AND NOT direct AND result["REASON"] = "impact-slope" {
+                mLogSummary("STATS atmo-deorbit retry reason=impact-slope distance="+result["DIST"]
+                    +" burnUT="+result["UT"]).
+                LOCAL nearby IS _atmoNearby(ctx,result).
+                IF nearby:LENGTH > 0 AND _atmoOwns(ctx) {
+                    SET result TO nearby. SET accepted TO TRUE. SET candidateDv TO nd:DELTAV:MAG.
+                }
+            }
             IF NOT _atmoOwns(ctx) { _atmoHold("planning-context-changed"). RETURN. }
+            IF result["DIST"] < closest {
+                SET closest TO result["DIST"]. SET rejection TO result["REASON"].
+            }
             mLogSummary("STATS atmo-deorbit candidate accepted=" + accepted + " distance=" + result["DIST"]
-                + " trials=" + ctx["TRIALS"] + " dv=" + nd:DELTAV:MAG).
+                + " trials=" + ctx["TRIALS"] + " dv=" + candidateDv + " reason="+result["REASON"]
+                + " tolerance="+ATMO_DEORBIT_TOLERANCE+" stageDv="+STAGE:DELTAV:VACUUM).
             IF result["VALID"] {
                 mLogSummary("STATS atmo-deorbit footprint burnUT=" + result["UT"] + " normal=" + result["NORMAL"]
                     + " Pe=" + result["PE"] + " impactUT=" + result["IMPACT_UT"]
@@ -464,7 +514,12 @@ GLOBAL FUNCTION runAtmosphericDeorbit {
                 _atmoHold("no-direct-impact-reference"). RETURN.
             }
         }
-        IF NOT accepted { _atmoHold("no-validated-atmospheric-footprint"). RETURN. }
+        IF NOT accepted {
+            IF closest < 1e30 {
+                mLogWarn("Closest atmospheric footprint missed by "+ROUND(closest)+" m. Rejected for "+rejection+".").
+            }
+            _atmoHold("no-validated-atmospheric-footprint"). RETURN.
+        }
         IF direct AND ADDONS:TR:HASIMPACT { ADDONS:TR:SETTARGET(LATLNG(TARGET_LAT,TARGET_LNG)). }
         SET saved TO LEXICON("mission",ctx["MISSION"],"launch",ctx["LAUNCH"],"body",SHIP:BODY:NAME,"phase",phase,
             "ut",nd:TIME,"normal",nd:NORMAL,"prograde",nd:PROGRADE,"lat",TARGET_LAT,"lng",TARGET_LNG).
