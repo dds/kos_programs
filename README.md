@@ -2067,7 +2067,9 @@ raise that turns the old apoapsis into the new periapsis.
 If the window is too close or has passed and the matching burn never
 started, run `RUNPATH("0:/cmd/shaperetry.ks","unflown").` at the stopped
 prompt. Run `REBOOT.` to replan only after it confirms cancellation.
-Cancellation keeps the original charge against the SHAPE budget.
+Cancellation releases the reservation for a verified, never-started retask
+with a recorded vector. Earlier charges and older plans without a recorded
+vector stay in the SHAPE budget.
 
 After a completed Kerbin orbital contract, an idle probe with working scanners
 can switch to the orbital-only polar mapping retask:
@@ -3718,10 +3720,13 @@ if unwanted, `REMOVE NEXTNODE.` before retrying the command.
 
 To cancel a scheduled SHAPE/LAND_PREP trim that has never ignited, use
 `RUNPATH("0:/cmd/shaperetry.ks","unflown").` then `REBOOT.`. This explicit
-mode requires the saved mission/launch/body, node time and dV to match,
-idle controls and a safe orbit. It removes that node, its matching timed
-Burn alarm and attempt markers, preserving the mission, fuel ledger,
-last burn report and other alarms. Interrupted burns retain the default
+mode requires a matching mission, launch and body, idle controls and a
+safe orbit. If a node remains, the command checks its time, planned
+delta-v and any recorded vector before removal. It also works if you
+already removed the node. It clears the attempt and its timed Burn
+alarm, preserving other alarms, the mission and last burn report.
+Only a verified, never-started SHAPE retask with a recorded vector can
+release its own budget reservation. Interrupted burns retain the default
 retry mode. For the Mun profile's old624m Ap trim, the updated1km tolerance
 then lets SHAPE complete without scheduling another correction.
 

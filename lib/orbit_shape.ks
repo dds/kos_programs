@@ -1358,27 +1358,59 @@ GLOBAL FUNCTION shapeScheduled {
             OR stateGet("burn_status","") <> "" OR stateGet("burn_body","") <> SHIP:BODY:NAME
             OR stateGet("burn_mission_id","") <> stateGet("mission_id","")
             OR stateGetNum("burn_launch_time",-1) <> stateGetNum("launch_time",0)
-            OR stateGet("shape_budget_id","") <> SHIP:BODY:NAME+":"+stateGetNum("launch_time",0) { RETURN FALSE. }
+            OR stateGet("shape_budget_id","") <> SHIP:BODY:NAME+":"+stateGetNum("launch_time",0) {
+        mLogError("STATS shape scheduled reject=ownership phase="+phaseLabel+" nodes="+ALLNODES:LENGTH
+            +" savedPhase="+stateGet("burn_phase","")+" started="+stateGet("burn_started","")
+            +" ledger="+stateGet("shape_budget_id","")).
+        RETURN FALSE.
+    }
     LOCAL cost IS nd:DELTAV:MAG.
     LOCAL spent IS stateGetNum("shape_budget_spent",-1).
-    IF NOT (ABS(nd:TIME-stateGetNum("burn_node_time",-1)) < 0.5
-            AND ABS(cost-stateGetNum("burn_dv",-1)) < 0.001
-            AND cost > 0 AND cost >= SHAPE_MIN_BURN_DV AND cost < 1e30
-            AND spent+0.001 >= cost AND spent < 1e30
+    LOCAL savedDv IS stateGetNum("burn_dv",-1).
+    LOCAL shift IS nd:TIME-stateGetNum("burn_node_time",-1).
+    LOCAL axesDv IS SQRT(nd:RADIALOUT^2+nd:NORMAL^2+nd:PROGRADE^2).
+    // Check the node settings separately from the live remaining vector.
+    // The executor refreshes burn_dv on resume. Keep the original stamp
+    // as the reference so repeated waits cannot accumulate small edits.
+    LOCAL drift IS 0.001.
+    LOCAL planned IS savedDv.
+    IF phaseLabel = "SHAPE" AND stamp:LENGTH = 4 {
+        SET planned TO SQRT(stamp[1]^2+stamp[2]^2+stamp[3]^2).
+        SET drift TO MAX(drift,MIN(0.05,planned*0.0001)).
+    }
+    IF NOT (ABS(shift) < 0.5 AND ABS(axesDv-planned) < 0.001 AND ABS(cost-planned) < drift
+            AND ABS(savedDv-planned) < drift) {
+        mLogError("STATS shape scheduled reject=node dt="+shift+" axesDv="+axesDv+" liveDv="+cost+" savedDv="+savedDv).
+        RETURN FALSE.
+    }
+    IF NOT (cost > 0 AND cost >= SHAPE_MIN_BURN_DV AND cost < 1e30
+            AND spent+0.001 >= planned AND spent < 1e30
             AND (SHAPE_DV_CAP < 0 OR cost <= SHAPE_DV_CAP)
-            AND (SHAPE_TOTAL_DV_CAP < 0 OR spent <= SHAPE_TOTAL_DV_CAP)
-            AND available >= cost+MAX(0,SHAPE_RESERVE_DV) AND available < 1e30) { RETURN FALSE. }
+            AND (SHAPE_TOTAL_DV_CAP < 0 OR spent+MAX(0,cost-planned) <= SHAPE_TOTAL_DV_CAP)
+            AND available >= cost+MAX(0,SHAPE_RESERVE_DV) AND available < 1e30) {
+        mLogError("STATS shape scheduled reject=budget dv="+cost+" spent="+spent+" available="+available
+            +" reserve="+SHAPE_RESERVE_DV).
+        RETURN FALSE.
+    }
     IF stamp:LENGTH = 0 {
         // Older saves recorded time and magnitude only. Require a tangent burn.
-        IF NOT (ABS(nd:NORMAL) < 0.001 AND ABS(nd:RADIALOUT) < 0.001) { RETURN FALSE. }
+        IF NOT (ABS(nd:NORMAL) < 0.001 AND ABS(nd:RADIALOUT) < 0.001) {
+            mLogError("STATS shape scheduled reject=legacy-nontangent"). RETURN FALSE.
+        }
     } ELSE IF NOT (stamp:LENGTH = 4 AND ABS(nd:TIME-stamp[0]) < 0.001
             AND ABS(nd:RADIALOUT-stamp[1]) < 0.001 AND ABS(nd:NORMAL-stamp[2]) < 0.001
-            AND ABS(nd:PROGRADE-stamp[3]) < 0.001) { RETURN FALSE. }
+            AND ABS(nd:PROGRADE-stamp[3]) < 0.001) {
+        mLogError("STATS shape scheduled reject=edited-vector"). RETURN FALSE.
+    }
     LOCAL path_ IS nd:ORBIT.
     IF path_:BODY <> SHIP:BODY OR path_:HASNEXTPATCH
             OR NOT (path_:ECCENTRICITY >= 0 AND path_:ECCENTRICITY < 1
                 AND path_:PERIAPSIS >= shapePeFloor() AND path_:APOAPSIS >= path_:PERIAPSIS
-                AND path_:APOAPSIS+SHIP:BODY:RADIUS < SHIP:BODY:SOIRADIUS) { RETURN FALSE. }
+                AND path_:APOAPSIS+SHIP:BODY:RADIUS < SHIP:BODY:SOIRADIUS) {
+        mLogError("STATS shape scheduled reject=orbit body="+path_:BODY:NAME+" nextPatch="+path_:HASNEXTPATCH
+            +" pe="+path_:PERIAPSIS+" ap="+path_:APOAPSIS).
+        RETURN FALSE.
+    }
     RETURN TRUE.
 }
 
@@ -1388,17 +1420,26 @@ LOCAL FUNCTION _retaskIgnition {
             OR SHIP:BODY:NAME <> SHAPE_LOCAL_BODY OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
             OR NOT (SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001 AND SHIP:AVAILABLETHRUST > 0
                 AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0)
-            OR stateGet("mission_id","") = "" OR stateGetNum("launch_time",0) <= 0 { RETURN FALSE. }
+            OR stateGet("mission_id","") = "" OR stateGetNum("launch_time",0) <= 0 {
+        mLogError("STATS shape scheduled reject=context active="+(SHIP = KUNIVERSE:ACTIVEVESSEL)
+            +" abort="+ABORT+" thrust="+SHIP:THRUST+" available="+SHIP:AVAILABLETHRUST
+            +" throttle="+SHIP:CONTROL:MAINTHROTTLE+" pilot="+SHIP:CONTROL:PILOTMAINTHROTTLE).
+        RETURN FALSE.
+    }
     LOCAL stamp IS stateGet("burn_shape_node",LIST()).
     IF NOT shapeScheduled(nd,"SHAPE",SHIP:DELTAV:VACUUM,stamp) { RETURN FALSE. }
     IF stamp:LENGTH > 0 {
-        RETURN stateGet("burn_shape_target","") = _retaskTarget().
+        IF stateGet("burn_shape_target","") = _retaskTarget() { RETURN TRUE. }
+        mLogError("STATS shape scheduled reject=changed-target"). RETURN FALSE.
     }
     // Earlier versions saved only UT and magnitude. Admit only the
     // prograde raise that makes the old apoapsis the new periapsis.
-    RETURN nd:PROGRADE > 0 AND SHAPE_PE > SHIP:APOAPSIS AND SHAPE_AP > SHAPE_PE
+    IF nd:PROGRADE > 0 AND SHAPE_PE > SHIP:APOAPSIS AND SHAPE_AP > SHAPE_PE
         AND ABS(nd:ORBIT:APOAPSIS-SHAPE_AP) <= SHAPE_ALT_TOL
-        AND ABS(nd:ORBIT:PERIAPSIS-SHIP:APOAPSIS) < 100.
+        AND ABS(nd:ORBIT:PERIAPSIS-SHIP:APOAPSIS) < 100 { RETURN TRUE. }
+    mLogError("STATS shape scheduled reject=legacy-raise apError="+(nd:ORBIT:APOAPSIS-SHAPE_AP)
+        +" peError="+(nd:ORBIT:PERIAPSIS-SHIP:APOAPSIS)).
+    RETURN FALSE.
 }
 
 LOCAL FUNCTION _retaskTarget {
@@ -1409,7 +1450,7 @@ LOCAL FUNCTION _resumeRetask {
     LOCAL startUt IS stateGetNum("burn_start_time",-1).
     IF NOT HASNODE OR NOT (startUt >= TIME:SECONDS+60 AND startUt <= NEXTNODE:TIME)
             OR NOT _retaskIgnition(NEXTNODE) {
-        mLogError("SHAPE retask held. Check node ownership, orbit, budget and 60s lead. Node retained.").
+        mLogError("SHAPE retask held. Ignition lead="+(startUt-TIME:SECONDS)+"s, minimum 60s. Node retained.").
         PRINT "To cancel a matching unflown plan, run RUNPATH("+CHAR(34)+"0:/cmd/shaperetry.ks"
             +CHAR(34)+","+CHAR(34)+"unflown"+CHAR(34)+"). then REBOOT.".
         RETURN FALSE.

@@ -193,7 +193,7 @@ def check_duna_reboot():
     maneuver=(ROOT/'lib/maneuver.ks').read_text()
     ut,dv,start=10152307.508557038,347.68227626466376,10152298.83060213
     spent=368.0672658653658
-    for fault in ('legacy','new','fresh','wrong-way','edit','late-edit','mission','launch','time',
+    for fault in ('legacy','new','fresh','drift049','excess-drift','wrong-way','edit','late-edit','mission','launch','time',
                   'spent','reserve','cap','target','late','started','abort','extra','ike','late-ike','floor'):
         env,ship,saved,events,nodes,_,_=physics.fixture(90,'Duna')
         a,e=400114.998861456,.025076251269022121
@@ -201,7 +201,10 @@ def check_duna_reboot():
         ship.ORBIT=physics.Orbit(ship.BODY,(rp,0,0),(0,0,math.sqrt(ship.BODY.MU*(1+e)/rp)),10152022.626506144)
         ship.ORBIT.mean=2.5231807126847285
         env['TIME'].SECONDS=10152188.2
-        nd=physics.Node(env,ut,0,0,dv)
+        class LiveNode(physics.Node):
+            drift=0
+            DELTAV=property(lambda self:NS(MAG=super(LiveNode,self).DELTAV.MAG+self.drift))
+        nd=LiveNode(env,ut,0,0,dv)
         assert abs(nd.ORBIT.APOAPSIS-cfg['SHAPE_AP'])<2000
         assert abs(nd.ORBIT.PERIAPSIS-ship.APOAPSIS)<1
         launch=5026703.38833371
@@ -231,7 +234,7 @@ def check_duna_reboot():
         else:
             env['fixture_add'](nd)
             harness.invoke(maneuver,'_mpb',env,nd,347.6822714675984,start)
-        if fault in ('new','edit','target'):
+        if fault in ('new','edit','target','drift049','excess-drift'):
             saved.update(burn_shape_node=Items([ut,0,0,dv]),burn_shape_target=env['_retaskTarget']())
         if fault=='edit':nd.NORMAL=1
         if fault=='wrong-way':nd.PROGRADE=-dv
@@ -253,6 +256,8 @@ def check_duna_reboot():
             if fault=='fresh':assert saved['burn_shape_node']==[ut,0,0,dv]
             harness.invoke(maneuver,'_mpb',env,nd,dv,start)
             env['TIME'].SECONDS=start
+            if fault=='drift049':nd.drift=347.6707-347.67662843678386
+            if fault=='excess-drift':nd.drift=-.05
             if fault=='late-edit':nd.PROGRADE=-dv
             if fault=='late-ike':nd.ORBIT.HASNEXTPATCH=True
             if not guard(nd):return False
@@ -262,7 +267,7 @@ def check_duna_reboot():
         env['executeManeuver']=burn
         before=saved['shape_budget_spent']
         harness.invoke(SOURCE,'phaseShape',env)
-        if fault in ('legacy','fresh','new'):
+        if fault in ('legacy','fresh','new','drift049'):
             assert events.count('burn')==1 and events[-1]=='advance' and not env['HASNODE'],(fault,events)
             assert abs(saved['shape_budget_spent']-spent)<1e-7
         else:

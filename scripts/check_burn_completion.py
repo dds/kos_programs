@@ -143,12 +143,14 @@ def retry_fixture():
             if key.startswith(prefix): del state[key]
     env = dict(SHIP=ship, ABORT=False, HASNODE=True, NEXTNODE=node,mode='interrupted',
                stateGet=state.get, stateGetNum=state.get, stateRemovePrefix=remove_prefix,
+               stateSet=lambda k,v:state.update({k:v}),
                fixture_remove=removed.append, fixture_settle=lambda: None)
     env['ready'] = lambda: execute(function_body(RETRY, 'ready'), dict(env))
     return env, state, removed
 
 
 def retry(env):
+    env['hadNode']=env['HASNODE']
     code = function_body(RETRY, 'resetShape')
     code = code.replace('WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.', 'fixture_settle().')
     code = code.replace('REMOVE NEXTNODE.', 'fixture_remove(NEXTNODE).')
@@ -230,11 +232,15 @@ def check_interrupted_shape_preserves_node():
 
 def check_explicit_unflown_cancel():
     from check_espoir_fleet import Items
-    for fault in ('none','started','default','foreign','mission','launch','dv','pilot','active'):
+    for fault in ('none','drift','deleted','deleted-started','extra','changed','stamped','reversed',
+                  'started','default','foreign','mission','launch','dv','pilot','active','missing','interrupted'):
         env,state,removed=retry_fixture();env['mode']='unflown'
-        state.update(burn_started='false',burn_mission_id=state['mission_id'],burn_launch_time=100,
+        state.update(burn_started='false',burn_status='',burn_mission_id=state['mission_id'],burn_launch_time=100,
             burn_dv=.0151261459,burn_start_time=1000)
         node=env['NEXTNODE'];node.DELTAV=NS(MAG=.0151261459)
+        node.RADIALOUT=node.NORMAL=0
+        node.PROGRADE=node.DELTAV.MAG
+        env.update(LIST=lambda *xs:Items(xs),SQRT=math.sqrt)
         env.update(KUNIVERSE=NS(ACTIVEVESSEL=env['SHIP']),ALLNODES=Items([node]),
             ADDONS=NS(KAC=NS(AVAILABLE=True)),kacShipAlarmName=lambda label:'probe: '+label)
         alarms=[NS(NAME='probe: Burn',TIME=940,ID='owned'),NS(NAME='other: Burn',TIME=940,ID='other'),
@@ -245,16 +251,66 @@ def check_explicit_unflown_cancel():
         if fault=='foreign':node.TIME=2000
         if fault=='mission':state['burn_mission_id']='other'
         if fault=='launch':state['burn_launch_time']=101
-        if fault=='dv':node.DELTAV.MAG=1
+        if fault=='dv':node.PROGRADE=1
+        if fault=='drift':
+            node.PROGRADE=347.68227626466376
+            state['burn_dv']=347.6822714675984
+            node.DELTAV.MAG=347.69
+        if fault=='extra':env['ALLNODES'].append(node)
+        if fault in ('deleted','deleted-started','changed'):
+            env.update(HASNODE=False,ALLNODES=Items())
+            del env['NEXTNODE']
+        if fault=='deleted-started':state['burn_started']='true'
+        if fault=='changed':env['fixture_settle']=lambda:env.update(HASNODE=True,ALLNODES=Items([node]),NEXTNODE=node)
+        if fault=='missing':del state['burn_started']
+        if fault=='interrupted':state['burn_status']='interrupted'
+        if fault in ('stamped','reversed'):
+            state['burn_shape_node']=Items([node.TIME,0,0,node.PROGRADE])
+            if fault=='reversed':node.PROGRADE*=-1
         if fault=='pilot':env['SHIP'].CONTROL.PILOTMAINTHROTTLE=.1
         if fault=='active':env['KUNIVERSE'].ACTIVEVESSEL=NS()
         before=state.copy()
-        assert bool(retry(env))==(fault=='none'),fault
-        if fault=='none':
-            assert removed==[node] and deleted==['owned']
+        ok=fault in ('none','drift','deleted','stamped')
+        assert bool(retry(env))==ok,fault
+        if ok:
+            assert removed==([] if fault=='deleted' else [node]) and deleted==['owned']
             assert state=={k:v for k,v in before.items() if not k.startswith('burn_')}
         else:assert not removed and not deleted and state==before,fault
-    print('PASS: explicit unflown mode cancels only its matching never-ignited node/attempt and timed burn alarm; preserves mission/budget/report/SOI/foreign alarms and refuses flown/default/unowned/unsafe cases')
+    print('PASS: unflown cancellation handles a missing node and live drift, preserves unstamped charges, other alarms and edited nodes')
+
+
+def check_duna_cancel():
+    from check_espoir_fleet import Items, Text
+    for fault in ('none','missing','foreign','unstamped','flown','edited'):
+        env,state,removed=retry_fixture()
+        ship=env['SHIP'];ship.BODY.NAME=Text('Duna')
+        ship.BODY.ATM=NS(EXISTS=True,HEIGHT=50000);ship.PERIAPSIS=70100
+        nd=env['NEXTNODE'];nd.TIME=10155204.5;nd.PROGRADE=347.676620195143
+        nd.NORMAL=nd.RADIALOUT=0;nd.DELTAV=NS(MAG=347.6707)
+        launch=5026703.38833371
+        prior=368.06726586536581
+        state.update(burn_started='false',burn_status='',burn_body='Duna',
+            mission_id='duna_high_polar',burn_mission_id='duna_high_polar',
+            launch_time=launch,burn_launch_time=launch,burn_node_time=nd.TIME,burn_start_time=10155195.8,
+            burn_dv=347.6766,burn_shape_node=Items([nd.TIME,0,0,nd.PROGRADE]),
+            burn_shape_target='13037417/3861395/90/178.8/123.1',
+            shape_budget_id='Duna:'+str(launch),shape_budget_spent=prior+nd.PROGRADE)
+        env.update(mode='unflown',KUNIVERSE=NS(ACTIVEVESSEL=ship),ALLNODES=Items([nd]),
+            ADDONS=NS(KAC=NS(AVAILABLE=False)),LIST=lambda *xs:Items(xs),SQRT=math.sqrt)
+        if fault=='missing':env.update(HASNODE=False,ALLNODES=Items())
+        if fault=='foreign':state['shape_budget_id']='Duna:0'
+        if fault=='unstamped':del state['burn_shape_node']
+        if fault=='flown':state['burn_started']='true'
+        if fault=='edited':nd.PROGRADE*=-1
+        before=state.copy()
+        if fault in ('flown','edited'):
+            assert not retry(env) and not removed and state==before
+            continue
+        assert retry(env)
+        expected=prior+nd.PROGRADE-347.6766 if fault in ('none','missing') else prior+nd.PROGRADE
+        assert abs(state['shape_budget_spent']-expected)<1e-8
+        assert not retry(env) and abs(state['shape_budget_spent']-expected)<1e-8
+    print('PASS: Duna 049 cancellation releases only the verified unflown reservation once')
 
 
 if __name__ == '__main__':
@@ -264,3 +320,4 @@ if __name__ == '__main__':
     check_shape_recovery()
     check_interrupted_shape_preserves_node()
     check_explicit_unflown_cancel()
+    check_duna_cancel()
