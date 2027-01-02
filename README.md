@@ -404,6 +404,18 @@ This retains the active route's limits and original return plan. Check
 the printed coordinates and use `REBOOT.` only after the hop is saved.
 These hops use ballistic launch and landing, without a parking-orbit leg.
 
+Before a hop or airless relaunch, kOS checks for idle controls and resets
+active, throttleable single-mode engines to 100% thrust limit. The reset
+leaves inactive engines alone. Hops use full throttle to lift off on
+moderate-thrust landers, limiting initial TWR to 4 or the configured hop
+TWR, whichever is higher. Once airborne, throttle follows the planned
+vertical TWR. Engine limits stay at 100% for landing.
+
+If still grounded after two seconds or tilted 12° from upright on the
+ground, guidance cuts power and holds. **Keep the processor running.**
+To intervene, use Abort and verify zero throttle and thrust before touching
+the limiters or powering off. Check the craft before rebooting to retry.
+
 Waypoint altitude is ignored. Before ignition, HOP reads terrain at the
 destination and along the route. If the ground rises above liftoff, it
 estimates a steeper launch using the vertical TWR and pitch ramp. The
@@ -450,8 +462,9 @@ a solved return trajectory. Each leg also needs an independent landing
 allowance and a conservative launch/braking estimate, both on the currently
 permitted engine stage as well as in total vessel dV. The executor never
 stages into the return engine, clears Abort or ignites after a failed
-alignment. It lifts vertically before pitching toward the site, and preserves
-thrust limits across an interrupted boot. Keep reserved-tank crossfeed disabled.
+alignment. It lifts vertically before pitching toward the site. Rebooting
+in flight hands control to landing guidance without repeating the launch
+burn. Keep reserved-tank crossfeed disabled.
 The route is local and experimental; it does not guarantee contract precision,
 resource/biome science completion, or an optimized multi-biome tour.
 

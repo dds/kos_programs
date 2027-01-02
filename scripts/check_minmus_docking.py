@@ -54,7 +54,7 @@ def check_pair():
     ship=env['SHIP']
     env['KUNIVERSE'].ACTIVEVESSEL=craft
     events=[]
-    env.update(cfg,SHIP=craft,RCS=False,launchSeq=KItems(cfg['SEQUENCE']),
+    env.update(cfg,SHIP=craft,RCS=False,surfaceLaunchLimits=lambda:True,launchSeq=KItems(cfg['SEQUENCE']),
         CEILING=math.ceil,MOD=lambda a,b:a%b,
         LAUNCH_PLANE_LEAD=0,LAUNCH_RDV_EQUATORIAL_TOL=0,
         nextPhase=lambda seq:events.append('advance'),yieldToPrompt=lambda:events.append('hold'))

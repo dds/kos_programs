@@ -117,6 +117,9 @@ GLOBAL FUNCTION excursionSelect {
                 AND SHIP:ALTITUDE < 1e30 AND SHIP:BODY:MU > 0 AND SHIP:BODY:MU < 1e30) { RETURN FALSE. }
         LOCAL ascentNeed IS SQRT(SHIP:BODY:MU/(SHIP:BODY:RADIUS+15000))+200.
         LOCAL grav IS SHIP:BODY:MU/(SHIP:BODY:RADIUS+SHIP:ALTITUDE)^2.
+        IF SHIP:AVAILABLETHRUST/SHIP:MASS <= 1.2*grav AND NOT surfaceLaunchLimits() {
+            PRINT "Cannot verify active engine limits for relaunch.". RETURN FALSE.
+        }
         IF NOT (SHIP:AVAILABLETHRUST/SHIP:MASS > 1.2*grav
                 AND STAGE:DELTAV:VACUUM >= ascentNeed+EXCURSION_RESERVE_DV) {
             PRINT "Current propulsion cannot cover ascent plus the excursion reserve. No launch selected.". RETURN FALSE.

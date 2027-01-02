@@ -27,37 +27,15 @@ LOCAL FUNCTION _hopSteer {
         + hopBiasedTrack(SHIP:UP:VECTOR,_hopDirectionToTarget(),biasDeg) * COS(pitchDeg)):NORMALIZED.
 }
 
-LOCAL FUNCTION _hopCaptureThrustLimits {
-    LOCAL limits IS LIST().
-    FOR eng IN SHIP:ENGINES {
-        limits:ADD(LEXICON("UID", eng:UID, "LIMIT", eng:THRUSTLIMIT)).
-    }
-    RETURN limits.
-}
-
-LOCAL FUNCTION _hopAverageThrustLimit {
-    LOCAL total IS 0.
-    LOCAL count IS 0.
-    FOR eng IN SHIP:ENGINES {
-        SET total TO total + eng:THRUSTLIMIT.
-        SET count TO count + 1.
-    }
-    IF count = 0 { RETURN 0. }
-    RETURN total / count.
-}
-
-LOCAL FUNCTION _hopTuneThrustLimit {
-    LOCAL targetTotalTwr IS HOP_TWR / MAX(0.2, SIN(_hopLivePitch())).
-    LOCAL currentTwr IS shipTwr().
-    IF currentTwr <= 0 { RETURN targetTotalTwr. }
-
-    FOR eng IN SHIP:ENGINES {
-        IF eng:IGNITION {
-            SET eng:THRUSTLIMIT TO MAX(HOP_MIN_THRUST_LIMIT,
-                MIN(100, eng:THRUSTLIMIT * targetTotalTwr / currentTwr)).
-        }
-    }
-    RETURN targetTotalTwr.
+// Leave the engine hardware at full authority for both burns. Follow
+// the planned vertical TWR with a single throttle command per tick.
+LOCAL FUNCTION _hopPower {
+    LOCAL available IS shipTwr().
+    IF NOT (available > 0) { RETURN 0. }
+    // Break contact at full power on moderate-TWR landers. Bound the
+    // impulse on high-TWR craft, then use the planned arc once airborne.
+    IF SHIP:STATUS = "LANDED" { RETURN MIN(1,MAX(4,HOP_TWR)/available). }
+    RETURN MIN(1,HOP_TWR/(available*MAX(0.2,SIN(_hopLivePitch())))).
 }
 
 // A waypoint supplies coordinates only. Sample the short great-circle route
@@ -218,7 +196,7 @@ GLOBAL FUNCTION phaseHop {
         PRINT "HOP held: airless body and valid stage roles required.".
         yieldToPrompt(). RETURN.
     }
-    IF NOT hopRouteRangeOk(startDist) OR NOT hopRouteFuelOk(startDist) {
+    IF NOT hopRouteRangeOk(startDist) {
         yieldToPrompt(). RETURN.
     }
     FOR eng IN SHIP:ENGINES {
@@ -226,6 +204,11 @@ GLOBAL FUNCTION phaseHop {
             PRINT "HOP held: a reserved return engine is enabled.". yieldToPrompt(). RETURN.
         }
     }
+    IF NOT surfaceLaunchLimits() {
+        mLogError("HOP held. Check idle controls and active engine limits.").
+        yieldToPrompt(). RETURN.
+    }
+    IF NOT hopRouteFuelOk(startDist) { yieldToPrompt(). RETURN. }
     // A hop may not stage into the reserved return engine. Require an
     // already enabled throttleable engine; activation/staging is deliberate.
     IF vesselLandingThrust() <= 0 OR STAGE:NUMBER < vesselLandingStageFloor() {
@@ -311,14 +294,16 @@ GLOBAL FUNCTION phaseHop {
         PRINT "HOP held: ignition alignment not achieved.".
         yieldToPrompt(). RETURN.
     }
-    IF SHIP:MAXTHRUST <= 0 {
-        PRINT "HOP failed: no thrust available.".
-        mLogError("HOP failed: no thrust available.").
+    IF NOT surfaceLaunchLimits() OR NOT (SHIP:MAXTHRUST > 0 AND shipTwr() > 1) {
+        mLogError("HOP held. Cannot verify active engine limits or liftoff TWR above one.").
         IF NOT thrustCutoffOk() { RETURN FALSE. }
         UNLOCK STEERING.
-        RETURN.
+        yieldToPrompt(). RETURN.
     }
 
+    mLog("STATS hop ignition limit=100 twr="+ROUND(shipTwr(),2)
+        +" targetVerticalTwr="+HOP_TWR+" throttle="+ROUND(_hopPower(),3)).
+    stateSet("hop_inflight",TRUE).
     LOCAL burnStart IS TIME:SECONDS.
     LOCAL nextLog IS TIME:SECONDS.
     LOCAL impactDist IS 999999.
@@ -329,26 +314,19 @@ GLOBAL FUNCTION phaseHop {
     LOCAL reason IS "operator abort".
     LOCAL abortedHop IS FALSE.
     LOCAL done IS FALSE.
-    LOCAL thrustLimits IS _hopCaptureThrustLimits().
-    stateSet("hop_thrust_limits",thrustLimits).
-    LOCAL targetTotalTwr IS _hopTuneThrustLimit().
-
-    mLog("HOP thrust limiter: targetVerticalTwr=" + ROUND(HOP_TWR, 2)
-        + " targetTotalTwr=" + ROUND(targetTotalTwr, 2)
-        + " avgLimit=" + ROUND(_hopAverageThrustLimit(), 1)
-        + "% twr=" + ROUND(shipTwr(), 2) + ".").
-
-    stateSet("hop_inflight",TRUE).
+    LOCAL watch IS surfaceLaunchWatch().
     LOCAL hopThrottle IS 0.
-    LOCK THROTTLE TO hopThrottle.
+    LOCK THROTTLE TO surfaceLaunchThrottle(hopThrottle,watch).
 
     UNTIL done {
+        IF surfaceLaunchFailed(watch) {
+            SET reason TO watch["FAULT"]. SET hopThrottle TO 0. BREAK.
+        }
         SET steeringTarget TO _hopSteer(biasDeg).
-        _hopTuneThrustLimit().
-        SET hopThrottle TO 0.
+        LOCAL demand IS 0.
         IF NOT ABORT AND VANG(SHIP:FACING:FOREVECTOR,steeringTarget) < 8
                 AND VDOT(SHIP:FACING:FOREVECTOR,SHIP:UP:VECTOR) > 0 {
-            SET hopThrottle TO 1.
+            SET demand TO _hopPower().
         }
         LOCAL landingBudget IS HOP_LANDING_RESERVE_DV
             + 1.5*SHIP:VELOCITY:SURFACE:MAG.
@@ -367,7 +345,7 @@ GLOBAL FUNCTION phaseHop {
         }
 
         SET impactDist TO 999999.
-        IF ADDONS:TR:HASIMPACT {
+        IF SHIP:STATUS <> "LANDED" AND ADDONS:TR:HASIMPACT {
             LOCAL impactPos IS ADDONS:TR:IMPACTPOS.
             SET impactDist TO geoDistance(impactPos:LAT, impactPos:LNG,
                 HOP_TARGET_LAT, HOP_TARGET_LNG).
@@ -405,6 +383,7 @@ GLOBAL FUNCTION phaseHop {
         }
 
         IF done { SET hopThrottle TO 0. BREAK. }
+        SET hopThrottle TO demand.
         IF TIME:SECONDS >= nextLog {
             SET nextLog TO TIME:SECONDS + 2.
             mLog("HOP burn: t=" + ROUND(TIME:SECONDS - burnStart, 1)
@@ -412,19 +391,28 @@ GLOBAL FUNCTION phaseHop {
                 + "km impact=" + ROUND(impactDist, 0)
                 + "m best=" + ROUND(bestDist, 0)
                 + "m twr=" + ROUND(shipTwr(), 2)
-                + " lim=" + ROUND(_hopAverageThrustLimit(), 1)
-                + "% align=" + ROUND(VANG(SHIP:FACING:FOREVECTOR,
+                + " throttle=" + ROUND(hopThrottle,3) + " thrust=" + ROUND(SHIP:THRUST,3)
+                + "kN align=" + ROUND(VANG(SHIP:FACING:FOREVECTOR,
                     steeringTarget), 1) + "deg.").
         }
 
         WAIT 0.1.
     }
 
+    SET hopThrottle TO 0.
     LOCAL stopped IS thrustCutoffOk().
     IF NOT stopped { RETURN. }
-    _hopRestoreSavedLimits().
+    IF watch["FAULT"] <> "" { SET reason TO watch["FAULT"]. }
+    IF SHIP:STATUS = "LANDED" {
+        UNLOCK STEERING.
+        stateSet("hop_inflight",FALSE).
+        mLogError("STATS hop held reason="+reason+" lastGroundThrust="+watch["THRUST"]
+            +" available="+SHIP:AVAILABLETHRUST+" vs="+SHIP:VERTICALSPEED+" throttle=0").
+        PRINT "Hop stayed on the ground. Inspect before rebooting to retry.".
+        yieldToPrompt(). RETURN.
+    }
 
-    mLog("STATS hop cutoff reason=" + reason
+    mLog("STATS hop cutoff reason=" + reason + " groundThrust="+watch["THRUST"]
         + " burn=" + ROUND(TIME:SECONDS - burnStart, 1)
         + " bestDist=" + ROUND(bestDist, 0)
         + " best=" + ROUND(bestLat, 5) + "," + ROUND(bestLng, 5)
@@ -432,7 +420,7 @@ GLOBAL FUNCTION phaseHop {
         + " ApKm=" + ROUND(SHIP:APOAPSIS / 1000, 1)
         + " PeKm=" + ROUND(SHIP:PERIAPSIS / 1000, 1)).
 
-    IF abortedHop {
+    IF abortedHop OR ABORT OR watch["FAULT"] = "operator abort" {
         IF stateGet("hop_route_active",FALSE) AND SHIP:BODY:NAME <> stateGet("hop_route_body","") {
             PRINT "HOP held: route belongs to a different body.". yieldToPrompt(). RETURN.
         }

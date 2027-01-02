@@ -121,7 +121,7 @@ def check_timed_stop_reaches_real_menu():
     assert len([event for event in events if isinstance(event,tuple) and event[0]=='alarm'])==2
     phase=function_body(hop.HOP,'phaseHop')
     assert phase.index('IF HASNODE OR (SHIP:STATUS')<phase.index('_hopApplyPending()')
-    assert phase.index('IF ABORT OR HASNODE OR SHIP:VELOCITY')<phase.index('LOCK THROTTLE TO hopThrottle')
+    assert phase.index('IF ABORT OR HASNODE OR SHIP:VELOCITY')<phase.index('LOCK THROTTLE TO surfaceLaunchThrottle(hopThrottle,watch)')
     print('PASS: actual600s stop enters actual30s KAC menu then selects the next hop; standalone HOP checks nodes/motion before pending progress and rechecks before ignition')
 
 

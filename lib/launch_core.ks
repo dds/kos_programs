@@ -102,6 +102,10 @@ GLOBAL FUNCTION ascentNeedsStage {
     RETURN FALSE.
 }
 
+GLOBAL FUNCTION disarmAscentStaging {
+    SET _stagingArmed TO FALSE.
+}
+
 GLOBAL FUNCTION armAscentStaging {
     IF _stagingArmed { RETURN. }
     SET _stagingArmed TO TRUE.

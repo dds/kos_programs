@@ -59,8 +59,12 @@ GLOBAL FUNCTION surfaceRdvReady {
         }
     }
     LOCAL ports IS SHIP:PARTSTAGGED("docking_port").
+    LOCAL weightKn IS SHIP:MASS*SHIP:BODY:MU/(SHIP:BODY:RADIUS+SHIP:ALTITUDE)^2.
+    IF SHIP:AVAILABLETHRUST <= weightKn AND NOT surfaceLaunchLimits() {
+        mLogError("Cannot verify active engine limits for rendezvous."). RETURN FALSE.
+    }
     IF ports:LENGTH <> 1 OR NOT ports[0]:ISTYPE("DockingPort") OR ports[0]:STATE <> "Ready"
-            OR SHIP:RCS:LENGTH = 0 OR SHIP:AVAILABLETHRUST <= SHIP:MASS*SHIP:BODY:MU/(SHIP:BODY:RADIUS+SHIP:ALTITUDE)^2 {
+            OR SHIP:RCS:LENGTH = 0 OR SHIP:AVAILABLETHRUST <= weightKn {
         mLogError("Need one ready docking_port, RCS hardware and active engines with liftoff TWR > 1.").
         RETURN FALSE.
     }

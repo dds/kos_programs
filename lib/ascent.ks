@@ -121,23 +121,38 @@ GLOBAL FUNCTION ascentAirlessToOrbit {
         SET ascentAz TO _ascentAzimuth().
 
         IF ASCENT_STAGED {
+            IF NOT thrustCutoffOk(FALSE) { UNLOCK STEERING. RETURN FALSE. }
             STAGE.
-            LOCK THROTTLE TO 1.0.
-            stateSet("launch_time", TIME:SECONDS).
+            WAIT 0.1.
+        }
+        IF NOT surfaceLaunchLimits() OR VANG(SHIP:FACING:FOREVECTOR,SHIP:UP:VECTOR) >= 12 {
+            thrustCutoffOk(). UNLOCK STEERING.
+            mLogError("Vacuum liftoff held. Check tilt, idle controls and active engine limits.").
+            yieldToPrompt(). RETURN FALSE.
+        }
+        LOCAL watch IS surfaceLaunchWatch().
+        LOCK THROTTLE TO surfaceLaunchThrottle(1,watch).
+        stateSet("launch_time", TIME:SECONDS).
+        IF ASCENT_STAGED {
             mLog("Vacuum launch — STAGE fired.").
             WAIT 0.5.
             ascentRunPostStageHook().
         }
-        IF NOT ASCENT_STAGED {
-            LOCK THROTTLE TO 1.0.
-            stateSet("launch_time", TIME:SECONDS).
+        // Preserve the existing spent-stage handoff on the surface.
+        armAscentStaging().
+        UNTIL NOT _ascentOnSurface() OR surfaceLaunchFailed(watch) { WAIT 0.02. }
+        IF watch["FAULT"] <> "" OR ABORT {
+            disarmAscentStaging().
+            thrustCutoffOk(). UNLOCK STEERING.
+            mLogError("STATS ascent held reason="+watch["FAULT"]+" groundThrust="+watch["THRUST"]
+                +" available="+SHIP:AVAILABLETHRUST).
+            yieldToPrompt(). RETURN FALSE.
         }
         mLog("STATS launch liftoff ut=" + stateGetNum("launch_time", 0)
             + " plannedUt=" + stateGetNum("prelaunch_plane_ut", 0)
             + " inc=" + LAUNCH_INCLINATION + " az=" + ascentAz).
         stateRemove("launch_window").
         HUDTEXT("Launch!", 3, 2, 18, YELLOW, FALSE).
-        armAscentStaging().
     }
 
     LOCK STEERING TO SHIP:UP:VECTOR.

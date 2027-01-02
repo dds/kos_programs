@@ -8,7 +8,7 @@ import check_landing_guidance as ks
 from check_codebase import ROOT, function_body, mask, command_entrypoint_errors, dependency_tables, closure
 from check_runtime_contracts import KList
 
-HOP='\n'.join((ROOT/f'lib/{name}.ks').read_text() for name in ('hop_plan','hop','hop_control'))
+HOP='\n'.join((ROOT/f'lib/{name}.ks').read_text() for name in ('hop_plan','hop','hop_control','surface_launch'))
 
 
 def without_prints(nodes):
@@ -121,10 +121,10 @@ def check_budget_and_recovery():
     assert phase.index('IF SHIP:STATUS <> "LANDED"')<phase.index('stateSet("hop_inflight",TRUE)')
     assert re.search(r'_hopPrepLandingAssist\(\)\.\s*REBOOT\.',phase)
     assert 'HOP_SURFACE_RECOVERY' in phase and 'hopReviewPhase()' in phase
-    assert 'HOP_ROUTE' not in function_body(HOP,'_hopCaptureThrustLimits')
+    assert '_hopTuneThrustLimit' not in HOP and 'stateSet("hop_thrust_limits"' not in phase
     assert not re.search(r'\bSTAGE\s*\.',mask(HOP))
     assert not re.search(r'SET ABORT TO FALSE',mask(HOP))
-    assert phase.index('ignition alignment not achieved')<phase.index('LOCK THROTTLE TO hopThrottle')
+    assert phase.index('ignition alignment not achieved')<phase.index('LOCK THROTTLE TO surfaceLaunchThrottle(hopThrottle,watch)')
     assert 'SET hopThrottle TO 0.' in phase and 'VDOT(SHIP:FACING:FOREVECTOR,SHIP:UP:VECTOR) > 0' in phase
     assert 'thrustCutoffOk().' in phase
     print('PASS: whole-vessel and permitted-stage budgets protect return and landing allowances; interrupted launch goes to descent/review, no hop stages or clears Abort, and initial/live actual-attitude guards own throttle')
@@ -440,12 +440,103 @@ def check_selected_waypoint_command():
     print('PASS: selected same-body waypoint arms the real first-hop route without ignition, numeric calls still work, active reviews reuse the original return plan, and missing/foreign waypoints or unsafe contexts leave the route unchanged')
 
 
+def check_surface_liftoff():
+    deps,phases,_=dependency_tables((ROOT/'lib/dependencies.ks').read_text())
+    for root in ('ascent','hop_control'):
+        assert 'surface_launch' in closure([root],deps)
+    assert 'surface_launch' not in closure(phases['hop_review'],deps)
+    phase=function_body(HOP,'phaseHop')
+    assert phase.index('reserved return engine') < phase.index('surfaceLaunchLimits()') < phase.index('_hopTerrainPlan(')
+    assert phase.rindex('surfaceLaunchLimits()') < phase.index('LOCK THROTTLE TO surfaceLaunchThrottle')
+    assert 'THRUSTLIMIT' not in phase
+    ascent=function_body((ROOT/'lib/ascent.ks').read_text(),'ascentAirlessToOrbit')
+    assert ascent.index('launchWaitForLiftoff()') < ascent.index('surfaceLaunchLimits()') < ascent.index('LOCK THROTTLE TO surfaceLaunchThrottle')
+    assert ascent.index('disarmAscentStaging()') < ascent.index('STATS ascent held')
+    env,state,_,events,_=fixture()
+    ship=env['SHIP']
+    ship.THRUST=0
+    ship.CONTROL=NS(MAINTHROTTLE=0,PILOTMAINTHROTTLE=0)
+    ship.DELTAV.FORCECALC=lambda:events.append('recalc')
+    ship.UP=NS(VECTOR=0)
+    ship.FACING=NS(FOREVECTOR=3)
+    env.update(WARP=0,KUNIVERSE=NS(ACTIVEVESSEL=ship),VANG=lambda a,b:abs(a-b),
+               _surfaceLaunchIdle=lambda:execute('_surfaceLaunchIdle',env))
+    def engine(limit,active=True,locked=False,multi=False,out=False):
+        return NS(THRUSTLIMIT=limit,IGNITION=active,THROTTLELOCK=locked,MULTIMODE=multi,FLAMEOUT=out)
+    ship.ENGINES=KList([engine(70.26958),engine(0),engine(12,False),engine(3,locked=True),
+                        engine(4,multi=True),engine(5,out=True)])
+    for obj,field,bad in [(ship,'THRUST',1),(ship,'STATUS','ORBITING'),(ship.CONTROL,'PILOTMAINTHROTTLE',1),
+                          (ship.CONTROL,'MAINTHROTTLE',1),(env['KUNIVERSE'],'ACTIVEVESSEL',NS())]:
+        old=getattr(obj,field)
+        setattr(obj,field,bad)
+        assert not execute('surfaceLaunchLimits',env)
+        setattr(obj,field,old)
+    assert not events and ship.ENGINES[0].THRUSTLIMIT==70.26958
+    assert execute('surfaceLaunchLimits',env) and execute('surfaceLaunchLimits',env)
+    assert [e.THRUSTLIMIT for e in ship.ENGINES]==[100,100,12,3,4,5] and events==['recalc']
+    ship.ENGINES[0].THRUSTLIMIT=50
+    env['fixture_wait']=lambda _:setattr(ship.ENGINES[0],'THRUSTLIMIT',50)
+    assert not execute('surfaceLaunchLimits',env)
+    env.update(HOP_TWR=2.5,shipTwr=lambda:2.5/.7026958,_hopLivePitch=lambda:90)
+    assert execute('_hopPower',env)==1
+    env['shipTwr']=lambda:20
+    assert execute('_hopPower',env)==.2
+    ship.STATUS='SUB_ORBITAL'
+    env['shipTwr']=lambda:2.5/.7026958
+    assert abs(execute('_hopPower',env)-.7026958)<1e-6
+    env['_hopLivePitch']=lambda:45.3
+    assert .98 < execute('_hopPower',env) <= 1
+    env['shipTwr']=lambda:0
+    assert execute('_hopPower',env)==0
+    env['surfaceLaunchFailed']=lambda w:execute('surfaceLaunchFailed',env,w)
+    for fault in ('no-liftoff','ground-tilt','operator abort',''):
+        ship.STATUS='LANDED'
+        ship.FACING.FOREVECTOR=3
+        env['ABORT']=False
+        watch=execute('surfaceLaunchWatch',env)
+        def command():return execute('surfaceLaunchThrottle',env,.703,watch)
+        assert command()==.703
+        if fault=='no-liftoff': env['TIME'].SECONDS+=2.01
+        if fault=='ground-tilt':ship.FACING.FOREVECTOR=12
+        if fault=='operator abort':env['ABORT']=True
+        if not fault:
+            ship.STATUS='SUB_ORBITAL'
+            env['TIME'].SECONDS+=45
+            ship.FACING.FOREVECTOR=52
+        assert command()==(0 if fault else .703) and watch['FAULT']==fault
+        env['ABORT']=False
+        ship.STATUS='SUB_ORBITAL'
+        assert command()==(0 if fault else .703)
+    # Run the actual ignition loop with a stuck lander. A failed launch
+    # must return to the prompt without consuming a waypoint or rebooting.
+    env,state,_,events,_=fixture()
+    state['phase']='HOP'
+    ship=env['SHIP']
+    ship.UP=NS(VECTOR=0)
+    ship.FACING=NS(FOREVECTOR=3)
+    ship.THRUST=0
+    ship.AVAILABLETHRUST=4
+    ship.APOAPSIS=2756
+    ship.VERTICALSPEED=0
+    env.update(surfaceLaunchWatch=lambda:execute('surfaceLaunchWatch',env),
+               surfaceLaunchFailed=lambda w:execute('surfaceLaunchFailed',env,w),
+               fixture_lock=lambda *_:None,VANG=lambda a,b:abs(a-b),VDOT=lambda *_:1,
+               _hopSteer=lambda _:3,_hopPower=lambda:1,biasDeg=0,shipTwr=lambda:3.56,
+               vesselLandingThrust=lambda:4,maxAp=8000,minAp=500)
+    loop=phase[phase.index('LOCAL burnStart IS TIME:SECONDS.'):phase.index('mLog("STATS hop cutoff')]
+    try:ks.run(without_prints(ks.parse(loop.replace('UNLOCK STEERING.','unlock_steering().'))),env)
+    except ks.Returned:pass
+    assert 2 <= env['TIME'].SECONDS < 2.2 and events==['cutoff','unlock','yield']
+    assert not state['hop_inflight'] and state['phase']=='HOP' and state['hop_route_index']==0
+    print('PASS: surface limits reset once at idle, verified before ignition, stage isolation, Ike throttle, latched no-lift, tilt and Abort')
+
+
 def check_limits_and_finish():
     env,state,updates,events,keys=fixture()
     engine1=NS(UID=101,THRUSTLIMIT=100);engine2=NS(UID=102,THRUSTLIMIT=80)
     env['SHIP'].ENGINES=KList([engine1,engine2])
-    limits=execute('_hopCaptureThrustLimits',env)
-    assert limits==[dict(UID=101,LIMIT=100),dict(UID=102,LIMIT=80)]
+    # Older flights may still have an interrupted hop snapshot.
+    limits=[dict(UID=101,LIMIT=100),dict(UID=102,LIMIT=80)]
     engine1.THRUSTLIMIT=15;engine2.THRUSTLIMIT=20
     env['SHIP'].ENGINES=KList([engine2,engine1])
     execute('_hopRestoreThrustLimits',env,limits)
@@ -459,9 +550,10 @@ def check_limits_and_finish():
     # handoff; the selected original profile is re-applied on reboot.
     phase=function_body(HOP,'phaseHop')
     assert phase.index('thrustCutoffOk()')<phase.index('_hopRestoreSavedLimits()')
-    assert phase.index('IF NOT stopped')<phase.rindex('_hopRestoreSavedLimits()')
+    assert phase.index('IF NOT stopped')<phase.index('stateSet("hop_inflight",FALSE)')
+    assert phase.count('_hopRestoreSavedLimits()')==1
     assert 'SHIP:ALTITUDE+MIN(configMaxAp' in phase
-    print('PASS: saved limiter values identify engines by UID across reordered parts; restoration follows physical cutoff, elevated launch terrain does not trip the Ap cap, and finishing an already-generated ascent leg resumes PRELAUNCH')
+    print('PASS: saved limiter values identify engines by UID across reordered parts; legacy restoration follows physical cutoff, elevated launch terrain does not trip the Ap cap, and finishing an already-generated ascent leg resumes PRELAUNCH')
 
 
 def check_downhill_cutoff():
@@ -478,6 +570,7 @@ def check_downhill_cutoff():
                    ADDONS=NS(TR=tr),geoDistance=lambda lat,*args:lat,burnStart=0,
                    HOP_MAX_BURN_SECONDS=90,done=False)
         env['SHIP'].APOAPSIS=ap
+        env["SHIP"].STATUS="SUB_ORBITAL"
         ks.run(without_prints(ks.parse(setup)),env)
         for index,miss in enumerate(misses):
             tr.IMPACTPOS=NS(LAT=miss,LNG=0)
@@ -667,7 +760,7 @@ def check_ike_conditions():
     env['STAGE'].NUMBER=0
     env.update(shipPowerFraction=lambda unknown:.74,HOP_TARGET_LAT=0,HOP_TARGET_LNG=.5,
                ADDONS=NS(TR=NS(AVAILABLE=True,SETTARGET=lambda *_:None)),LATLNG=lambda *site:site,
-               _hopApplyPending=lambda:True,vesselLandingThrust=lambda:3,vesselLandingStageFloor=lambda:0,
+               _hopApplyPending=lambda:True,surfaceLaunchLimits=lambda:True,vesselLandingThrust=lambda:3,vesselLandingStageFloor=lambda:0,
                _hopTerrainPlan=lambda *_:dict(OK=True,CAP=1000,FLOOR=100,DV=35))
     for cached in (False,True):
         events.clear()
@@ -739,4 +832,5 @@ if __name__=='__main__':
     check_command_and_offline_band()
     check_route_command_execution()
     check_selected_waypoint_command()
+    check_surface_liftoff()
     check_limits_and_finish()

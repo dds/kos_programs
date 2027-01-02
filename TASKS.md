@@ -1,6 +1,6 @@
 # Flight software worklist
 
-Reviewed 2027-01-01. Keep open work and the latest comparison flight here.
+Reviewed 2027-01-02. Keep open work and the latest comparison flight here.
 The [previous flight log](docs/TASKS_ARCHIVE_2026-12-20.md) preserves the
 original investigations, completed changes and superseded plans. Use the
 [README](README.md) for current commands.
@@ -158,15 +158,24 @@ original investigations, completed changes and superseded plans. Use the
   (24.69 km Pe, 148.59°). Source replay with modeled exit timing passes.
   Verify `STATS bplane temporary-capture` at both checkpoints, Ike capture,
   polar turn and the 700 m/s reserve before landing review.
-- [ ] **Espoir-Ike-Lander1 and 2** — Both reached 25 km polar parking and
-  `LANDING_REVIEW`. Test Lander1 first. Reboot linked, run `cmd/taglander`
-  for the unlabelled transfer separator, then select an exact waypoint or
-  an explicit search radius with `cmd/landsite`. Verify the cache report,
-  high Sun, Kerbin view, battery check, stage 1 → 0 handoff, Spider flare,
-  touchdown miss and actual roof panel flow. Both saved mass budgets pass
-  synthetic flat-ground forecasts. Native descent remains untested.
-  After the ten-minute manual science dwell, try a short flat Ike hop
-  with option 2 and Y. Check the 100 m waypoint tolerance, 100 + 180 m/s
+- [x] **Espoir-Ike-Lander1 descent** — Boots 044–047, flight 9325123.
+  Sun 51.84°, Kerbin 29.13°. First ignition 0.6 s after prediction,
+  tagged stage 1 → 0 release at 4,992 m, second burn at 2,770 m.
+  Braking ended 47 m out. Approach took 12 s and 23.1 m/s. Touchdown
+  missed by 9.9 m with zero target shift and 871.4 m/s left. Roof panel
+  produced 0.147 EC/s near contact. Charge rose 70.6% → 76.7% over 91 s
+  on the surface. Boot 047 set the manual science alarm.
+- [ ] **Espoir-Ike-Lander2** — From 25 km polar parking, verify the
+  separator tag with `cmd/taglander`, site and cache with `cmd/landsite`.
+  Compare predicted and actual second ignition heights. Lander1 fired
+  885 m lower than the 3,655 m forecast and paused for alignment for
+  3.2 s at 678 m. Check stopping margin before changing guidance.
+- [ ] **Ike hop** — Lander1 boot 049 set both Spiders to 70.27% during
+  the 15.69 km hop attempt. Liftoff occurred after kOS lost control.
+  Test a short flat hop on Lander2 with option 2 and Y after manual
+  science. Verify 100% limits, actual thrust and guided liftoff within
+  two seconds, then throttle regulation throughout the climb.
+  Check the 100 m waypoint tolerance, 100 + 180 m/s
   reserves, fresh charge and visibility checks, cached LAND_ASSIST,
   actual miss, and the next science alarm and menu. Option 1 ends on Ike.
 - [ ] **Espoir-Duna-Lander1 and 2** — Replay accepts the skipped 0.2232 m/s

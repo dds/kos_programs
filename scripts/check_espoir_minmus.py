@@ -26,7 +26,7 @@ def fixture(surface=False,profile='minmus_lander'):
     state.update(vehicle='Espoir',mission_id=profile,phase='DONE',launch_time=fleet.native(1000),
         shape_budget_id='Minmus:1000',shape_budget_spent=70,science_flight_samples='preserved')
     updates={};world=dict(waypoint=0,loaded=True)
-    env.update(EXCURSION_REBASE_SHAPE=0,EXCURSION_RESERVE_DV=300)
+    env.update(EXCURSION_REBASE_SHAPE=0,EXCURSION_RESERVE_DV=300,surfaceLaunchLimits=lambda:True)
     env.update(fleet.profile(profile),HASNODE=False,
         LIST=lambda *xs:fleet.Items(xs),LEXICON=lambda *xs:fleet.Map(zip(xs[::2],xs[1::2])),
         fixtureScalar=lambda:fleet.native(999),getTarget=lambda:ship.BODY.NAME,
