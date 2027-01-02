@@ -187,6 +187,90 @@ def check_duna_retask():
     print('PASS: Duna Surveyor1 raises from Ap, saves >200 m/s in ideal geometry and rejects Ike encounters and reserve violations')
 
 
+def check_duna_reboot():
+    # Flight 5026703, boots 046/047. Reconstruct both apsides independently.
+    cfg=fleet.profile('duna_high_polar')
+    maneuver=(ROOT/'lib/maneuver.ks').read_text()
+    ut,dv,start=10152307.508557038,347.68227626466376,10152298.83060213
+    spent=368.0672658653658
+    for fault in ('legacy','new','fresh','wrong-way','edit','late-edit','mission','launch','time',
+                  'spent','reserve','cap','target','late','started','abort','extra','ike','late-ike','floor'):
+        env,ship,saved,events,nodes,_,_=physics.fixture(90,'Duna')
+        a,e=400114.998861456,.025076251269022121
+        rp=a*(1-e)
+        ship.ORBIT=physics.Orbit(ship.BODY,(rp,0,0),(0,0,math.sqrt(ship.BODY.MU*(1+e)/rp)),10152022.626506144)
+        ship.ORBIT.mean=2.5231807126847285
+        env['TIME'].SECONDS=10152188.2
+        nd=physics.Node(env,ut,0,0,dv)
+        assert abs(nd.ORBIT.APOAPSIS-cfg['SHAPE_AP'])<2000
+        assert abs(nd.ORBIT.PERIAPSIS-ship.APOAPSIS)<1
+        launch=5026703.38833371
+        saved.update(phase=Text('SHAPE'),mission_id=cfg['MISSION_ID'],launch_time=launch,
+                     shape_budget_id=Text('Duna:5026703.38833371'),shape_budget_spent=spent)
+        env.update(cfg,phaseShouldYield=False,SHAPE_OPERATIONAL_TOLERANCE=0,
+                   SHAPE_BURN_TOLERANCE=-1,BURN_TRIM_ABS_COMPLETE_DV=.05,BURN_TRIM_COMPLETE_MAX_DV=.05,
+                   xferSeq=Items(cfg['SEQUENCE']),MAX_SHAPE_BURNS=1,MAX_RETRIES=1,
+                   mLogError=lambda msg:events.append(msg),fixture_delegate=lambda f:f,
+                   shapeTargetsWithPrefix=lambda _:ordering.Lex(AP=cfg['SHAPE_AP'],PE=cfg['SHAPE_PE']),
+                   _targetSummary=lambda _:Text(''),_errorSummary=lambda _:Text(''),
+                   shapeErrors=lambda _:None,shapeConverged=lambda _:'burn' in events,
+                   orbitSummary=lambda:None,nextPhase=lambda _:events.append('advance'),
+                   _shapeRecoverResidual=lambda _:False,
+                   maneuverBurnInterrupted=lambda:harness.invoke(maneuver,'maneuverBurnInterrupted',env))
+        for name in ('_runShapePhase','_shapePlanningReady','_shapeInterruptedHold','_peFloor','shapePeFloor',
+                     '_shapeNodeTimingReady','_shapeNodeAboveMinimum','_shapeReserveBurn',
+                     'shapeScheduled','_retaskTarget','_retaskIgnition','_resumeRetask','_executeRetask'):
+            env[name]=lambda *args,name=name:harness.invoke(SOURCE,name,env,*args)
+        def plan(_):
+            assert fault=='fresh'
+            env['fixture_add'](nd)
+            return ordering.Lex(node=nd,label='set-pe-for-ap')
+        env['shapeNextBurn']=plan
+        if fault=='fresh':
+            saved['shape_budget_spent']=spent-dv
+        else:
+            env['fixture_add'](nd)
+            harness.invoke(maneuver,'_mpb',env,nd,347.6822714675984,start)
+        if fault in ('new','edit','target'):
+            saved.update(burn_shape_node=Items([ut,0,0,dv]),burn_shape_target=env['_retaskTarget']())
+        if fault=='edit':nd.NORMAL=1
+        if fault=='wrong-way':nd.PROGRADE=-dv
+        if fault=='mission':saved['burn_mission_id']='other'
+        if fault=='launch':saved['burn_launch_time']-=1
+        if fault=='time':nd.TIME+=1
+        if fault=='spent':saved['shape_budget_spent']=20
+        if fault=='reserve':ship.DELTAV.VACUUM=dv+149
+        if fault=='cap':env['SHAPE_TOTAL_DV_CAP']=350
+        if fault=='target':env['SHAPE_LAN']+=1
+        if fault=='late':env['TIME'].SECONDS=start-59
+        if fault=='started':saved['burn_started']='true'
+        if fault=='abort':env['ABORT']=True
+        if fault=='extra':env['ALLNODES'].append(nd)
+        if fault=='ike':nd.ORBIT.HASNEXTPATCH=True
+        if fault=='floor':env['SHAPE_MIN_PE']=95000
+        def burn(limit,guard,retain):
+            assert limit==0 and retain and env['NEXTNODE'] is nd
+            if fault=='fresh':assert saved['burn_shape_node']==[ut,0,0,dv]
+            harness.invoke(maneuver,'_mpb',env,nd,dv,start)
+            env['TIME'].SECONDS=start
+            if fault=='late-edit':nd.PROGRADE=-dv
+            if fault=='late-ike':nd.ORBIT.HASNEXTPATCH=True
+            if not guard(nd):return False
+            events.append('burn')
+            env['fixture_remove'](nd)
+            return True
+        env['executeManeuver']=burn
+        before=saved['shape_budget_spent']
+        harness.invoke(SOURCE,'phaseShape',env)
+        if fault in ('legacy','fresh','new'):
+            assert events.count('burn')==1 and events[-1]=='advance' and not env['HASNODE'],(fault,events)
+            assert abs(saved['shape_budget_spent']-spent)<1e-7
+        else:
+            assert 'hold' in events and 'burn' not in events and nd.alive and env['HASNODE'],(fault,events)
+            assert saved['shape_budget_spent']==before
+    print('PASS: Duna 046/047 scheduled SHAPE resumes once with no second charge, rejects edits, stale attempts, unsafe orbits and Ike encounters through ignition')
+
+
 def check_aop_contract_deadband():
     source=(ROOT/'lib/maneuver_plan.ks').read_text().replace('ADD nd.','fixture_add(nd).')
     env,ship,_,_,_,nodes=fixture()
@@ -275,6 +359,7 @@ if __name__=='__main__':
     check_geometry_and_quality_guards()
     check_contract_order_and_final_tolerances()
     check_duna_retask()
+    check_duna_reboot()
     check_aop_contract_deadband()
     check_minmus_aop_before_tiny_cleanup()
     check_apsis_order_cost_guards()

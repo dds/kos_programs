@@ -1380,6 +1380,7 @@ LOCAL FUNCTION _cpb {
     FOR key IN LIST(
         "burn_pending", "burn_started", "burn_phase", "burn_mission_id", "burn_launch_time", "burn_node_time",
         "burn_start_time", "burn_dv", "burn_status", "burn_body", "burn_escape_schedule", "burn_checkout_node",
+        "burn_shape_node", "burn_shape_target",
         "burn_pause_reason", "burn_abort_reason", "burn_abort_detail",
         "burn_abort_time", "burn_abort_residual", "burn_abort_paused"
     ) {

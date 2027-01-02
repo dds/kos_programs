@@ -1347,6 +1347,82 @@ GLOBAL FUNCTION shapeReserveBurn {
     RETURN _shapeReserveBurn(nd).
 }
 
+// The shape ledger was charged before the executor entered solar coast.
+// Only reuse a single, never-started burn for this exact flight.
+GLOBAL FUNCTION shapeScheduled {
+    PARAMETER nd, phaseLabel, available, stamp.
+    IF NOT HASNODE OR ALLNODES:LENGTH <> 1 OR NEXTNODE <> nd OR phaseShouldYield
+            OR stateGet("phase","") <> phaseLabel
+            OR stateGet("burn_phase","") <> phaseLabel
+            OR stateGet("burn_pending","") <> "true" OR stateGet("burn_started","") <> "false"
+            OR stateGet("burn_status","") <> "" OR stateGet("burn_body","") <> SHIP:BODY:NAME
+            OR stateGet("burn_mission_id","") <> stateGet("mission_id","")
+            OR stateGetNum("burn_launch_time",-1) <> stateGetNum("launch_time",0)
+            OR stateGet("shape_budget_id","") <> SHIP:BODY:NAME+":"+stateGetNum("launch_time",0) { RETURN FALSE. }
+    LOCAL cost IS nd:DELTAV:MAG.
+    LOCAL spent IS stateGetNum("shape_budget_spent",-1).
+    IF NOT (ABS(nd:TIME-stateGetNum("burn_node_time",-1)) < 0.5
+            AND ABS(cost-stateGetNum("burn_dv",-1)) < 0.001
+            AND cost > 0 AND cost >= SHAPE_MIN_BURN_DV AND cost < 1e30
+            AND spent+0.001 >= cost AND spent < 1e30
+            AND (SHAPE_DV_CAP < 0 OR cost <= SHAPE_DV_CAP)
+            AND (SHAPE_TOTAL_DV_CAP < 0 OR spent <= SHAPE_TOTAL_DV_CAP)
+            AND available >= cost+MAX(0,SHAPE_RESERVE_DV) AND available < 1e30) { RETURN FALSE. }
+    IF stamp:LENGTH = 0 {
+        // Older saves recorded time and magnitude only. Require a tangent burn.
+        IF NOT (ABS(nd:NORMAL) < 0.001 AND ABS(nd:RADIALOUT) < 0.001) { RETURN FALSE. }
+    } ELSE IF NOT (stamp:LENGTH = 4 AND ABS(nd:TIME-stamp[0]) < 0.001
+            AND ABS(nd:RADIALOUT-stamp[1]) < 0.001 AND ABS(nd:NORMAL-stamp[2]) < 0.001
+            AND ABS(nd:PROGRADE-stamp[3]) < 0.001) { RETURN FALSE. }
+    LOCAL path_ IS nd:ORBIT.
+    IF path_:BODY <> SHIP:BODY OR path_:HASNEXTPATCH
+            OR NOT (path_:ECCENTRICITY >= 0 AND path_:ECCENTRICITY < 1
+                AND path_:PERIAPSIS >= shapePeFloor() AND path_:APOAPSIS >= path_:PERIAPSIS
+                AND path_:APOAPSIS+SHIP:BODY:RADIUS < SHIP:BODY:SOIRADIUS) { RETURN FALSE. }
+    RETURN TRUE.
+}
+
+LOCAL FUNCTION _retaskIgnition {
+    PARAMETER nd.
+    IF ABORT OR WARP <> 0 OR NOT KUNIVERSE:TIMEWARP:ISSETTLED OR SHIP <> KUNIVERSE:ACTIVEVESSEL
+            OR SHIP:BODY:NAME <> SHAPE_LOCAL_BODY OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
+            OR NOT (SHIP:THRUST >= 0 AND SHIP:THRUST <= 0.001 AND SHIP:AVAILABLETHRUST > 0
+                AND SHIP:CONTROL:MAINTHROTTLE <= 0 AND SHIP:CONTROL:PILOTMAINTHROTTLE <= 0)
+            OR stateGet("mission_id","") = "" OR stateGetNum("launch_time",0) <= 0 { RETURN FALSE. }
+    LOCAL stamp IS stateGet("burn_shape_node",LIST()).
+    IF NOT shapeScheduled(nd,"SHAPE",SHIP:DELTAV:VACUUM,stamp) { RETURN FALSE. }
+    IF stamp:LENGTH > 0 {
+        RETURN stateGet("burn_shape_target","") = _retaskTarget().
+    }
+    // Earlier versions saved only UT and magnitude. Admit only the
+    // prograde raise that makes the old apoapsis the new periapsis.
+    RETURN nd:PROGRADE > 0 AND SHAPE_PE > SHIP:APOAPSIS AND SHAPE_AP > SHAPE_PE
+        AND ABS(nd:ORBIT:APOAPSIS-SHAPE_AP) <= SHAPE_ALT_TOL
+        AND ABS(nd:ORBIT:PERIAPSIS-SHIP:APOAPSIS) < 100.
+}
+
+LOCAL FUNCTION _retaskTarget {
+    RETURN ""+SHAPE_AP+"/"+SHAPE_PE+"/"+SHAPE_INC+"/"+SHAPE_LAN+"/"+SHAPE_AOP.
+}
+
+LOCAL FUNCTION _resumeRetask {
+    LOCAL startUt IS stateGetNum("burn_start_time",-1).
+    IF NOT HASNODE OR NOT (startUt >= TIME:SECONDS+60 AND startUt <= NEXTNODE:TIME)
+            OR NOT _retaskIgnition(NEXTNODE) {
+        mLogError("SHAPE retask held. Check node ownership, orbit, budget and 60s lead. Node retained.").
+        PRINT "To cancel a matching unflown plan, run RUNPATH("+CHAR(34)+"0:/cmd/shaperetry.ks"
+            +CHAR(34)+","+CHAR(34)+"unflown"+CHAR(34)+"). then REBOOT.".
+        RETURN FALSE.
+    }
+    mLogSummary("STATS shape resume status=scheduled-unflown dv="+NEXTNODE:DELTAV:MAG
+        +" spent="+stateGetNum("shape_budget_spent",0)).
+    RETURN _executeRetask().
+}
+
+LOCAL FUNCTION _executeRetask {
+    RETURN executeManeuver(0,_retaskIgnition@,TRUE).
+}
+
 LOCAL FUNCTION _shapeRecoverResidual {
     PARAMETER phaseLabel.
     IF NOT (SHAPE_RESERVE_DV < 0 OR SHIP:DELTAV:VACUUM >= SHAPE_RESERVE_DV) { RETURN FALSE. }
@@ -1412,18 +1488,21 @@ LOCAL FUNCTION _runShapePhase {
 
     LOCAL burns IS 0.
     LOCAL checkout IS phaseLabel = "DEPARTURE_SHAPE" AND xferSeq:CONTAINS("ALTITUDE_CHECK").
-    IF checkout AND HASNODE {
-        LOCAL flown IS checkoutResumeShape().
+    LOCAL retask IS phaseLabel = "SHAPE" AND SHAPE_LOCAL_BODY <> "".
+    IF HASNODE AND (checkout OR retask) {
+        LOCAL flown IS FALSE.
+        IF checkout { SET flown TO checkoutResumeShape(). }
+        ELSE { SET flown TO _resumeRetask(). }
         IF NOT flown AND maneuverBurnInterrupted() { SET flown TO _shapeRecoverResidual(phaseLabel). }
         IF NOT flown OR phaseShouldYield OR ABORT OR HASNODE { yieldToPrompt(). RETURN. }
         SET burns TO 1.
         WAIT 2.
-        IF HASNODE OR NOT checkoutShapeReady() { yieldToPrompt(). RETURN. }
+        IF HASNODE OR (checkout AND NOT checkoutShapeReady()) { yieldToPrompt(). RETURN. }
     }
     UNTIL shapeConverged(targets) OR burns >= MAX_SHAPE_BURNS {
         IF NOT _shapePlanningReady() { yieldToPrompt(). RETURN. }
         UNTIL NOT HASNODE {
-            IF checkout { yieldToPrompt(). RETURN. }
+            IF checkout OR retask { yieldToPrompt(). RETURN. }
             REMOVE NEXTNODE. WAIT 0.1.
         }
         LOCAL planned IS shapeNextBurn(targets).
@@ -1444,8 +1523,13 @@ LOCAL FUNCTION _runShapePhase {
             }
             IF NOT _shapeNodeTimingReady(NEXTNODE) { yieldToPrompt(). RETURN. }
             IF NOT _shapeReserveBurn(NEXTNODE) { RETURN. }
-            IF checkout {
-                stateSet("burn_checkout_node",LIST(NEXTNODE:TIME,NEXTNODE:RADIALOUT,NEXTNODE:NORMAL,NEXTNODE:PROGRADE)).
+            IF checkout OR retask {
+                LOCAL stamp IS LIST(NEXTNODE:TIME,NEXTNODE:RADIALOUT,NEXTNODE:NORMAL,NEXTNODE:PROGRADE).
+                IF checkout { stateSet("burn_checkout_node",stamp). }
+                ELSE {
+                    stateSet("burn_shape_node",stamp).
+                    stateSet("burn_shape_target",_retaskTarget()).
+                }
             }
             mLog("STATS shape execution label=" + planned["label"]
                 + " dv=" + NEXTNODE:DELTAV:MAG + " minimumDv=" + SHAPE_MIN_BURN_DV
@@ -1459,7 +1543,9 @@ LOCAL FUNCTION _runShapePhase {
                 SET BURN_TRIM_ABS_COMPLETE_DV TO MIN(savedAbsTol, MAX(0.001, SHAPE_BURN_TOLERANCE)).
                 SET BURN_TRIM_COMPLETE_MAX_DV TO MIN(savedMaxTol, BURN_TRIM_ABS_COMPLETE_DV).
             }
-            IF phaseLabel = "SHAPE" AND SHAPE_BURN_TOLERANCE > 0 AND SHAPE_BURN_TOLERANCE <= 0.05
+            IF retask {
+                SET success TO _executeRetask().
+            } ELSE IF phaseLabel = "SHAPE" AND SHAPE_BURN_TOLERANCE > 0 AND SHAPE_BURN_TOLERANCE <= 0.05
                     AND SHAPE_OPERATIONAL_TOLERANCE > 0
                     AND (planned["label"] = "set-pe" OR planned["label"] = "set-ap")
                     AND NEXTNODE:DELTAV:MAG <= 1 {
@@ -1474,7 +1560,7 @@ LOCAL FUNCTION _runShapePhase {
             IF NOT success {
                 IF _shapeInterruptedHold(phaseLabel) { RETURN. }
                 SET retries TO retries + 1.
-                IF checkout AND HASNODE { yieldToPrompt(). RETURN. }
+                IF (checkout OR retask) AND HASNODE { yieldToPrompt(). RETURN. }
                 IF retries >= MAX_RETRIES {
                     mLogError(phaseLabel + ": burn " + planned["label"]
                         + " failed after " + retries + " attempts — halting.").
@@ -1483,7 +1569,7 @@ LOCAL FUNCTION _runShapePhase {
                 mLog(phaseLabel + ": burn missed (attempt " + retries + ") — replanning.").
                 WAIT 10.
                 UNTIL NOT HASNODE {
-                    IF checkout { yieldToPrompt(). RETURN. }
+                    IF checkout OR retask { yieldToPrompt(). RETURN. }
                     REMOVE NEXTNODE. WAIT 0.1.
                 }
                 IF NOT _shapePlanningReady() { yieldToPrompt(). RETURN. }
@@ -1531,7 +1617,7 @@ LOCAL FUNCTION _runShapePhase {
 GLOBAL FUNCTION phaseShape {
     IF SHAPE_LOCAL_BODY <> "" AND (SHIP:BODY:NAME <> SHAPE_LOCAL_BODY
             OR SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:HASNEXTPATCH
-            OR (HASNODE AND NOT maneuverBurnInterrupted())) {
+            OR (HASNODE AND NOT maneuverBurnInterrupted() AND stateGet("burn_pending","") <> "true")) {
         mLogError("SHAPE retask needs stable orbit at "+SHAPE_LOCAL_BODY+" with no unrelated node.").
         yieldToPrompt(). RETURN.
     }

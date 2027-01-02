@@ -233,7 +233,7 @@ def lander():
             'plannedDv=1.651115 thrustDv=1.60035 impulseCap=1.701 residual=0.050056509 '
             'residualLimit=0.05 reason=live-thrust-axis-trim cutoffFault=residual-outside-tolerance '
             'shutdownAttempted=False thrustStopped=True'))
-    env.update(BURN_TRIM_ABS_COMPLETE_DV=.05,MAX_SHAPE_BURNS=5,
+    env.update(SHAPE_LOCAL_BODY="",BURN_TRIM_ABS_COMPLETE_DV=.05,MAX_SHAPE_BURNS=5,
         _targetSummary=lambda _:Text(''),_errorSummary=lambda _:Text(''),
         _shipNormal=lambda:ship.ORBIT.INCLINATION,planeNormalFromIncLan=lambda inc,lan:inc,
         VANG=lambda a,b:abs(a-b),_angDiff=lambda a,b:a-b)

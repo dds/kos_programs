@@ -2056,6 +2056,19 @@ LAN 178.8° and argument of periapsis 123.1°. The probe stays intact and
 finishes at `DONE`. The route holds if a maneuver predicts an encounter
 with Ike. It retains the 150 m/s reserve and leaves automatic warp off.
 
+If you switch away during the wait, leave the single scheduled node untouched.
+With the probe active at 1×, throttle zero and Abort clear, run `REBOOT.`
+with at least 60 seconds left **before ignition**. Look for
+`STATS shape resume status=scheduled-unflown`. SHAPE rechecks the flight,
+node, budget and projected orbit before ignition and charges the burn only
+once. Older saves without a recorded vector can resume only the prograde
+raise that turns the old apoapsis into the new periapsis.
+
+If the window is too close or has passed and the matching burn never
+started, run `RUNPATH("0:/cmd/shaperetry.ks","unflown").` at the stopped
+prompt. Run `REBOOT.` to replan only after it confirms cancellation.
+Cancellation keeps the original charge against the SHAPE budget.
+
 After a completed Kerbin orbital contract, an idle probe with working scanners
 can switch to the orbital-only polar mapping retask:
 

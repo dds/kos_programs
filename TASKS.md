@@ -187,7 +187,10 @@ original investigations, completed changes and superseded plans. Use the
   mapping in a 70.1 × 90.1 km polar orbit.
 - [ ] **Duna high polar retask** — Verify the raise from apoapsis, Ike
   clearance, LAN turn and final orbit against the contract. Compare actual
-  expenditure with the 539 m/s impulsive estimate.
+  expenditure with the 539 m/s impulsive estimate. Surveyor1 flight 5026703
+  scheduled the raise on boot 046 and rejected it on 047. The replay now
+  resumes the original node at 368.07 m/s charged. Confirm in flight that
+  resuming an unchanged node keeps that charge unchanged.
 - [ ] **Duna fleet** — Refresh idle probes with a linked reboot. Monitor the
   [first 40 km trial](README.md#espoir-duna-pass-trials) on one surveyor.
   Treat a small or zero fuel saving as a useful measurement. Keep the

@@ -376,6 +376,7 @@ def checkout_reboot(tundra):
                      burn_node_time=ut,burn_start_time=ut-lead,burn_dv=dv+1e-7)
         events=[]
         bind(env,checkout_source,invoke)
+        env["shapeScheduled"]=lambda *args:invoke(shape,"shapeScheduled",env,*args)
         def run_shape(phase,prefix):
             env.update(phaseLabel=phase,prefix=prefix)
             execute("_runShapePhase",env)
